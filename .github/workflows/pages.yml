@@ -32,7 +32,13 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v5
+      # 這個 repo 是 SHA-256 格式，actions/checkout 還不支援，所以自己用 git 取得程式碼。
+      - name: 取得程式碼
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}" "${GITHUB_REF}"
+          git checkout -q FETCH_HEAD
+          echo "commit: $(git rev-parse HEAD)"
       - uses: actions/setup-node@v5
         with:
           node-version: 22
