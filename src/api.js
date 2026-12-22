@@ -374,6 +374,7 @@ export function parseTownDetail(data, townName, now = new Date()) {
     }
   }
   const nowMs = now.getTime();
+  const todayStartMs = Date.parse(`${taipeiDate(now)}T00:00:00+08:00`);
   const temps = (points["溫度"] || []).map((p) => ({ t: p.t, ms: p.ms, v: numClean(get(p.v, "Temperature")) })).filter((p) => p.v != null);
   const rh = (points["相對濕度"] || []).map((p) => ({ ms: p.ms, v: numClean(get(p.v, "RelativeHumidity")) })).filter((p) => p.v != null);
   const ws = (points["風速"] || []).map((p) => ({ ms: p.ms, v: numClean(get(p.v, "WindSpeed")), bf: get(p.v, "BeaufortScale") ?? null }));
@@ -389,7 +390,8 @@ export function parseTownDetail(data, townName, now = new Date()) {
   };
 
   const slots = (ranges["天氣現象"] || [])
-    .filter((r) => Date.parse(r.e) > nowMs)
+    // 今天已經過去的時段也保留（頁面用半透明顯示當時最後一版預報），昨天以前的拿掉
+    .filter((r) => Date.parse(r.e) > todayStartMs)
     .sort((a, b) => a.ms - b.ms)
     .map((r) => {
       const s = r.ms, e = Date.parse(r.e);

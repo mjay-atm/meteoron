@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import worker from "../src/index.js";
 import { installMockCwa, calls as mockCalls, H, start3h, start12h, week, town3day, TOWNS } from "./fixtures.mjs";
-import { _resetForTests, parseTownDetail, parseWeek, summarizeWarning, toIso, isAllowedRequest } from "../src/api.js";
+import { _resetForTests, taipeiDate, parseTownDetail, parseWeek, summarizeWarning, toIso, isAllowedRequest } from "../src/api.js";
 
 const KEY = "FAKE-KEY-FOR-TEST";
 const base = "https://cwa-mcp.example.workers.dev";
@@ -117,7 +117,12 @@ test("工具函式", () => {
   assert.equal(summarizeWarning("\n 一、概述：東北風偏強。\n\n二、注意"), "東北風偏強。");
   const w = parseWeek(week([["桃園市", 25, 121]]), new Date(start12h + 13 * H));
   assert.equal(w["桃園市"].periods.length, 5, "已經過去的時段要拿掉");
-  const t = parseTownDetail(town3day([TOWNS[0]], true), "桃園區", new Date(start3h + 4 * H));
-  assert.equal(Date.parse(t.slots[0].s), start3h + 3 * H);
-  assert.equal(Date.parse(t.temps[0][0]), start3h + 3 * H);
+  const now = new Date(start3h + 4 * H);
+  const dayStart = Date.parse(`${taipeiDate(now)}T00:00:00+08:00`);
+  const t = parseTownDetail(town3day([TOWNS[0]], true), "桃園區", now);
+  const first = Math.max(start3h, dayStart);
+  assert.equal(Date.parse(t.slots[0].s), first, "今天已過去的時段保留，昨天的拿掉");
+  assert.equal(Date.parse(t.temps[0][0]), first);
+  const later = parseTownDetail(town3day([TOWNS[0]], true), "桃園區", new Date(start3h + 30 * H));
+  assert.ok(later.slots.every((x) => Date.parse(x.e) > Date.parse(`${taipeiDate(new Date(start3h + 30 * H))}T00:00:00+08:00`)));
 });
