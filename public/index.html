@@ -611,7 +611,7 @@ function drawChart(t, prog = 0, picked = false){
   const P = chartSlots(t, true).map(toP).filter(p => p.v != null && !isNaN(p.v));
   const nC = Math.min(P.length, chartSlots(t, false).map(toP).filter(p => p.v != null && !isNaN(p.v)).length);
   if (!Wd || P.length < 2 || nC < 2) { svg.innerHTML = ''; return; }
-  const H = 230, L = 38, R = 16, tTop = 44, tBot = 116, bTop = 146, bBot = 196;
+  const H = 230, L = 38, R = 20, tTop = 44, tBot = 116, bTop = 146, bBot = 196;
   const span = (nC - 1) + (P.length - nC)*prog, step = (Wd-L-R)/span, right = Wd - R + 1;
   const x = i => L + i*step, vis = i => x(i) <= right;
   const range = n => { const v = P.slice(0, n).map(p => p.v); return [Math.min(...v), Math.max(...v)]; };
@@ -619,7 +619,7 @@ function drawChart(t, prog = 0, picked = false){
   const lo = lc + (le - lc)*prog, hi = hc + (he - hc)*prog;
   const y = v => tBot - (v-lo)/((hi-lo)||1)*(tBot-tTop);
   const si = st.sel ? P.findIndex(p => p.ms === st.sel) : -1, sel = si >= 0 && vis(si) ? si : -1;
-  let g = `<defs><clipPath id="cv"><rect x="0" y="0" width="${right + 6}" height="${H}"/></clipPath></defs><g clip-path="url(#cv)">`;
+  let g = `<defs><clipPath id="cv"><rect x="0" y="0" width="${right + 4}" height="${H}"/></clipPath></defs>`;
   /* 日期分隔 */
   g += `<text x="${x(0)}" y="12" text-anchor="middle">${dayName(P[0].iso)}</text>`;
   P.forEach((p,i) => { if (i && hr(p.iso) === 0 && vis(i)) g += `<line x1="${x(i)}" x2="${x(i)}" y1="18" y2="${bBot}" stroke="#4a6077" stroke-dasharray="3 3"/><text x="${x(i)}" y="12" text-anchor="middle">${dayName(p.iso)}</text>`; });
@@ -629,7 +629,7 @@ function drawChart(t, prog = 0, picked = false){
   if (sel >= 0) g += `<line x1="${x(sel)}" x2="${x(sel)}" y1="${y(P[sel].v)+8}" y2="${bBot}" stroke="#5aaee8" stroke-opacity=".55" stroke-width="1.5"/>`;
   /* 溫度 */
   const line = P.map((p,i) => (i?'L':'M') + x(i).toFixed(1) + ' ' + y(p.v).toFixed(1)).join(' ');
-  g += `<path d="${line} L${x(P.length-1)} ${tBot+14} L${x(0)} ${tBot+14} Z" fill="#5aaee8" opacity=".14"/><path d="${line}" fill="none" stroke="#5aaee8" stroke-width="2.2" stroke-linejoin="round"/>`;
+  g += `<g clip-path="url(#cv)"><path d="${line} L${x(P.length-1)} ${tBot+14} L${x(0)} ${tBot+14} Z" fill="#5aaee8" opacity=".14"/><path d="${line}" fill="none" stroke="#5aaee8" stroke-width="2.2" stroke-linejoin="round"/></g>`;
   const tEvery = Math.max(1, Math.ceil(28/step));
   P.forEach((p,i) => {
     if (!vis(i)) return;
@@ -650,7 +650,6 @@ function drawChart(t, prog = 0, picked = false){
   /* 時間 */
   const xEvery = Math.max(1, Math.ceil(36/step));
   P.forEach((p,i) => { if (vis(i) && (i % xEvery === 0 || i === sel)) g += `<text x="${x(i)}" y="${bBot+18}" text-anchor="middle" style="${i===sel?'fill:#e6eef5;font-weight:700':''}">${String(hr(p.iso)).padStart(2,'0')}時</text>`; });
-  g += '</g>';
   const lastVis = P.reduce((a, p, i) => vis(i) ? i : a, 0);
   svg.setAttribute('viewBox', `0 0 ${Wd} ${H}`);
   svg.setAttribute('aria-label', `${t.town}從${dayName(P[0].iso)}${hr(P[0].iso)}時到${dayName(P[lastVis].iso)}${hr(P[lastVis].iso)}時的溫度曲線與每三小時降雨機率` + (sel >= 0 ? `，選取${dayName(P[sel].iso)}${hr(P[sel].iso)}時：${P[sel].v}度、降雨機率${P[sel].pop}%` : ''));
