@@ -635,7 +635,7 @@ function drawChart(t, prog = 0, picked = false){
     if (!vis(i)) return;
     if (i === sel) g += `<circle class="${picked ? 'pick' : ''}" cx="${x(i)}" cy="${y(p.v)}" r="6.5" fill="#0f1a24" stroke="#e6eef5" stroke-width="2.5"/>`;
     else g += `<circle cx="${x(i)}" cy="${y(p.v)}" r="3.5" fill="#5aaee8"/>`;
-    if (i === sel || (i % tEvery === 0 && Math.abs(i - sel) >= tEvery)) g += `<text x="${x(i)}" y="${y(p.v)-(i===sel?13:9)}" text-anchor="middle" style="fill:#e6eef5;font-weight:${i===sel?700:500}">${p.v}°</text>`;
+    if (i === sel || (i % tEvery === 0 && (sel < 0 || Math.abs(i - sel) >= tEvery))) g += `<text x="${x(i)}" y="${y(p.v)-(i===sel?13:9)}" text-anchor="middle" style="fill:#e6eef5;font-weight:${i===sel?700:500}">${p.v}°</text>`;
   });
   /* 降雨機率：選取的時段一定顯示，其他只在不重疊時顯示 */
   const bw = Math.max(4, Math.min(14, step*.5));
