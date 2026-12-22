@@ -36,7 +36,8 @@ src/api.js          頁面用的資料 API（來源檢查、次數限制、快�
 src/mcp.js          Claude 連接器（MCP）
 src/cwa.js          氣象署 API 用戶端與資料整理（兩邊共用）
 test/               用模擬資料的測試（npm test）
-scripts/build-pages.mjs        產生 GitHub Pages 版頁面（加上 Worker 網址和版本號）
+scripts/build-pages.mjs        產生 GitHub Pages 版頁面（加上 Worker 網址、版本號和安全政策）
+scripts/csp.mjs                計算頁面程式的雜湊，更新 public/_headers（npm run csp）
 scripts/build-geo.mjs          產生 public/geo/ 的界線檔（界線資料更新時才需要重跑）
 .github/workflows/pages.yml    GitHub Pages 自動發佈
 wrangler.toml       Cloudflare 部署設定
@@ -89,7 +90,7 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 
 頁面發佈在 `https://mjay-atm.github.io/meteoron/`，資料一樣向 Worker 拿，授權碼仍然只在 Cloudflare。
 
-- main 上的 commit 改到 `public/`、`scripts/build-pages.mjs`、`.github/workflows/pages.yml`、`package.json` 或 `package-lock.json` 時，GitHub Actions 會先安裝測試套件並跑 `npm test`，通過才發佈；也可以在「Actions」頁手動執行。
+- main 上的 commit 改到 `public/`、`scripts/build-pages.mjs`、`scripts/csp.mjs`、`.github/workflows/pages.yml`、`package.json` 或 `package-lock.json` 時，GitHub Actions 會先安裝測試套件並跑 `npm test`，通過才發佈；也可以在「Actions」頁手動執行。
 - Worker 網址寫在 `.github/workflows/pages.yml` 的 `WORKER_URL`（只到網域，不含 `/mcp/` 那段）。
 - Worker 只接受 `wrangler.toml` 的 `ALLOWED_ORIGINS` 列出的網址跨站呼叫，目前是 `https://mjay-atm.github.io`。
 - 免費方案的 GitHub Pages 需要 repo 是公開的。repo 裡沒有任何授權碼或密碼。
@@ -130,7 +131,8 @@ node scripts/build-geo.mjs node_modules/taiwan-atlas/towns-10t.json public/geo
 ```sh
 npm install              # 安裝測試用的 jsdom（只有測試需要，頁面和 Worker 不需要）
 npm test                 # 用模擬的氣象署資料測試 API、連接器、Pages 產生器和頁面啟動流程
-npx wrangler dev         # 本機執行；需要 .dev.vars 裡放 CWA_API_KEY（.dev.vars 不會進 git）
+npm run csp              # 改過頁面程式後，更新 public/_headers 的安全政策
+npx wrangler dev         # 先跑測試再於本機執行；需要 .dev.vars 裡放 CWA_API_KEY（.dev.vars 不會進 git）
 ```
 
 資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天與一週預報、F-C0032-001、O-A0001-001、O-A0003-001、W-C0033-001/002、A-B0062-001）。
@@ -169,7 +171,8 @@ src/api.js          Data API for the page (origin check, rate limit, cache)
 src/mcp.js          Claude connector (MCP)
 src/cwa.js          CWA API client and parsing (shared)
 test/               Tests with mocked data (npm test)
-scripts/build-pages.mjs        Builds the GitHub Pages site (adds the Worker URL and version)
+scripts/build-pages.mjs        Builds the GitHub Pages site (adds the Worker URL, version and security policy)
+scripts/csp.mjs                Hashes the page script and updates public/_headers (npm run csp)
 scripts/build-geo.mjs          Builds public/geo/ (rerun only when boundary data changes)
 .github/workflows/pages.yml    GitHub Pages publishing
 wrangler.toml       Cloudflare deploy config
@@ -222,7 +225,7 @@ To use Cloudflare's built-in rate limiter across data centres, uncomment the `[[
 
 The page is published at `https://mjay-atm.github.io/meteoron/`. It still gets data from the Worker, and the key stays in Cloudflare.
 
-- When a commit on main changes `public/`, `scripts/build-pages.mjs`, `.github/workflows/pages.yml`, `package.json` or `package-lock.json`, GitHub Actions installs the test dependencies, runs `npm test`, and publishes only if it passes. It can also be run by hand from the "Actions" page.
+- When a commit on main changes `public/`, `scripts/build-pages.mjs`, `scripts/csp.mjs`, `.github/workflows/pages.yml`, `package.json` or `package-lock.json`, GitHub Actions installs the test dependencies, runs `npm test`, and publishes only if it passes. It can also be run by hand from the "Actions" page.
 - The Worker URL is `WORKER_URL` in `.github/workflows/pages.yml` (origin only, without the `/mcp/` path).
 - The Worker accepts cross-origin calls only from `ALLOWED_ORIGINS` in `wrangler.toml`, currently `https://mjay-atm.github.io`.
 - GitHub Pages on the free plan needs a public repo. The repo holds no keys or passwords.
@@ -263,7 +266,8 @@ node scripts/build-geo.mjs node_modules/taiwan-atlas/towns-10t.json public/geo
 ```sh
 npm install              # installs jsdom for the tests (tests only; not needed by the page or Worker)
 npm test                 # tests the API, connector, Pages build and page start-up with mocked CWA data
-npx wrangler dev         # local run; needs CWA_API_KEY in .dev.vars (.dev.vars is not committed)
+npm run csp              # after changing the page script, updates the security policy in public/_headers
+npx wrangler dev         # runs the tests, then a local server; needs CWA_API_KEY in .dev.vars (not committed)
 ```
 
 Data source: CWA Open Data Platform (F-D0047-091, F-D0047 township 3-day and week forecasts, F-C0032-001, O-A0001-001, O-A0003-001, W-C0033-001/002, A-B0062-001).

@@ -5,6 +5,7 @@
   "description": "metéōron：中央氣象署開放資料天氣頁面與 Claude 連接器（Cloudflare Worker）",
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "csp": "node scripts/csp.mjs",
     "dev": "npx wrangler dev",
     "deploy": "npx wrangler deploy"
   },

@@ -2,6 +2,7 @@
 // the data API (Worker) URL plus a matching security policy.
 // Usage: node scripts/build-pages.mjs https://cwa-mcp.<your-subdomain>.workers.dev [out-dir]
 import { readFileSync, writeFileSync, mkdirSync, cpSync } from "node:fs";
+import { scriptHash } from "./csp.mjs";
 
 const raw = process.argv.length > 2 ? process.argv[2] : (process.env.WORKER_URL || "");
 const out = process.argv[3] || "_site";
@@ -15,9 +16,10 @@ try {
   process.exit(1);
 }
 
+let html = readFileSync("public/index.html", "utf8");
 const csp = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
+  `script-src 'self' ${scriptHash(html)}`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src https://fonts.gstatic.com",
   "img-src 'self' data:",
@@ -33,7 +35,6 @@ const sha = (process.env.GITHUB_SHA || "").slice(0, 8);
 const version = process.env.APP_VERSION || (sha ? `${sha}-${stamp}` : `dev-${stamp}`);
 if (!/^[\w.-]{1,40}$/.test(version)) { console.error(`版本號格式不對：${version}`); process.exit(1); }
 
-let html = readFileSync("public/index.html", "utf8");
 const anchor = '<meta name="theme-color"';
 if (!html.includes(anchor)) { console.error("找不到插入位置（theme-color）"); process.exit(1); }
 html = html.replace(anchor,

@@ -213,7 +213,7 @@ footer p{margin:0 0 6px}
 
   <footer>
     <p id="srcTxt">資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、氣象站觀測（O-A0001-001、O-A0003-001）、天氣警特報（W-C0033）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。</p>
-    <p>位置只在你的瀏覽器裡用來挑最近的縣市和鄉鎮，不會傳出去；你選的地點會記在這台裝置上。</p>
+    <p>你的座標只在瀏覽器裡用來挑最近的縣市和鄉鎮，不會傳出去；挑到或你選的縣市和鄉鎮名稱會送到本站的資料服務取得天氣資料，並記在這台裝置上。</p>
   </footer>
 </div>
 <script>
@@ -719,7 +719,7 @@ function render(){
     const L = slotList();
     if (!L.some(p => p.s === st.slotS)) st.slotS = L[0] ? L[0].s : null;
     const k = L.findIndex(p => p.s === st.slotS), cur = L[k];
-    $('mTime').innerHTML = L.map(p => `<option value="${p.s}">${periodName(p)} ${md(p.s)}</option>`).join('');
+    $('mTime').innerHTML = L.map(p => `<option value="${esc(p.s)}">${periodName(p)} ${md(p.s)}</option>`).join('');
     $('mTime').value = st.slotS || ''; $('mVar').value = st.mvar;
     $('mPrev').disabled = k <= 0; $('mNext').disabled = k < 0 || k >= L.length - 1;
     $('mCap').innerHTML = cur ? `預測：<b>${md(cur.s)}(${wk(cur.s)}) ${isNight(cur.s) ? '晚上' : '白天'}</b>` : '';

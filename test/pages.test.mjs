@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { scriptHash } from "../scripts/csp.mjs";
 
 test("加上 Worker 網址和安全設定", () => {
   const out = mkdtempSync(join(tmpdir(), "pages-"));
@@ -17,6 +18,19 @@ test("加上 Worker 網址和安全設定", () => {
   const geo = JSON.parse(readFileSync(join(out, "geo", "index.json"), "utf8"));
   assert.equal(geo["桃園市"], "H", "地圖界線檔要一起複製");
   assert.ok(readFileSync(join(out, "geo", "H.json"), "utf8").includes("中壢區"));
+});
+
+test("安全政策只允許頁面自己的程式", () => {
+  const hash = scriptHash(readFileSync("public/index.html", "utf8"));
+  const headers = readFileSync("public/_headers", "utf8");
+  assert.ok(headers.includes(`script-src 'self' ${hash};`), "改過頁面程式後要執行 npm run csp，更新 public/_headers");
+  const out = mkdtempSync(join(tmpdir(), "pages-"));
+  execFileSync("node", ["scripts/build-pages.mjs", "https://cwa-mcp.example.workers.dev", out]);
+  const html = readFileSync(join(out, "index.html"), "utf8");
+  assert.equal(scriptHash(html), hash);
+  assert.ok(html.includes(`script-src 'self' ${hash};`));
+  for (const policy of [headers, html]) assert.doesNotMatch(policy, /script-src[^;]*unsafe-inline/);
+  assert.doesNotMatch(html, /<[a-z][^>]*\son[a-z]+\s*=/i, "行內事件會被擋下，改用 addEventListener");
 });
 
 test("每個縣市都有界線檔，網頁裡的對照表和檔案一致", () => {
