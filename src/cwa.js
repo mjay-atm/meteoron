@@ -69,7 +69,10 @@ export async function cwaFetch(env, ctx, datasetId, params, cacheSeconds) {
   }
   const success = get(data, "success");
   if (success !== undefined && String(success) !== "true") {
-    throw new UserError(`氣象署回應失敗：${String(JSON.stringify(get(data, "message") ?? success)).slice(0, 200)}`);
+    // Fixed text for users; CWA's own message goes only to the log, with the key removed
+    const err = new UserError("氣象署回應失敗，請確認資料代碼和查詢參數，或稍後再試。");
+    err.detail = JSON.stringify(get(data, "message") ?? success).replaceAll(apiKey, "[key]").slice(0, 200);
+    throw err;
   }
   if (cache && cacheSeconds > 0) {
     const put = cache.put(cacheKey, new Response(bodyText, {
@@ -116,7 +119,7 @@ export function round(n, d) { const f = 10 ** d; return Math.round(n * f) / f; }
 export function normalizeName(s) { return String(s || "").trim().replace(/\s+/g, "").replace(/台/g, "臺"); }
 export function normalizeCounty(input) {
   const s = normalizeName(input);
-  if (TOWNSHIP_DATASETS[s]) return s;
+  if (Object.hasOwn(TOWNSHIP_DATASETS, s)) return s;
   if (s.length === 2) return COUNTIES.find((c) => c.startsWith(s) && !(s === "新竹" || s === "嘉義")) ;
   return undefined;
 }

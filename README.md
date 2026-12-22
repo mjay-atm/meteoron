@@ -78,8 +78,8 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 資料 API 的網址是公開的，所以有三層保護：
 
 1. **來源檢查**：只接受從本站頁面或 `ALLOWED_ORIGINS` 列出的網址發出的請求（看 `Origin`、`Sec-Fetch-Site`、`Referer`）。其他網站不能直接嵌用。
-2. **次數限制**：每個 IP 每分鐘最多 60 次（`wrangler.toml` 的 `RATE_LIMIT_PER_MIN`）。
-3. **快取**：整理好的結果快取 5 分鐘，氣象署原始資料依資料種類快取 2 分鐘到 1 小時。查詢只接受固定的縣市與鄉鎮名稱，所以不管多少人打開，打到氣象署的次數都有上限。
+2. **次數限制**：每個 IP 每分鐘最多 60 次（`wrangler.toml` 的 `RATE_LIMIT_PER_MIN`），IPv6 以 /64 網段計算。
+3. **快取**：整理好的結果快取 5 分鐘，各鄉鎮共用的資料（測站觀測、鄉鎮清單、日出日沒）快取 2 分鐘到 1 小時，抓取失敗也會記住 20 秒。只有存在的縣市與鄉鎮會查詢氣象署，所以每個 Worker 執行個體打到氣象署的次數有上限。
 
 有心人可以用程式偽造標頭，來源檢查只能擋掉一般的盜用，真正的上限靠次數限制和快取。
 
@@ -211,8 +211,8 @@ Only the current deployment is served; individual versions have no URL of their 
 The data API URL is public, so it has three layers of protection:
 
 1. **Origin check**: only requests from this site's page or origins in `ALLOWED_ORIGINS` are accepted (via `Origin`, `Sec-Fetch-Site`, `Referer`), so other sites cannot embed the API.
-2. **Rate limit**: at most 60 requests per IP per minute (`RATE_LIMIT_PER_MIN` in `wrangler.toml`).
-3. **Cache**: parsed results are cached for 5 minutes and raw CWA data for 2 minutes to 1 hour depending on the dataset. Params accept only known county and township names, so CWA traffic stays bounded however many people open the page.
+2. **Rate limit**: at most 60 requests per IP per minute (`RATE_LIMIT_PER_MIN` in `wrangler.toml`); IPv6 is counted per /64 network.
+3. **Cache**: parsed results are cached for 5 minutes, data shared between townships (observations, township lists, sunrise/sunset) for 2 minutes to 1 hour, and failed fetches for 20 seconds. Only existing counties and townships are looked up at CWA, so each Worker instance has a ceiling on CWA traffic.
 
 Scripts can forge headers, so the origin check only stops casual reuse; the real cap is the rate limit plus caching.
 

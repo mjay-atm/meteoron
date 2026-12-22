@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import worker from "../src/index.js";
 import { installMockCwa, calls as mockCalls, H, start3h, start12h, week, town3day, TOWNS } from "./fixtures.mjs";
-import { _resetForTests, taipeiDate, parseTownDetail, parseWeek, summarizeWarning, toIso, isAllowedRequest } from "../src/api.js";
+import { _resetForTests, taipeiDate, parseTownDetail, parseWeek, summarizeWarning, toIso, isAllowedRequest, clientKey } from "../src/api.js";
 
 const KEY = "FAKE-KEY-FOR-TEST";
 const base = "https://cwa-mcp.example.workers.dev";
@@ -150,4 +150,67 @@ test("工具函式", () => {
   assert.equal(Date.parse(t.temps[0][0]), first);
   const later = parseTownDetail(town3day([TOWNS[0]], true), "桃園區", new Date(start3h + 30 * H));
   assert.ok(later.slots.every((x) => Date.parse(x.e) > Date.parse(`${taipeiDate(new Date(start3h + 30 * H))}T00:00:00+08:00`)));
+});
+
+const muted = async (fn) => { // run fn with console.error captured
+  const real = console.error, lines = [];
+  console.error = (...a) => lines.push(JSON.stringify(a));
+  try { return { value: await fn(), log: lines.join("\n") }; } finally { console.error = real; }
+};
+
+test("town：不存在的鄉鎮不會一直打氣象署", async () => {
+  _resetForTests(); calls.length = 0;
+  for (let i = 0; i < 30; i++) {
+    const name = String.fromCharCode(0x4e00 + i) + "區";
+    assert.equal((await get(`/api/town?county=桃園市&town=${name}`)).status, 404);
+  }
+  assert.equal(calls.length, 1, "只抓一次鄉鎮清單");
+});
+
+test("town：同縣市換鄉鎮只多抓該鄉鎮的預報", async () => {
+  _resetForTests();
+  await get("/api/town?county=桃園市&town=桃園區"); calls.length = 0;
+  assert.equal((await get("/api/town?county=桃園市&town=中壢區")).status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(new URL(calls[0].url).searchParams.get("LocationName"), "中壢區");
+});
+
+test("氣象署失敗時短暫記住，不會每次重試", async () => {
+  _resetForTests();
+  const real = globalThis.fetch; let n = 0;
+  globalThis.fetch = async () => { n++; return new Response("x", { status: 500 }); };
+  try {
+    const { log } = await muted(async () => {
+      for (let i = 0; i < 10; i++) assert.equal((await get("/api/overview")).status, 502);
+    });
+    assert.ok(n <= 6, `打了 ${n} 次`);
+    assert.match(log, /overview/);
+    assert.ok(!log.includes("1.1.1.1") && !log.includes(base), "紀錄不含訪客 IP 和網址");
+  } finally { globalThis.fetch = real; }
+});
+
+test("氣象署的錯誤內容不會傳給使用者，授權碼也不會進紀錄", async () => {
+  _resetForTests();
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u, init) => new Response(JSON.stringify({ success: "false", message: `bad key ${init.headers.Authorization}` }));
+  try {
+    const { value, log } = await muted(async () => (await get("/api/overview")).text());
+    assert.ok(!value.includes(KEY) && !value.includes("bad key"));
+    assert.ok(log.includes("bad key [key]") && !log.includes(KEY));
+  } finally { globalThis.fetch = real; }
+});
+
+test("次數限制：IPv6 以 /64 網段計算", async () => {
+  assert.equal(clientKey("1.2.3.4"), "1.2.3.4");
+  assert.equal(clientKey(null), "unknown");
+  assert.equal(clientKey("2001:db8::1"), clientKey("2001:0DB8:0:0:ffff::9"));
+  assert.notEqual(clientKey("2001:db8:0:1::1"), clientKey("2001:db8:0:2::1"));
+  _resetForTests();
+  const e = { ...env, RATE_LIMIT_PER_MIN: "3" }, seen = [];
+  for (let i = 1; i <= 5; i++) seen.push((await get("/api/overview", undefined, e, `2001:db8::${i}`)).status);
+  assert.deepEqual(seen, [200, 200, 200, 429, 429]);
+});
+
+test("縣市名稱不接受物件內建屬性名", async () => {
+  for (const c of ["constructor", "__proto__", "toString"]) assert.equal((await get(`/api/towns?county=${c}`)).status, 400, c);
 });

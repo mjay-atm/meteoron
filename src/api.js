@@ -3,11 +3,12 @@
  *
  * Protection:
  *  1. Origin check: only requests from this site's page (or origins in ALLOWED_ORIGINS).
- *  2. Rate limit: at most RATE_LIMIT_PER_MIN requests per IP per minute (default 60).
+ *  2. Rate limit: at most RATE_LIMIT_PER_MIN requests per client per minute (default 60).
+ *     A client is an IPv4 address or an IPv6 /64 network.
  *     Uses the API_LIMITER binding (Cloudflare Rate Limiting) if set, else an in-memory counter.
- *  3. Cache: parsed results are cached in memory and the Cloudflare cache for a few minutes, and raw
- *     CWA responses are cached too. Params accept only known county and township names, so CWA
- *     traffic stays bounded no matter how many people open the page.
+ *  3. Cache: results, and the CWA data shared between townships, stay in memory for a few minutes
+ *     (and in the Cloudflare cache where available). Failures are remembered briefly too. Only known
+ *     county and township names reach CWA, so its traffic stays bounded per Worker instance.
  */
 import {
   TOWNSHIP_DATASETS, COUNTIES, UserError, cwaFetch, get, arr, num, numClean,
@@ -16,6 +17,10 @@ import {
 } from "./cwa.js";
 
 const RESULT_TTL = 300; // seconds: parsed API results
+const STATIONS_TTL = 120; // seconds: station observations shared by all townships
+const STATIC_TTL = 3600; // seconds: township lists, county forecast points, sunrise/sunset
+const FAIL_TTL = 20; // seconds: a failed build is remembered, so retries do not each reach CWA
+const INFLIGHT_MAX_MS = 15000; // stop sharing a build that has run this long
 const OBS_PARAMS = {
   WeatherElement: ["Weather", "Now", "WindDirection", "WindSpeed", "AirTemperature", "RelativeHumidity", "AirPressure", "DailyHigh", "DailyLow", "GustInfo", "Max10MinAverage", "UVIndex", "VisibilityDescription", "SunshineDuration"],
   GeoInfo: ["Coordinates", "CountyName", "TownName"],
@@ -49,6 +54,10 @@ export async function handleApi(request, env, ctx, url) {
       const townParam = url.searchParams.get("town");
       const town = townParam ? normalizeName(townParam) : "";
       if (town && !/^[\u4e00-\u9fff]{1,8}$/.test(town)) return jsonRes({ error: "鄉鎮名稱不正確" }, 400, cors);
+      // Check against the cached list first, so unknown names neither reach CWA nor fill the cache
+      if (town && !(await townList(env, ctx, county)).some((t) => t.n === town)) {
+        return jsonRes({ error: `在${county}找不到「${town}」。` }, 404, cors);
+      }
       key = `town:${county}:${town}`;
       build = () => buildTown(env, ctx, county, town);
     } else if (route === "/api/towns") {
@@ -65,7 +74,7 @@ export async function handleApi(request, env, ctx, url) {
     });
   } catch (e) {
     const message = e instanceof UserError ? e.message : "伺服器內部錯誤";
-    const status = e instanceof UserError ? (e.status || 502) : 500;
+    const status = e instanceof UserError ? 502 : 500;
     return jsonRes({ error: message }, status, cors);
   }
 }
@@ -109,10 +118,20 @@ export function isAllowedRequest(request, allowed) {
 
 // ===================== Rate limit =====================
 
-const hits = new Map(); // ip -> { count, reset }
+const hits = new Map(); // client key -> { count, reset }
+
+/** Rate-limit key: the IPv4 address, or the /64 network for IPv6 (one subscriber usually holds a whole /64) */
+export function clientKey(ip) {
+  if (!ip) return "unknown";
+  if (!ip.includes(":") || ip.includes(".")) return ip;
+  const [head, tail] = ip.toLowerCase().split("::");
+  const left = head ? head.split(":") : [], right = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  return groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":") + "::/64";
+}
 
 async function underLimit(request, env) {
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const ip = clientKey(request.headers.get("CF-Connecting-IP"));
   if (env.API_LIMITER && typeof env.API_LIMITER.limit === "function") {
     try {
       const { success } = await env.API_LIMITER.limit({ key: ip });
@@ -133,32 +152,60 @@ async function underLimit(request, env) {
 
 // ===================== Cache (memory + Cloudflare cache) =====================
 
-const memory = new Map(); // key -> { expires, body }
-const inflight = new Map();
+const memory = new Map(); // key -> { expires, value } or { expires, error }
+const inflight = new Map(); // key -> { at, promise }
 
-async function cached(key, build, ctx) {
-  const now = Date.now();
+function remember(key, entry, ttl) {
+  memory.delete(key); // re-insert, so the oldest entry is dropped first
+  memory.set(key, { ...entry, expires: Date.now() + ttl * 1000 });
+  if (memory.size > 500) memory.delete(memory.keys().next().value);
+}
+
+/** Compute a value once per key: concurrent callers share one build, and results and failures stay in memory for a while */
+async function once(key, ttl, build, ctx) {
   const m = memory.get(key);
-  if (m && m.expires > now) return m.body;
+  if (m && m.expires > Date.now()) {
+    if (m.error) throw m.error;
+    return m.value;
+  }
+  const running = inflight.get(key);
+  if (running && Date.now() - running.at < INFLIGHT_MAX_MS) return running.promise;
 
+  const promise = (async () => {
+    try {
+      const value = await build();
+      remember(key, { value }, ttl);
+      return value;
+    } catch (error) {
+      logFailure(key, error);
+      remember(key, { error }, FAIL_TTL);
+      throw error;
+    }
+  })();
+  const entry = { at: Date.now(), promise };
+  inflight.set(key, entry);
+  const done = promise.catch(() => {}).finally(() => { if (inflight.get(key) === entry) inflight.delete(key); });
+  if (ctx && ctx.waitUntil) ctx.waitUntil(done); // finish for the other callers even if this client leaves
+  return promise;
+}
+
+/** Cache a result as JSON text, in memory and in the Cloudflare cache */
+async function cached(key, build, ctx) {
+  const m = memory.get(key);
   const cache = typeof caches !== "undefined" && caches.default ? caches.default : null;
   const cacheKey = new Request(`https://meteoron.internal/api-cache/${encodeURIComponent(key)}?v=1`);
-  if (cache) {
+  if (cache && !(m && m.expires > Date.now())) {
     try {
       const hit = await cache.match(cacheKey);
       if (hit) {
         const body = await hit.text();
-        remember(key, body, now + 60000);
+        remember(key, { value: body }, 60);
         return body;
       }
     } catch { /* recompute when the cache is unavailable */ }
   }
-
-  // Compute each key only once at a time
-  if (inflight.has(key)) return inflight.get(key);
-  const p = (async () => {
+  return once(key, RESULT_TTL, async () => {
     const body = JSON.stringify(await build());
-    remember(key, body, Date.now() + RESULT_TTL * 1000);
     if (cache) {
       const put = cache.put(cacheKey, new Response(body, {
         headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${RESULT_TTL}` },
@@ -166,14 +213,12 @@ async function cached(key, build, ctx) {
       if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
     }
     return body;
-  })();
-  inflight.set(key, p);
-  try { return await p; } finally { inflight.delete(key); }
+  }, ctx);
 }
 
-function remember(key, body, expires) {
-  memory.set(key, { expires, body });
-  if (memory.size > 300) memory.delete(memory.keys().next().value);
+/** Request logs are off (wrangler.toml), so log failures here, without the request URL or client address */
+function logFailure(where, e) {
+  console.error({ where, message: String((e && e.message) || e), detail: (e && e.detail) || undefined });
 }
 
 /** For tests: clear the in-memory cache and counters */
@@ -187,9 +232,10 @@ export async function buildOverview(env, ctx) {
     cwaFetch(env, ctx, "F-C0032-001", {}, 600),
     cwaFetch(env, ctx, "W-C0033-001", {}, 120),
     cwaFetch(env, ctx, "W-C0033-002", {}, 120),
-    fetchStations(env, ctx),
+    stationList(env, ctx),
   ]);
   if (week.status !== "fulfilled") throw week.reason;
+  for (const [name, r] of Object.entries({ p36, warn, warnDetail })) if (r.status !== "fulfilled") logFailure(`overview:${name}`, r.reason);
 
   const weekByCounty = parseWeek(week.value);
   const p36ByCounty = {};
@@ -314,6 +360,8 @@ async function fetchStations(env, ctx) {
   return out;
 }
 
+const stationList = (env, ctx) => once("stations", STATIONS_TTL, () => fetchStations(env, ctx), ctx);
+
 function windOf(s, kind) {
   return kind === "gust"
     ? (s.peak_gust_ms != null ? { ms: s.peak_gust_ms, wd: s.peak_gust_direction_deg, t: s.peak_gust_time } : null)
@@ -354,26 +402,43 @@ export async function buildTowns(env, ctx, county) {
 
 // ===================== Township 3-hourly =====================
 
+/** Townships of a county with their forecast points: [{ n, lat, lon }] */
+function townList(env, ctx, county) {
+  return once(`list:${county}`, STATIC_TTL, async () => {
+    const list = await cwaFetch(env, ctx, TOWNSHIP_DATASETS[county][0], { ElementName: ["天氣現象"] }, 600);
+    const towns = [];
+    for (const g of arr(get(list, "records", "Locations"))) {
+      for (const loc of arr(get(g, "Location"))) {
+        towns.push({ n: get(loc, "LocationName"), lat: num(get(loc, "Latitude")), lon: num(get(loc, "Longitude")) });
+      }
+    }
+    if (towns.length === 0) throw new UserError("氣象署沒有回傳這個縣市的鄉鎮資料。");
+    return towns;
+  }, ctx);
+}
+
+/** County forecast point (usually the county seat): { lat, lon } */
+function countyPoint(env, ctx, county) {
+  return once(`point:${county}`, STATIC_TTL, async () => {
+    const w = parseWeek(await cwaFetch(env, ctx, "F-D0047-091", { LocationName: county, ElementName: ["天氣現象"] }, 3600));
+    return w[county] ? { lat: w[county].lat, lon: w[county].lon } : null;
+  }, ctx);
+}
+
+function sunTimes(env, ctx, county) {
+  const date = taipeiDate();
+  return once(`sun:${county}:${date}`, STATIC_TTL, async () =>
+    parseSun(await cwaFetch(env, ctx, "A-B0062-001", { CountyName: county, Date: date }, 3600)), ctx);
+}
+
+/** town must be in townList(); empty means the township nearest the county forecast point */
 export async function buildTown(env, ctx, county, town) {
   const ds = TOWNSHIP_DATASETS[county][0];
-  const list = await cwaFetch(env, ctx, ds, { ElementName: ["天氣現象"] }, 600);
-  const towns = [];
-  for (const g of arr(get(list, "records", "Locations"))) {
-    for (const loc of arr(get(g, "Location"))) {
-      towns.push({ n: get(loc, "LocationName"), lat: num(get(loc, "Latitude")), lon: num(get(loc, "Longitude")) });
-    }
-  }
-  if (towns.length === 0) throw new UserError("氣象署沒有回傳這個縣市的鄉鎮資料。");
-
+  const towns = await townList(env, ctx, county);
   let pick = town ? towns.find((t) => t.n === town) : null;
-  if (town && !pick) { const e = new UserError(`在${county}找不到「${town}」。`); e.status = 404; throw e; }
   if (!pick) {
-    // No township given: use the one nearest the county forecast point (usually the county seat)
     let point = null;
-    try {
-      const w = parseWeek(await cwaFetch(env, ctx, "F-D0047-091", { LocationName: county, ElementName: ["天氣現象"] }, 3600));
-      point = w[county];
-    } catch { /* fall back to the first one */ }
+    try { point = await countyPoint(env, ctx, county); } catch { /* fall back to the first one */ }
     pick = point && point.lat != null
       ? towns.reduce((best, t) => (distanceKm(point.lat, point.lon, t.lat, t.lon) < distanceKm(point.lat, point.lon, best.lat, best.lon) ? t : best), towns[0])
       : towns[0];
@@ -381,8 +446,8 @@ export async function buildTown(env, ctx, county, town) {
 
   const [detail, obs, sun] = await Promise.allSettled([
     cwaFetch(env, ctx, ds, { LocationName: pick.n, ElementName: TOWN_ELEMENTS }, 600),
-    fetchStations(env, ctx),
-    cwaFetch(env, ctx, "A-B0062-001", { CountyName: county, Date: taipeiDate() }, 3600),
+    stationList(env, ctx),
+    sunTimes(env, ctx, county),
   ]);
   if (detail.status !== "fulfilled") throw detail.reason;
   const fc = parseTownDetail(detail.value, pick.n);
@@ -395,7 +460,7 @@ export async function buildTown(env, ctx, county, town) {
     dataset: ds,
     ...fc,
     stations: nearestStations(stations, pick.lat, pick.lon, 2),
-    sun: sun.status === "fulfilled" ? parseSun(sun.value) : null,
+    sun: sun.status === "fulfilled" ? sun.value : null,
   };
 }
 
