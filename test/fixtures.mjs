@@ -44,6 +44,7 @@ const station = (name, county, town, lat, lon, t) => ({
 export const TOWNS = [["桃園區", 24.99572, 121.293452], ["中壢區", 24.965, 121.225], ["大溪區", 24.88, 121.29]];
 const samples = {
   "F-D0047-091": week([["桃園市", 24.99572, 121.293452], ["臺北市", 25.038, 121.564], ["屏東縣", 22.669, 120.488]]),
+  "F-D0047-007": week(TOWNS),
   "F-C0032-001": { success: "true", records: { location: [{ locationName: "桃園市", weatherElement: [
     { elementName: "Wx", time: [0, 1, 2].map((i) => ({ startTime: space(start12h + i * 12 * H), endTime: space(start12h + (i + 1) * 12 * H), parameter: { parameterName: "晴時多雲", parameterValue: "2" } })) },
     { elementName: "PoP", time: [0, 1, 2].map((i) => ({ startTime: space(start12h + i * 12 * H), endTime: space(start12h + (i + 1) * 12 * H), parameter: { parameterName: "20", parameterUnit: "百分比" } })) },

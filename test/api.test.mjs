@@ -47,6 +47,24 @@ test("overview：第二次走快取，不再打氣象署", async () => {
   assert.equal(calls.length, 0);
 });
 
+test("towns：縣市內各鄉鎮的逐 12 小時預報（畫地圖用）", async () => {
+  _resetForTests(); calls.length = 0;
+  const res = await get("/api/towns?county=" + encodeURIComponent("桃園市"));
+  assert.equal(res.status, 200);
+  const d = await res.json();
+  assert.equal(d.county, "桃園市");
+  assert.equal(d.dataset, "F-D0047-007");
+  assert.deepEqual(Object.keys(d.towns), ["桃園區", "中壢區", "大溪區"]);
+  const p = d.towns["中壢區"].periods;
+  assert.equal(p.length, 6);
+  assert.deepEqual(Object.keys(p[0]).sort(), ["e", "hi", "lo", "pop", "s", "wx"]);
+  assert.equal(p[0].hi, 20); assert.equal(p[0].lo, 14); assert.equal(p[0].pop, 10);
+  assert.equal(p[4].pop, null);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].url.includes("ElementName=") && calls[0].auth === KEY && !calls[0].url.includes(KEY));
+  assert.equal((await get("/api/towns?county=火星")).status, 400);
+});
+
 test("town：預設鄉鎮、逐三小時、附近測站、日出日沒", async () => {
   _resetForTests();
   const d = await (await get("/api/town?county=桃園市")).json();

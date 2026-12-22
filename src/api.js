@@ -50,6 +50,11 @@ export async function handleApi(request, env, ctx, url) {
       if (town && !/^[\u4e00-\u9fff]{1,8}$/.test(town)) return jsonRes({ error: "鄉鎮名稱不正確" }, 400, cors);
       key = `town:${county}:${town}`;
       build = () => buildTown(env, ctx, county, town);
+    } else if (route === "/api/towns") {
+      const county = normalizeCounty(url.searchParams.get("county") || "");
+      if (!county) return jsonRes({ error: "縣市名稱不正確" }, 400, cors);
+      key = `towns:${county}`;
+      build = () => buildTowns(env, ctx, county);
     } else {
       return jsonRes({ error: "not found" }, 404, cors);
     }
@@ -258,7 +263,7 @@ export function parseWeek(data, now = new Date()) {
         }
       }
       const periods = [...byStart.values()].sort((a, b) => Date.parse(a.s) - Date.parse(b.s));
-      out[name] = { lat: num(get(loc, "Latitude")), lon: num(get(loc, "Longitude")), periods };
+      out[name] = { lat: num(get(loc, "Latitude")), lon: num(get(loc, "Longitude")), code: get(loc, "Geocode") ?? null, periods };
     }
   }
   return out;
@@ -302,6 +307,20 @@ function nearestStations(stations, lat, lon, n) {
       rain: s.precipitation_today_mm, hi: s.daily_high_c, lo: s.daily_low_c,
       km: round(d, 1), time: s.obs_time,
     }));
+}
+
+// ===================== 縣市內各鄉鎮（逐 12 小時，畫地圖用） =====================
+
+export async function buildTowns(env, ctx, county) {
+  const ds = TOWNSHIP_DATASETS[county][1];
+  const data = await cwaFetch(env, ctx, ds, { ElementName: WEEK_ELEMENTS }, 600);
+  const byTown = parseWeek(data);
+  const towns = {};
+  for (const [n, t] of Object.entries(byTown)) {
+    towns[n] = { code: t.code, periods: t.periods.map(({ s, e, wx, hi, lo, pop }) => ({ s, e, wx, hi, lo, pop })) };
+  }
+  if (Object.keys(towns).length === 0) throw new UserError("氣象署沒有回傳這個縣市的鄉鎮預報。");
+  return { fetched: new Date().toISOString(), county, dataset: ds, towns };
 }
 
 // ===================== 鄉鎮逐三小時 =====================

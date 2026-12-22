@@ -14,6 +14,7 @@
 | `https://cwa-mcp.<你的名稱>.workers.dev/` | 同一個天氣頁面（Worker 直接提供） |
 | `/api/overview` | 全台各縣市預報、觀測、警特報（頁面用） |
 | `/api/town?county=桃園市&town=桃園區` | 鄉鎮逐三小時預報、附近測站、日出日沒（頁面用） |
+| `/api/towns?county=桃園市` | 縣市內各鄉鎮的一週逐 12 小時預報（各行政區地圖用） |
 | `/mcp/<MCP_SECRET>` | Claude 連接器，網址和以前一樣 |
 
 ## 檔案
@@ -21,12 +22,14 @@
 ```
 public/index.html   天氣頁面（HTML、CSS、JavaScript 都在這一個檔案）
 public/_headers     頁面的安全標頭
+public/geo/         各縣市鄉鎮界線（地圖用，每個縣市一個小檔）
 src/index.js        Worker 進入點：分流到頁面、資料 API、連接器
 src/api.js          頁面用的資料 API（來源檢查、次數限制、快取）
 src/mcp.js          Claude 連接器（MCP）
 src/cwa.js          氣象署 API 用戶端與資料整理（兩邊共用）
 test/               用模擬資料的測試（npm test）
 scripts/build-pages.mjs        產生 GitHub Pages 版頁面（加上 Worker 網址）
+scripts/build-geo.mjs          產生 public/geo/ 的界線檔（界線資料更新時才需要重跑）
 .github/workflows/pages.yml    GitHub Pages 自動發佈
 wrangler.toml       Cloudflare 部署設定
 ```
@@ -105,3 +108,15 @@ npx wrangler dev         # 本機執行；需要 .dev.vars 裡放 CWA_API_KEY（
 ```
 
 資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天預報、F-C0032-001、O-A0001-001、W-C0033-001/002、A-B0062-001）。
+
+## 鄉鎮界線資料
+
+各行政區地圖的界線來自內政部「鄉鎮市區界線（TWD97經緯度）」（政府資料開放平臺 dataset 7441，依政府資料開放授權條款第 1 版使用），
+取自 [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)（MIT 授權）轉好的 `towns-10t.json`，
+再用 `scripts/build-geo.mjs` 依縣市切開、簡化並轉成 SVG 路徑。東沙、南沙、釣魚臺等離縣市主體太遠的島嶼沒有畫；金門的烏坵、連江的東引放在右上角的小框。
+
+重新產生（需要 topojson-client、topojson-simplify、polylabel@1）：
+
+```
+node scripts/build-geo.mjs node_modules/taiwan-atlas/towns-10t.json public/geo
+```

@@ -1,7 +1,7 @@
 // 產生 GitHub Pages 用的頁面：把 public/index.html 複製到 _site/，
 // 加上資料 API 的網址（Worker）和對應的安全設定。
 // 用法：node scripts/build-pages.mjs https://cwa-mcp.你的名稱.workers.dev [輸出資料夾]
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, cpSync } from "node:fs";
 
 const raw = process.argv.length > 2 ? process.argv[2] : (process.env.WORKER_URL || "");
 const out = process.argv[3] || "_site";
@@ -21,7 +21,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src https://fonts.gstatic.com",
   "img-src 'self' data:",
-  `connect-src ${api}`,
+  `connect-src 'self' ${api}`,
   "base-uri 'none'",
   "form-action 'none'",
 ].join("; ");
@@ -34,4 +34,5 @@ html = html.replace(anchor,
 mkdirSync(out, { recursive: true });
 writeFileSync(`${out}/index.html`, html);
 writeFileSync(`${out}/.nojekyll`, "");
+cpSync("public/geo", `${out}/geo`, { recursive: true });   // 各縣市鄉鎮界線（地圖用）
 console.log(`已產生 ${out}/index.html，資料來源：${api}`);

@@ -11,7 +11,23 @@ test("加上 Worker 網址和安全設定", () => {
   execFileSync("node", ["scripts/build-pages.mjs", "https://cwa-mcp.example.workers.dev/", out]);
   const html = readFileSync(join(out, "index.html"), "utf8");
   assert.match(html, /<meta name="api-base" content="https:\/\/cwa-mcp\.example\.workers\.dev">/);
-  assert.match(html, /connect-src https:\/\/cwa-mcp\.example\.workers\.dev/);
+  assert.match(html, /connect-src 'self' https:\/\/cwa-mcp\.example\.workers\.dev;/);
+  const geo = JSON.parse(readFileSync(join(out, "geo", "index.json"), "utf8"));
+  assert.equal(geo["桃園市"], "H", "地圖界線檔要一起複製");
+  assert.ok(readFileSync(join(out, "geo", "H.json"), "utf8").includes("中壢區"));
+});
+
+test("每個縣市都有界線檔，網頁裡的對照表和檔案一致", () => {
+  const idx = JSON.parse(readFileSync("public/geo/index.json", "utf8"));
+  assert.equal(Object.keys(idx).length, 22);
+  const html = readFileSync("public/index.html", "utf8");
+  const inPage = JSON.parse(html.match(/const GEO_ID = (\{.*?\});/)[1]);
+  assert.deepEqual(inPage, idx);
+  for (const [county, id] of Object.entries(idx)) {
+    const g = JSON.parse(readFileSync(`public/geo/${id}.json`, "utf8"));
+    assert.equal(g.county, county);
+    assert.ok(g.towns.length > 0 && g.towns.every((t) => /^M/.test(t.d) && t.n && t.x > 0 && t.y > 0), county);
+  }
 });
 
 test("拒絕含路徑（例如連接器密碼）或非 https 的網址", () => {

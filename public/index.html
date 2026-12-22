@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0f1a24">
 <title>metéōron</title>
-<meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或依所在地，入口有預報與觀測兩張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和全台各縣市切換，觀測頁有測站讀數與全台測站格子。像手機天氣 App 的單頁。">
+<meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或依所在地，入口有預報與觀測兩張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和各鄉鎮市區的地圖預報，觀測頁有測站讀數與全台測站格子。像手機天氣 App 的單頁。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -109,7 +109,22 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .tile b{display:block;font-size:13px;font-weight:500}
 .tile span{font-size:13px;font-weight:700}
 .tile.on{background:var(--acc);color:#0b1520;outline:2px solid #fff}
-.pick{font-size:14px;margin-top:10px}
+.ctl.two select{flex:1 1 0;min-width:0}
+.mhd{display:flex;align-items:center;gap:8px;margin:2px 0 8px}
+.mhd .cap{flex:1;margin:0}
+.mhd .btn:disabled{opacity:.35}
+.mapbox{border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.015);padding:10px;position:relative}
+#tmap{display:block;width:100%;height:auto;max-height:72vh;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#tmap path{stroke:#0e1a26;stroke-width:1.6;stroke-linejoin:round;cursor:pointer;vector-effect:non-scaling-stroke;transition:fill .2s}
+#tmap path.on{stroke:#fff;stroke-width:2.4}
+#tmap .frame{fill:none;stroke:var(--line);stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
+#tmap text{fill:#fff;font-weight:600;pointer-events:none;paint-order:stroke;stroke:rgba(10,20,30,.75);stroke-linejoin:round}
+#tmap .lab{pointer-events:none}
+#mMsg{margin:6px 2px 0}
+.legend{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--soft);margin:8px 2px 0}
+.legend i{flex:1;height:8px;border-radius:4px}
+.pick{font-size:14px;margin-top:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pick svg{width:22px;height:22px}
 .pick b{margin-right:6px}
 footer{margin-top:26px;border-top:1px solid var(--line);padding-top:14px;color:var(--soft);font-size:13px}
 footer p{margin:0 0 6px}
@@ -170,15 +185,15 @@ footer p{margin:0 0 6px}
       <h2 id="ovTitle">天氣概況</h2>
       <div class="card" id="ovList"></div>
 
-      <h2>全台各縣市 <small>點縣市切換</small></h2>
-      <div class="ctl">
+      <h2><span id="mTitle">各行政區</span> <small>點鄉鎮切換</small></h2>
+      <div class="ctl two">
         <select id="mTime" aria-label="預報時段"></select>
-        <select id="mVar" aria-label="顯示項目"><option value="wx">天氣狀況</option><option value="hi">最高溫</option><option value="lo">最低溫</option></select>
-        <button class="btn" id="mPrev" type="button" aria-label="上一個時段">‹</button>
-        <button class="btn" id="mNext" type="button" aria-label="下一個時段">›</button>
+        <select id="mVar" aria-label="顯示項目"><option value="wx">天氣狀況</option><option value="t">溫度</option><option value="pop">降雨機率</option></select>
       </div>
-      <p class="cap" id="mCap"></p>
-      <div class="tiles" id="tiles"></div>
+      <div class="mhd"><p class="cap" id="mCap"></p>
+        <button class="btn" id="mPrev" type="button" aria-label="上一個時段">‹</button>
+        <button class="btn" id="mNext" type="button" aria-label="下一個時段">›</button></div>
+      <div class="mapbox"><svg id="tmap" role="img" aria-label="鄉鎮市區預報地圖"></svg><p class="cap" id="mMsg"></p><div class="legend" id="mLeg" hidden></div></div>
       <p class="pick" id="mPick"></p>
     </div>
 
@@ -188,7 +203,7 @@ footer p{margin:0 0 6px}
   </div>
 
   <footer>
-    <p id="srcTxt">資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天預報（F-D0047）、自動氣象站觀測（O-A0001-001）、天氣警特報（W-C0033）、日出日沒（A-B0062-001）。</p>
+    <p id="srcTxt">資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、自動氣象站觀測（O-A0001-001）、天氣警特報（W-C0033）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。</p>
     <p>位置只在你的瀏覽器裡用來挑最近的縣市和鄉鎮，不會傳出去；你選的地點會記在這台裝置上。</p>
   </footer>
 </div>
@@ -358,6 +373,7 @@ $('here').addEventListener('click', locate);
 async function refresh(){
   $('stat').textContent = '正在更新資料…';
   TOWN.clear();
+  MAP.clear();
   try {
     ovReady = loadOverview(); await ovReady;
     if (st.town) await loadTown(st.c, st.town).catch(()=>{});
@@ -422,14 +438,88 @@ $('chart').addEventListener('pointerleave', e => {
   if (e.pointerType === 'mouse' && hovering) { hovering = false; selectSlot(committed, false); }
 });
 
-/* 全台時段：用所選縣市的逐 12 小時時段 */
-const slotList = () => (OV && OV.counties[st.c] ? OV.counties[st.c].periods : []);
+/* ---------- 各行政區地圖：界線檔（geo/*.json，內政部鄉鎮市區界線簡化）＋各鄉鎮逐 12 小時預報 ---------- */
+const GEO_ID = {"臺東縣": "V", "屏東縣": "T", "雲林縣": "P", "彰化縣": "N", "苗栗縣": "K", "新竹縣": "J", "嘉義縣": "Q", "高雄市": "E", "宜蘭縣": "G", "連江縣": "Z", "金門縣": "W", "臺中市": "B", "澎湖縣": "X", "南投縣": "M", "花蓮縣": "U", "基隆市": "C", "臺北市": "A", "新北市": "F", "臺南市": "D", "桃園市": "H", "嘉義市": "I", "新竹市": "O"};
+const MAP = new Map();       // 縣市 -> { geo, fc, err }
+async function loadMap(c){
+  if (MAP.has(c)) return MAP.get(c);
+  const m = { geo: null, fc: null, err: '' };
+  MAP.set(c, m);
+  const [g, f] = await Promise.allSettled([
+    fetch(`geo/${GEO_ID[c]}.json`, { credentials: 'omit' }).then(r => { if (!r.ok) throw new Error(`地圖檔 ${r.status}`); return r.json(); }),
+    api(`/api/towns?county=${encodeURIComponent(c)}`),
+  ]);
+  if (g.status === 'fulfilled') m.geo = g.value; else m.err = '地圖暫時載不到';
+  if (f.status === 'fulfilled') m.fc = f.value; else m.err = m.err || `鄉鎮預報暫時抓不到：${f.reason.message}`;
+  return m;
+}
+const mapTown = (m, n) => m.fc && (m.fc.towns[n] || Object.entries(m.fc.towns).find(([, v]) => v.code && m.geo && m.geo.towns.some(t => t.n === n && t.c === v.code))?.[1]) || null;
+const slotList = () => {
+  const m = MAP.get(st.c); if (!m || !m.fc) return (OV && OV.counties[st.c] ? OV.counties[st.c].periods : []);
+  const t = (st.town && m.fc.towns[st.town]) || Object.values(m.fc.towns)[0];
+  return t ? t.periods : [];
+};
 $('mTime').addEventListener('change', e => { st.slotS = e.target.value; render(); });
 $('mVar').addEventListener('change', e => { st.mvar = e.target.value; render(); });
 function stepSlot(d){ const L = slotList(); const i = Math.max(0, L.findIndex(p => p.s === st.slotS)); const j = i + d; if (j >= 0 && j < L.length) { st.slotS = L[j].s; render(); } }
 $('mPrev').addEventListener('click', () => stepSlot(-1));
 $('mNext').addEventListener('click', () => stepSlot(1));
-$('tiles').addEventListener('click', e => { const b = e.target.closest('.tile'); if (b) choose(b.dataset.c, undefined, MANUAL()); });
+$('tmap').addEventListener('click', e => { const g = e.target.closest('[data-n]'); if (g && g.dataset.n !== st.town) choose(st.c, g.dataset.n, MANUAL()); });
+let mapW = 0;
+window.addEventListener('resize', () => { const w = $('tmap').clientWidth; if (w && Math.abs(w - mapW) > 24 && st.view !== 'home' && st.tab === 'fc') drawMap(); });
+
+/* 溫度與降雨機率的顏色（深色底上看得清楚） */
+const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+const ramp = (stops, v) => { if (v <= stops[0][0]) return stops[0][1]; for (let i = 1; i < stops.length; i++) if (v <= stops[i][0]) return mix(stops[i-1][1], stops[i][1], (v - stops[i-1][0]) / (stops[i][0] - stops[i-1][0])); return stops[stops.length-1][1]; };
+const TSTOPS = [[6,[52,86,160]],[12,[47,126,173]],[17,[46,150,140]],[22,[150,160,70]],[27,[210,140,60]],[32,[200,70,60]]];
+const PSTOPS = [[0,[44,64,86]],[30,[44,96,140]],[60,[52,130,200]],[100,[96,170,240]]];
+const rgb = c => `rgb(${c.join(',')})`;
+const BASE = '#3d5f85', BASE_ON = '#6fa8dc';
+
+function drawMap(){
+  const svg = $('tmap'), m = MAP.get(st.c);
+  $('mTitle').textContent = `${st.c}各行政區`;
+  if (!m || !m.geo) { svg.innerHTML = ''; svg.removeAttribute('viewBox'); $('mMsg').textContent = m && m.err ? m.err : '地圖載入中…'; $('mLeg').hidden = true; return; }
+  const G = m.geo, L = slotList(), cur = L.find(p => p.s === st.slotS) || L[0], night = cur ? isNight(cur.s) : false;
+  svg.setAttribute('viewBox', `0 0 ${G.w} ${G.h}`);
+  mapW = svg.clientWidth || 340;
+  const px = Math.min(mapW / G.w, (window.innerHeight * 0.72) / G.h);   // 每個座標單位是幾個螢幕像素
+  const u = v => v / px;                                                // 螢幕像素換成座標單位
+  const fs = u(12.5), iz = u(22);
+  let paths = '', labs = '', frames = '';
+  for (const t of G.towns) {
+    const f = mapTown(m, t.n), v = f && cur ? f.periods.find(p => p.s === cur.s) : null;
+    const on = t.n === st.town;
+    let fill = on ? BASE_ON : BASE;
+    if (v && st.mvar === 't' && v.hi != null) fill = rgb(ramp(TSTOPS, (v.hi + (v.lo ?? v.hi)) / 2));
+    if (v && st.mvar === 'pop' && v.pop != null) fill = rgb(ramp(PSTOPS, v.pop));
+    if (v && st.mvar !== 'wx' && on) fill = rgb(mix(fill.match(/\d+/g).map(Number), [255,255,255], .18));
+    paths += `<path d="${t.d}" fill="${fill}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on ? 'on' : ''}"><title>${esc(t.n)}${v ? ` ${esc(v.wx || '')} ${nv(v.lo)}–${nv(v.hi)}°C 降雨 ${nv(v.pop,'%')}` : ''}</title></path>`;
+    if (t.f) frames += `<rect class="frame" x="${t.f[0]}" y="${t.f[1]}" width="${t.f[2]}" height="${t.f[3]}" rx="${u(6)}"/>`;
+    const r = t.r * px;                      // 這塊地方能放多大的標籤（像素）
+    const big = r >= 12 || on, mid = r >= 6;
+    if (!mid && !on) continue;
+    let mark = '';
+    if (st.mvar === 'wx') {
+      const s = big ? iz : u(16);
+      mark = `<svg x="${t.x - s/2}" y="${t.y - s - (big ? u(1) : -s/2)}" width="${s}" height="${s}" viewBox="0 0 64 64">${icon(v && v.wx, night)}</svg>`;
+    } else if (v) {
+      const txt = st.mvar === 't' ? (big ? `${nv(v.lo)}–${nv(v.hi)}°` : `${nv(v.hi)}°`) : nv(v.pop, '%');
+      mark = `<text x="${t.x}" y="${t.y - (big ? u(3) : -u(4))}" font-size="${big ? u(14) : u(11.5)}" text-anchor="middle" stroke-width="${u(3)}">${txt}</text>`;
+    }
+    const name = big ? `<text x="${t.x}" y="${t.y + fs * 1.05}" font-size="${fs}" text-anchor="middle" stroke-width="${u(3)}">${esc(t.n)}</text>` : '';
+    labs += `<g class="lab">${mark}${name}</g>`;
+  }
+  svg.innerHTML = paths + frames + labs;
+  svg.setAttribute('aria-label', `${st.c}各鄉鎮市區${cur ? periodName(cur) : ''}預報地圖`);
+  const missing = G.towns.filter(t => !mapTown(m, t.n)).length;
+  $('mMsg').textContent = !m.fc ? (m.err || '鄉鎮預報載入中…') : missing ? `有 ${missing} 個鄉鎮沒有對到預報資料。` : '';
+  $('mMsg').hidden = !$('mMsg').textContent;
+  const leg = $('mLeg');
+  if (st.mvar === 't') { leg.hidden = false; leg.innerHTML = `<span>6°</span><i style="background:linear-gradient(90deg,${TSTOPS.map(s => rgb(s[1])).join(',')})"></i><span>32°</span>`; }
+  else if (st.mvar === 'pop') { leg.hidden = false; leg.innerHTML = `<span>0%</span><i style="background:linear-gradient(90deg,${PSTOPS.map(s => rgb(s[1])).join(',')})"></i><span>100%</span>`; }
+  else leg.hidden = true;
+}
 $('obsBody').addEventListener('click', e => { const b = e.target.closest('.tile'); if (b) choose(b.dataset.c, undefined, MANUAL()); });
 
 const placeName = () => st.c + (st.town || '');
@@ -462,12 +552,12 @@ function render(){
     $('fcIcon').innerHTML = icon(s0.wx, isNight(s0.s));
     $('fcT').textContent = `${nv(s0.t)}°C`;
     $('fcM').textContent = `${dayName(s0.s)} ${String(hr(s0.s)).padStart(2,'0')}–${String(hr(s0.e)||24).padStart(2,'0')}時 ${s0.wx || ''} · 降雨 ${nv(s0.pop,'%')}`;
-    $('fcF').textContent = `未來每三小時 · ${st.c}天氣概況 · 全台各縣市` + (p0.s ? ` · ${periodName(p0)} ${nv(p0.lo)}–${nv(p0.hi)}°C` : '');
+    $('fcF').textContent = `未來每三小時 · ${st.c}天氣概況 · 各行政區地圖` + (p0.s ? ` · ${periodName(p0)} ${nv(p0.lo)}–${nv(p0.hi)}°C` : '');
   } else {
     $('fcIcon').innerHTML = icon(p0.wx, p0.s && isNight(p0.s));
     $('fcT').textContent = `${nv(p0.lo)}–${nv(p0.hi)}°C`;
     $('fcM').textContent = p0.s ? `${periodName(p0)} ${p0.wx || ''} · 降雨 ${nv(p0.pop ?? p36[0]?.pop,'%')}` : '';
-    $('fcF').textContent = `${st.c}天氣概況 · 一週 · 全台各縣市` + (st.town && !t ? ' · 鄉鎮預報載入中…' : '');
+    $('fcF').textContent = `${st.c}天氣概況 · 一週 · 各行政區地圖` + (st.town && !t ? ' · 鄉鎮預報載入中…' : '');
   }
   if (o) {
     $('obIcon').innerHTML = icon(o.wx, isNight(o.time||nowIso()));
@@ -516,22 +606,22 @@ function render(){
   });
   $('ovList').innerHTML = rows.map(r=>`<div class="ov"><div class="w"><b>${r.a}</b><span>${r.b}</span></div><svg viewBox="0 0 64 64" aria-hidden="true">${icon(r.wx,r.night)}</svg><div><div class="desc">${esc(r.wx || '—')}${r.nwx ? ' · 晚上' + esc(r.nwx) : ''}</div><div class="rng">${nv(r.lo)}°<i></i>${nv(r.hi)}°</div></div><div class="p">${r.pop != null ? `${r.pop}%<span>降雨</span>` : ''}</div></div>`).join('') || '<p class="cap">目前沒有預報資料。</p>';
 
-  /* 全台 */
-  const L = slotList();
-  if (!L.some(p => p.s === st.slotS)) st.slotS = L[0] ? L[0].s : null;
-  const k = L.findIndex(p => p.s === st.slotS), cur = L[k];
-  $('mTime').innerHTML = L.map(p => `<option value="${p.s}">${periodName(p)} ${md(p.s)}</option>`).join('');
-  $('mTime').value = st.slotS || ''; $('mVar').value = st.mvar;
-  $('mPrev').disabled = k <= 0; $('mNext').disabled = k >= L.length - 1;
-  if (cur) {
-    const night = isNight(cur.s);
-    $('mCap').textContent = `預測：${periodName(cur)} ${md(cur.s)} · ` + (st.mvar==='wx' ? '天氣圖示與溫度範圍' : st.mvar==='hi' ? '各縣市最高溫' : '各縣市最低溫');
-    $('tiles').innerHTML = ORDER.filter(n => OV.counties[n]).map(n => {
-      const v = OV.counties[n].periods.find(p => p.s === cur.s) || {};
-      const body = st.mvar==='wx' ? `<svg viewBox="0 0 64 64" aria-hidden="true">${icon(v.wx,night)}</svg><span>${nv(v.lo)}–${nv(v.hi)}°</span>` : `<span style="font-size:18px">${nv(st.mvar==='hi'?v.hi:v.lo)}°</span>`;
-      return `<button class="tile${n===st.c?' on':''}" type="button" data-c="${n}" aria-label="${n} ${esc(v.wx || '')} ${nv(v.lo)}到${nv(v.hi)}度"><b>${n}</b>${body}</button>`;
-    }).join('');
-    $('mPick').innerHTML = `<b>${st.c}</b>${periodName(cur)} ${md(cur.s)} ${esc(cur.wx || '')} ${nv(cur.lo)}～${nv(cur.hi)}°C`;
+  /* 各行政區地圖 */
+  if (st.tab === 'fc' && st.view !== 'home') {
+    const m = MAP.get(st.c);
+    if (!m) loadMap(st.c).then(() => render());
+    const L = slotList();
+    if (!L.some(p => p.s === st.slotS)) st.slotS = L[0] ? L[0].s : null;
+    const k = L.findIndex(p => p.s === st.slotS), cur = L[k];
+    $('mTime').innerHTML = L.map(p => `<option value="${p.s}">${periodName(p)} ${md(p.s)}</option>`).join('');
+    $('mTime').value = st.slotS || ''; $('mVar').value = st.mvar;
+    $('mPrev').disabled = k <= 0; $('mNext').disabled = k < 0 || k >= L.length - 1;
+    $('mCap').innerHTML = cur ? `預測：<b>${md(cur.s)}(${wk(cur.s)}) ${isNight(cur.s) ? '晚上' : '白天'}</b>` : '';
+    drawMap();
+    const f = m && m.fc && st.town ? mapTown(m, st.town) : null, v = f && cur ? f.periods.find(p => p.s === cur.s) : null;
+    $('mPick').innerHTML = v
+      ? `<b>${esc(st.town)}</b><svg viewBox="0 0 64 64" aria-hidden="true">${icon(v.wx, isNight(cur.s))}</svg><span>${md(cur.s)}(${wk(cur.s)}) ${isNight(cur.s) ? '晚上' : '白天'} ${esc(v.wx || '')} ${nv(v.lo)}～${nv(v.hi)}°C · 降雨 <b style="color:var(--rain);margin:0">${nv(v.pop,'%')}</b></span>`
+      : (m && m.fc ? '<span class="cap" style="margin:0">點地圖上的鄉鎮看它的預報。</span>' : '');
   }
 
   /* 觀測 */
