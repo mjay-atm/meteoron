@@ -95,14 +95,17 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .toggle.wide::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px solid var(--line)}
 .toggle.wide button{position:relative;background:var(--bg)}
 .sum{background:var(--card);border-radius:14px;padding:12px 14px;font-size:15px}
-.ov{display:grid;grid-template-columns:88px 34px minmax(0,1fr) 64px;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.ov{display:grid;grid-template-columns:88px 34px minmax(0,1fr) 44px;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .ov:last-child{border-bottom:0}
 .ov .w b{display:block;font-size:15px}
 .ov .w span{font-size:12px;color:var(--soft)}
 .ov svg{width:32px;height:32px}
 .ov .desc{font-size:14px}
 .ov .rng{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--soft);margin-top:4px}
-.ov .rng i{flex:1;height:5px;border-radius:3px;background:linear-gradient(90deg,var(--cool),var(--warm));max-width:120px}
+.ov .rng span{flex:none;min-width:24px;font-variant-numeric:tabular-nums}
+.ov .rng i{position:relative;flex:1;height:6px;border-radius:3px;background:var(--card2);max-width:160px}
+/* --a and --b: ends of the bar on the track, 0 to 1. The 6px keeps a visible dot when both are equal. */
+.ov .rng i b{position:absolute;top:0;bottom:0;left:calc((100% - 6px)*var(--a));right:calc((100% - 6px)*(1 - var(--b)));border-radius:3px}
 .ov .p{text-align:right;color:var(--rain);font-weight:700;font-size:16px}
 .ov .p span{display:block;font-size:11px;color:var(--soft);font-weight:400}
 .ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
@@ -541,6 +544,16 @@ window.addEventListener('resize', () => { const w = $('tmap').clientWidth; if (w
 const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
 const ramp = (stops, v) => { if (v <= stops[0][0]) return stops[0][1]; for (let i = 1; i < stops.length; i++) if (v <= stops[i][0]) return mix(stops[i-1][1], stops[i][1], (v - stops[i-1][0]) / (stops[i][0] - stops[i-1][0])); return stops[stops.length-1][1]; };
 const TSTOPS = [[6,[52,86,160]],[12,[47,126,173]],[17,[46,150,140]],[22,[150,160,70]],[27,[210,140,60]],[32,[200,70,60]]];
+/* Temperature bar of one row on the scale min..max shared by the whole list.
+   Colours follow the map's ramp, slightly lightened because the bar is thin. */
+const tint = v => rgb(mix(ramp(TSTOPS, v), [255,255,255], .18));
+function tempBar(lo, hi, min, max){
+  const a = lo ?? hi, b = hi ?? lo;       // only one value known: a dot at that value
+  if (a == null) return '<i></i>';        // no values: empty track
+  const at = v => ((v - min) / (max - min || 1)).toFixed(3);
+  const stops = [a, ...TSTOPS.map(s => s[0]).filter(t => t > a && t < b), b].map(t => `${tint(t)} ${Math.round((t - a) / (b - a || 1) * 100)}%`);
+  return `<i><b style="--a:${at(a)};--b:${at(b)};background:linear-gradient(90deg,${stops.join(',')})"></b></i>`;
+}
 const PSTOPS = [[0,[44,64,86]],[30,[44,96,140]],[60,[52,130,200]],[100,[96,170,240]]];
 const rgb = c => `rgb(${c.join(',')})`;
 const BASE = '#3d5f85', BASE_ON = '#6fa8dc';
@@ -710,7 +723,8 @@ function render(){
     const los = list.map(p => p.lo).filter(v => v != null), his = list.map(p => p.hi).filter(v => v != null);
     rows.push({ a: `週${wk(f.s)} ${md(f.s)}`, b: d && n ? '白天／晚上' : d ? '白天' : '晚上', wx: f.wx, lo: los.length ? Math.min(...los) : null, hi: his.length ? Math.max(...his) : null, night: !d, pop: null, nwx: d && n ? n.wx : '' });
   });
-  $('ovList').innerHTML = rows.map(r=>`<div class="ov"><div class="w"><b>${r.a}</b><span>${r.b}</span></div><svg viewBox="0 0 64 64" aria-hidden="true">${icon(r.wx,r.night)}</svg><div><div class="desc">${esc(r.wx || '—')}${r.nwx ? ' · 晚上' + esc(r.nwx) : ''}</div><div class="rng">${nv(r.lo)}°<i></i>${nv(r.hi)}°</div></div><div class="p">${r.pop != null ? `${r.pop}%<span>降雨</span>` : ''}</div></div>`).join('') || '<p class="cap">目前沒有預報資料。</p>';
+  const temps = rows.flatMap(r => [r.lo, r.hi]).filter(v => v != null), tMin = Math.min(...temps), tMax = Math.max(...temps);
+  $('ovList').innerHTML = rows.map(r=>`<div class="ov"><div class="w"><b>${r.a}</b><span>${r.b}</span></div><svg viewBox="0 0 64 64" aria-hidden="true">${icon(r.wx,r.night)}</svg><div><div class="desc">${esc(r.wx || '—')}${r.nwx ? ' · 晚上' + esc(r.nwx) : ''}</div><div class="rng"><span>${nv(r.lo)}°</span>${tempBar(r.lo, r.hi, tMin, tMax)}<span>${nv(r.hi)}°</span></div></div><div class="p">${r.pop != null ? `${r.pop}%<span>降雨</span>` : ''}</div></div>`).join('') || '<p class="cap">目前沒有預報資料。</p>';
 
   /* Township map */
   if (st.tab === 'fc' && st.view !== 'home') {
