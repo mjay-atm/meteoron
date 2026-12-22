@@ -392,7 +392,7 @@ $('grid3').addEventListener('click', e => {
 /* 觸碰／拖曳／滑鼠經過折線圖：跟著手指或游標標出最近的時段。
    左右拖曳選時段，上下滑交給瀏覽器捲動（touch-action: pan-y）。
    滑鼠只是經過時，離開後回到原本選取的時段；點一下才算選定。 */
-let hoverBase = undefined;
+let hovering = false, committed = null;
 function slotAt(e){
   if (!chartGeom) return null;
   const r = $('chart').getBoundingClientRect();
@@ -401,18 +401,24 @@ function slotAt(e){
 }
 $('chart').addEventListener('pointerdown', e => {
   const v = slotAt(e); if (v == null) return;
-  if (e.pointerType === 'mouse') { hoverBase = undefined; selectSlot(st.sel === v ? null : v, true); return; }
+  if (e.pointerType === 'mouse') {
+    if (!hovering) { hovering = true; committed = st.sel; }
+    /* 點一下選定；只有點已經選定的同一個時段才取消 */
+    if (committed === v) { committed = null; selectSlot(null, false); }
+    else { committed = v; st.sel = null; selectSlot(v, true); }
+    return;
+  }
   selectSlot(v, true);
 });
 $('chart').addEventListener('pointermove', e => {
   if (e.pointerType === 'mouse') {
     if (e.buttons) return;
-    if (hoverBase === undefined) hoverBase = st.sel;
+    if (!hovering) { hovering = true; committed = st.sel; }
   } else if (!e.isPrimary) return;
   const v = slotAt(e); if (v != null) selectSlot(v, false);
 });
 $('chart').addEventListener('pointerleave', e => {
-  if (e.pointerType === 'mouse' && hoverBase !== undefined) { const b = hoverBase; hoverBase = undefined; selectSlot(b, false); }
+  if (e.pointerType === 'mouse' && hovering) { hovering = false; selectSlot(committed, false); }
 });
 
 /* 全台時段：用所選縣市的逐 12 小時時段 */
