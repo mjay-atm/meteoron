@@ -15,8 +15,13 @@ binding = "ASSETS"
 html_handling = "auto-trailing-slash"
 not_found_handling = "none"
 
+# Keep errors and console output, but no request logs: they would hold request URLs and visitor IPs.
 [observability]
 enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
 
 # Runs before every deploy (Workers Builds included); a failing test stops the deploy.
 [build]

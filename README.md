@@ -85,6 +85,12 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 
 有心人可以用程式偽造標頭，來源檢查只能擋掉一般的盜用，真正的上限靠次數限制和快取。
 
+其他保護：
+
+- 連接器每個請求最多 10 則訊息。
+- 頁面的安全政策只允許頁面自己的程式執行。改過 `public/index.html` 的程式後要執行 `npm run csp`，否則測試不會過。
+- Cloudflare 只記錄錯誤，不記錄請求網址和訪客 IP（`wrangler.toml` 的 `invocation_logs = false`）。
+
 想改用 Cloudflare 內建、跨機房的次數限制時，把 `wrangler.toml` 最下面 `[[ratelimits]]` 那幾行的 `#` 拿掉再推上來（先確認你的方案支援 Rate Limiting）。
 
 ### GitHub Pages
@@ -176,13 +182,13 @@ scripts/build-pages.mjs        Builds the GitHub Pages site (adds the Worker URL
 scripts/csp.mjs                Hashes the page script and updates public/_headers (npm run csp)
 scripts/build-geo.mjs          Builds public/geo/ (rerun only when boundary data changes)
 .github/workflows/pages.yml    GitHub Pages publishing
+.github/workflows/test.yml     Tests and a trial Worker build on every push and PR (no deploy)
 wrangler.toml       Cloudflare deploy config
 ```
 
 ### First-time setup: auto-deploy from GitHub to Cloudflare (works on an iPhone)
 
 Cloudflare's UI changes now and then, so button names may differ slightly. Use Safari; turn the phone sideways if the screen is cramped.
-.github/workflows/test.yml     Tests and a trial Worker build on every push and PR (no deploy)
 
 1. Sign in at https://dash.cloudflare.com, open "Workers & Pages" (possibly under "Compute") and select the existing Worker **cwa-mcp**.
 2. Go to "Settings", find "Build" and press "Connect" next to "Git repository".
@@ -220,6 +226,12 @@ The data API URL is public, so it has three layers of protection:
 3. **Cache**: parsed results are cached for 5 minutes, data shared between townships (observations, township lists, sunrise/sunset) for 2 minutes to 1 hour, and failed fetches for 20 seconds. Only existing counties and townships are looked up at CWA, so each Worker instance has a ceiling on CWA traffic.
 
 Scripts can forge headers, so the origin check only stops casual reuse; the real cap is the rate limit plus caching.
+
+Also:
+
+- The connector accepts at most 10 messages per request.
+- The page's security policy allows only its own script to run. After changing the script in `public/index.html`, run `npm run csp`, or the tests fail.
+- Cloudflare logs errors only, not request URLs or visitor IPs (`invocation_logs = false` in `wrangler.toml`).
 
 To use Cloudflare's built-in rate limiter across data centres, uncomment the `[[ratelimits]]` lines at the end of `wrangler.toml` and push (check that your plan supports Rate Limiting first).
 
