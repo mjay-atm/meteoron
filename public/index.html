@@ -630,26 +630,30 @@ function drawChart(t, prog = 0, picked = false){
   /* 溫度 */
   const line = P.map((p,i) => (i?'L':'M') + x(i).toFixed(1) + ' ' + y(p.v).toFixed(1)).join(' ');
   g += `<g clip-path="url(#cv)"><path d="${line} L${x(P.length-1)} ${tBot+14} L${x(0)} ${tBot+14} Z" fill="#5aaee8" opacity=".14"/><path d="${line}" fill="none" stroke="#5aaee8" stroke-width="2.2" stroke-linejoin="round"/></g>`;
-  const tEvery = Math.max(1, Math.ceil(28/step));
+  /* 溫度標籤：平常只標畫面上的最高溫和最低溫，點選時段後再加上那個時段 */
+  let iMax = -1, iMin = -1;
+  P.forEach((p,i) => { if (!vis(i)) return; if (iMax < 0 || p.v > P[iMax].v) iMax = i; if (iMin < 0 || p.v < P[iMin].v) iMin = i; });
+  const tLabels = new Set([iMax, iMin].filter(i => i >= 0 && (sel < 0 || i === sel || Math.abs(x(i) - x(sel)) >= 28)));
+  if (sel >= 0) tLabels.add(sel);
   P.forEach((p,i) => {
     if (!vis(i)) return;
     if (i === sel) g += `<circle class="${picked ? 'pick' : ''}" cx="${x(i)}" cy="${y(p.v)}" r="6.5" fill="#0f1a24" stroke="#e6eef5" stroke-width="2.5"/>`;
     else g += `<circle cx="${x(i)}" cy="${y(p.v)}" r="3.5" fill="#5aaee8"/>`;
-    if (i === sel || (i % tEvery === 0 && (sel < 0 || Math.abs(i - sel) >= tEvery))) g += `<text x="${x(i)}" y="${y(p.v)-(i===sel?13:9)}" text-anchor="middle" style="fill:#e6eef5;font-weight:${i===sel?700:500}">${p.v}°</text>`;
+    if (!tLabels.has(i)) return;
+    const below = i === iMin && i !== iMax && i !== sel;
+    g += `<text${i===sel && picked ? ' class="jump"' : ''} x="${x(i)}" y="${below ? y(p.v)+18 : y(p.v)-(i===sel?13:9)}" text-anchor="middle" style="fill:#e6eef5;font-weight:${i===sel?700:500}">${p.v}°</text>`;
   });
-  /* 降雨機率：選取的時段一定顯示，其他只在不重疊時顯示 */
+  /* 降雨機率：只在點選時段時顯示那個時段的數字 */
   const bw = Math.max(4, Math.min(14, step*.5));
-  const shown = sel >= 0 ? [x(sel)] : [];
   if (sel >= 0) g += `<text class="${picked ? 'jump' : ''}" x="${x(sel)}" y="${bTop-5}" text-anchor="middle" style="fill:#e6eef5;font-weight:700">${P[sel].pop}%</text>`;
   P.forEach((p,i) => {
     if (!vis(i)) return;
     const hgt = Math.max(2, (bBot-bTop)*p.pop/100);
     g += `<rect x="${x(i)-bw/2}" y="${bTop}" width="${bw}" height="${bBot-bTop}" fill="#1d2e3d" rx="2"/><rect x="${x(i)-bw/2}" y="${bBot-hgt}" width="${bw}" height="${hgt}" fill="${i===sel?'#e6eef5':'#6fb7ef'}" opacity="${i===sel||p.pop>=50?1:.65}" rx="2"/>`;
-    if (i !== sel && p.pop >= 30 && shown.every(sx => Math.abs(x(i) - sx) >= 34)) { g += `<text x="${x(i)}" y="${bTop-5}" text-anchor="middle" style="fill:#6fb7ef;font-weight:700">${p.pop}%</text>`; shown.push(x(i)); }
   });
   /* 時間 */
   const xEvery = Math.max(1, Math.ceil(36/step));
-  P.forEach((p,i) => { if (vis(i) && (i % xEvery === 0 || i === sel)) g += `<text x="${x(i)}" y="${bBot+18}" text-anchor="middle" style="${i===sel?'fill:#e6eef5;font-weight:700':''}">${String(hr(p.iso)).padStart(2,'0')}時</text>`; });
+  P.forEach((p,i) => { if (vis(i) && (i === sel || (i % xEvery === 0 && (sel < 0 || Math.abs(x(i) - x(sel)) >= 34)))) g += `<text x="${x(i)}" y="${bBot+18}" text-anchor="middle" style="${i===sel?'fill:#e6eef5;font-weight:700':''}">${String(hr(p.iso)).padStart(2,'0')}時</text>`; });
   const lastVis = P.reduce((a, p, i) => vis(i) ? i : a, 0);
   svg.setAttribute('viewBox', `0 0 ${Wd} ${H}`);
   svg.setAttribute('aria-label', `${t.town}從${dayName(P[0].iso)}${hr(P[0].iso)}時到${dayName(P[lastVis].iso)}${hr(P[lastVis].iso)}時的溫度曲線與每三小時降雨機率` + (sel >= 0 ? `，選取${dayName(P[sel].iso)}${hr(P[sel].iso)}時：${P[sel].v}度、降雨機率${P[sel].pop}%` : ''));
