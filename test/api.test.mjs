@@ -1,0 +1,123 @@
+// 天氣頁面資料 API 的測試：用模擬的氣象署回應（欄位格式照 2026-12-22 實際抓到的資料）
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import worker from "../src/index.js";
+import { installMockCwa, calls as mockCalls, H, start3h, start12h, week, town3day, TOWNS } from "./fixtures.mjs";
+import { _resetForTests, parseTownDetail, parseWeek, summarizeWarning, toIso, isAllowedRequest } from "../src/api.js";
+
+const KEY = "FAKE-KEY-FOR-TEST";
+const base = "https://cwa-mcp.example.workers.dev";
+const ctx = { waitUntil() {} };
+
+installMockCwa();
+const calls = mockCalls;
+
+const env = { CWA_API_KEY: KEY, MCP_SECRET: "x".repeat(32), ALLOWED_ORIGINS: "https://weather.example.com, https://me.github.io/" };
+const get = (path, headers = { "Sec-Fetch-Site": "same-origin" }, e = env, ip = "1.1.1.1") =>
+  worker.fetch(new Request(base + path, { headers: { "CF-Connecting-IP": ip, ...headers } }), e, ctx);
+
+test("overview：各縣市預報、觀測、警特報", async () => {
+  _resetForTests(); calls.length = 0;
+  const res = await get("/api/overview");
+  assert.equal(res.status, 200);
+  const d = await res.json();
+  assert.deepEqual(Object.keys(d.counties).sort(), ["桃園市", "臺北市", "屏東縣"].sort());
+  const ty = d.counties["桃園市"];
+  assert.equal(ty.periods.length, 6);
+  assert.equal(ty.periods[0].wx, "晴時多雲");
+  assert.equal(ty.periods[0].hi, 20);
+  assert.equal(ty.periods[0].pop, 10);
+  assert.equal(ty.periods[4].pop, null, "「-」要變成 null");
+  assert.equal(ty.obs.st, "中德", "離預報點最近的測站");
+  assert.equal(ty.p36[0].ci, "稍有寒意");
+  assert.equal(ty.p36[0].pop, 20);
+  assert.match(ty.p36[0].s, /T\d\d:00:00\+08:00$/);
+  assert.equal(d.counties["臺北市"].obs.st, "信義", "缺值的測站要跳過");
+  assert.deepEqual(d.counties["屏東縣"].warnings.map((w) => w.name), ["陸上強風特報"]);
+  assert.equal(d.counties["屏東縣"].warnings[0].end, "2026-12-22T23:00:00+08:00");
+  assert.match(d.warnText["陸上強風特報"].text, /^東北風偏強/);
+  assert.ok(calls.every((c) => !c.url.includes(KEY) && c.auth === KEY), "授權碼只能在標頭");
+  assert.ok(!JSON.stringify(d).includes(KEY));
+});
+
+test("overview：第二次走快取，不再打氣象署", async () => {
+  calls.length = 0;
+  const res = await get("/api/overview", { "Sec-Fetch-Site": "same-origin" }, env, "2.2.2.2");
+  assert.equal(res.status, 200);
+  assert.equal(calls.length, 0);
+});
+
+test("town：預設鄉鎮、逐三小時、附近測站、日出日沒", async () => {
+  _resetForTests();
+  const d = await (await get("/api/town?county=桃園市")).json();
+  assert.equal(d.town, "桃園區", "沒指定時用縣市預報點最近的鄉鎮");
+  assert.deepEqual(d.towns.map((t) => t.n), ["桃園區", "中壢區", "大溪區"]);
+  assert.ok(d.slots.length >= 9);
+  const s0 = d.slots[0];
+  assert.equal(s0.wx, "晴");
+  assert.equal(s0.pop, 10);
+  assert.match(s0.t, /^\d+(–\d+)?$/);
+  assert.equal(s0.wd, "偏東");
+  assert.equal(d.slots[1].bf, "<=1");
+  assert.equal(d.slots[6].pop, 80);
+  assert.equal(d.stations.length, 2);
+  assert.deepEqual(d.stations.map((s) => s.st).sort(), ["中德", "桃園"]);
+  assert.deepEqual(d.sun, { rise: "06:37", set: "17:12" });
+  const d2 = await (await get("/api/town?county=桃園&town=中壢區")).json();
+  assert.equal(d2.town, "中壢區");
+  assert.equal(d2.stations[0].st, "中壢");
+});
+
+test("town：錯誤的縣市或鄉鎮", async () => {
+  assert.equal((await get("/api/town?county=火星")).status, 400);
+  assert.equal((await get("/api/town?county=桃園市&town=不存在區")).status, 404);
+  assert.equal((await get("/api/town?county=桃園市&town=<script>")).status, 400);
+});
+
+test("來源檢查", async () => {
+  _resetForTests();
+  assert.equal((await get("/api/overview", {})).status, 403, "沒有任何瀏覽器標頭");
+  assert.equal((await get("/api/overview", { Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" })).status, 403);
+  assert.equal((await get("/api/overview", { "Sec-Fetch-Site": "cross-site", Referer: base + "/" })).status, 403);
+  assert.equal((await get("/api/overview", { Referer: base + "/" })).status, 200, "舊瀏覽器只帶 Referer");
+  assert.equal((await get("/api/overview", { Origin: base })).status, 200);
+  const r = await get("/api/overview", { Origin: "https://me.github.io", "Sec-Fetch-Site": "cross-site" });
+  assert.equal(r.status, 200, "ALLOWED_ORIGINS 裡的網址可以跨站呼叫");
+  assert.equal(r.headers.get("Access-Control-Allow-Origin"), "https://me.github.io");
+  assert.equal((await get("/api/overview", { Origin: "https://me.github.io.evil.com" })).status, 403);
+  const pre = await worker.fetch(new Request(base + "/api/overview", { method: "OPTIONS", headers: { Origin: "https://weather.example.com" } }), env, ctx);
+  assert.equal(pre.status, 204);
+  assert.equal((await worker.fetch(new Request(base + "/api/overview", { method: "POST", headers: { "Sec-Fetch-Site": "same-origin" } }), env, ctx)).status, 405);
+  assert.equal(isAllowedRequest(new Request(base, { headers: { Referer: "not a url" } }), [base]), false);
+});
+
+test("次數限制", async () => {
+  _resetForTests();
+  const e = { ...env, RATE_LIMIT_PER_MIN: "3" };
+  for (let i = 0; i < 3; i++) assert.equal((await get("/api/overview", undefined, e, "9.9.9.9")).status, 200);
+  const r = await get("/api/overview", undefined, e, "9.9.9.9");
+  assert.equal(r.status, 429);
+  assert.equal(r.headers.get("Retry-After"), "60");
+  assert.equal((await get("/api/overview", undefined, e, "8.8.8.8")).status, 200, "別的 IP 不受影響");
+  // 有 Cloudflare 綁定時用綁定
+  const limited = { ...env, API_LIMITER: { limit: async () => ({ success: false }) } };
+  assert.equal((await get("/api/overview", undefined, limited, "7.7.7.7")).status, 429);
+});
+
+test("沒有授權碼時回清楚的錯誤", async () => {
+  _resetForTests();
+  const r = await get("/api/overview", undefined, { ...env, CWA_API_KEY: "" });
+  assert.equal(r.status, 502);
+  assert.match((await r.json()).error, /CWA_API_KEY/);
+});
+
+test("工具函式", () => {
+  assert.equal(toIso("2026-12-22 06:00:00"), "2026-12-22T06:00:00+08:00");
+  assert.equal(toIso("2026-12-22T06:00:00+08:00"), "2026-12-22T06:00:00+08:00");
+  assert.equal(summarizeWarning("\n 一、概述：東北風偏強。\n\n二、注意"), "東北風偏強。");
+  const w = parseWeek(week([["桃園市", 25, 121]]), new Date(start12h + 13 * H));
+  assert.equal(w["桃園市"].periods.length, 5, "已經過去的時段要拿掉");
+  const t = parseTownDetail(town3day([TOWNS[0]], true), "桃園區", new Date(start3h + 4 * H));
+  assert.equal(Date.parse(t.slots[0].s), start3h + 3 * H);
+  assert.equal(Date.parse(t.temps[0][0]), start3h + 3 * H);
+});

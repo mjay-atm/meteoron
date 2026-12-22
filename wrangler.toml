@@ -1,0 +1,34 @@
+# Cloudflare Worker 設定。Cloudflare 連結 GitHub 後，每次推上新版會用這個檔案自動部署。
+# name 必須和你在 Cloudflare 上現有的 Worker 名稱一樣（目前是 cwa-mcp），
+# 這樣才會更新同一個 Worker，原本設定的 Secrets（CWA_API_KEY、MCP_SECRET）會保留。
+name = "cwa-mcp"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# 天氣頁面（public/ 裡的檔案）。/api/* 和 /mcp/* 沒有對應檔案，會交給 src/index.js 處理。
+[assets]
+directory = "./public"
+binding = "ASSETS"
+html_handling = "auto-trailing-slash"
+not_found_handling = "none"
+
+[observability]
+enabled = true
+
+# 不是秘密的設定，放在這裡就有版本紀錄。
+[vars]
+# 之後加自訂網域時，如果頁面放在「另一個」網址（例如 GitHub Pages），把那個網址加在這裡，
+# 多個用逗號分隔，例如 "https://weather.example.com,https://you.github.io"。
+# 頁面和 API 在同一個網址（包括 Worker 綁定的自訂網域）時不用加。
+ALLOWED_ORIGINS = ""
+# 每個 IP 每分鐘最多幾次 API 請求
+RATE_LIMIT_PER_MIN = "60"
+
+# 選用：Cloudflare 內建的次數限制（比記憶體計數準）。確認你的方案支援後，把下面幾行的 # 拿掉。
+# [[ratelimits]]
+# name = "API_LIMITER"
+# namespace_id = "1001"
+#   [ratelimits.simple]
+#   limit = 60
+#   period = 60

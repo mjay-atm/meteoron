@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f1a24">
+<title>metéōron</title>
+<meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或依所在地，入口有預報與觀測兩張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和全台各縣市切換，觀測頁有測站讀數與全台測站格子。像手機天氣 App 的單頁。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0f1a24;--card:#172532;--card2:#1d2e3d;--line:#263848;--ink:#e6eef5;--soft:#8fa3b5;--acc:#5aaee8;--acc2:#2f6f9f;--sun:#f2b33d;--rain:#6fb7ef;--warm:#f0a35a;--cool:#6fb7ef}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip}
+a{color:var(--acc)}
+.wrap{max-width:760px;margin:0 auto;padding:16px 16px 40px}
+button,select{font:inherit;color:var(--ink)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.bar select,.bar .btn{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px}
+.bar select{flex:1 1 120px;max-width:200px}
+.btn{cursor:pointer}
+.ico{width:44px;padding:0!important;display:grid;place-items:center}
+.ico svg{width:20px;height:20px}
+.status{display:flex;align-items:center;gap:6px;color:var(--soft);font-size:13px;margin:8px 0 18px}
+.status button{width:22px;height:22px;border-radius:50%;border:1px solid var(--soft);background:none;color:var(--soft);font-size:12px;line-height:1;cursor:pointer;padding:0}
+.note{background:var(--card);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--soft);margin:-8px 0 16px}
+h1{font-size:26px;font-weight:900;margin:0 0 2px;line-height:1.2}
+.sub{color:var(--soft);font-size:14px;margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px}
+button.card{display:block;width:100%;text-align:left;cursor:pointer}
+button.card:focus-visible,.btn:focus-visible,select:focus-visible,.seg button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.card .hd{display:flex;justify-content:space-between;align-items:center}
+.card .hd b{font-size:24px;font-weight:900}
+.card .hd span{color:var(--soft);font-size:20px}
+.big{display:flex;gap:14px;align-items:center;margin:8px 0}
+.big svg{width:46px;height:46px;flex:none}
+.big .t{font-size:30px;font-weight:500;line-height:1.1}
+.big .m{font-size:13px;color:var(--soft)}
+.card .ft{font-size:13px;color:var(--soft)}
+.card.off{opacity:.6}
+.warn{display:flex;gap:10px;align-items:flex-start;background:#3a3012;border:1px solid #6b5716;border-radius:14px;padding:10px 12px;font-size:14px;margin-bottom:14px}
+.warn i{width:10px;height:10px;border-radius:50%;background:#f2c100;flex:none;margin-top:7px}
+.seg{display:grid;grid-template-columns:auto 1fr 1fr;gap:6px;background:var(--card);border-radius:14px;padding:5px;margin-bottom:12px}
+.seg button{border:0;background:none;border-radius:10px;min-height:40px;padding:0 12px;cursor:pointer;color:var(--soft)}
+.seg button.on{background:var(--acc);color:#0b1520;font-weight:700}
+.seg .back{border:1px solid var(--line);color:var(--ink)}
+.now{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;align-items:center;margin:6px 0 8px}
+.now .ic{text-align:center;font-size:20px;font-weight:700}
+.now .ic svg{width:64px;height:64px;display:block}
+.now .t{font-size:64px;font-weight:300;line-height:1}
+.now .t small{font-size:.4em;vertical-align:top}
+.now .m{font-size:13px;color:var(--soft)}
+.toggle{display:flex;justify-content:center;margin:6px 0 14px}
+.toggle button{border:1px solid var(--line);background:var(--card);border-radius:999px;min-height:36px;padding:0 16px;color:var(--acc);font-size:14px;cursor:pointer}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px;margin:4px 0 6px}
+.kv div{font-size:13px;color:var(--soft)}
+.kv b{display:block;font-size:17px;color:var(--ink);font-weight:700}
+h2{font-size:20px;font-weight:900;margin:22px 0 10px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+h2 small{font-size:15px;color:var(--soft);font-weight:500}
+#chart{width:100%;height:190px;display:block}
+#chart text{font-size:11px;fill:var(--soft)}
+.tbl{overflow-x:auto;margin-top:6px}
+.tbl table{border-collapse:collapse;width:100%;min-width:520px;font-size:12px;text-align:center}
+.tbl th{font-weight:500;color:var(--soft);padding:4px 2px}
+.tbl th.d{text-align:left;color:var(--ink);font-size:14px;font-weight:700;white-space:nowrap;padding-right:6px}
+.tbl th.d span{display:block;font-size:11px;color:var(--soft);font-weight:400}
+.tbl td{padding:4px 2px;color:var(--soft);border-left:1px solid transparent}
+.tbl td svg{width:26px;height:26px;display:block;margin:0 auto}
+.tbl td.na{opacity:.3}
+.tbl td.cur{background:var(--card2);border-radius:8px;color:var(--ink)}
+.tbl .noon{border-left:1px solid var(--line)}
+.sum{background:var(--card);border-radius:14px;padding:12px 14px;font-size:15px}
+.ov{display:grid;grid-template-columns:88px 34px minmax(0,1fr) 64px;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.ov:last-child{border-bottom:0}
+.ov .w b{display:block;font-size:15px}
+.ov .w span{font-size:12px;color:var(--soft)}
+.ov svg{width:32px;height:32px}
+.ov .desc{font-size:14px}
+.ov .rng{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--soft);margin-top:4px}
+.ov .rng i{flex:1;height:5px;border-radius:3px;background:linear-gradient(90deg,var(--cool),var(--warm));max-width:120px}
+.ov .p{text-align:right;color:var(--rain);font-weight:700;font-size:16px}
+.ov .p span{display:block;font-size:11px;color:var(--soft);font-weight:400}
+.ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.ctl select{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 10px;font-size:16px;flex:1 1 140px}
+.ctl .btn{min-height:40px;width:40px;border-radius:50%;border:1px solid var(--line);background:var(--card)}
+.cap{font-size:13px;color:var(--soft);margin:0 0 10px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:6px}
+.tile{border:1px solid var(--line);background:var(--acc2);color:#fff;border-radius:10px;padding:6px 4px;text-align:center;cursor:pointer;min-height:64px}
+.tile svg{width:24px;height:24px;display:block;margin:2px auto}
+.tile b{display:block;font-size:13px;font-weight:500}
+.tile span{font-size:13px;font-weight:700}
+.tile.on{background:var(--acc);color:#0b1520;outline:2px solid #fff}
+.pick{font-size:14px;margin-top:10px}
+.pick b{margin-right:6px}
+footer{margin-top:26px;border-top:1px solid var(--line);padding-top:14px;color:var(--soft);font-size:13px}
+footer p{margin:0 0 6px}
+.err{background:#3a1d1d;border:1px solid #7a3232;border-radius:12px;padding:10px 12px;font-size:14px;margin:-8px 0 16px}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <select id="cty" aria-label="選擇縣市"></select>
+    <select id="town" aria-label="選擇鄉鎮市區"></select>
+    <button class="btn" id="here" type="button">依所在地</button>
+    <button class="btn ico" id="again" type="button" aria-label="重新整理資料"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button>
+  </div>
+  <div class="status"><span id="stat">正在請求你的位置…</span><button id="infoBtn" type="button" aria-expanded="false" aria-label="說明">i</button></div>
+  <div class="note" id="info" hidden></div>
+  <div class="err" id="err" hidden></div>
+
+  <div id="vHome">
+    <h1 id="place">載入中…</h1>
+    <p class="sub" id="homeSub">正在向中央氣象署抓最新資料。</p>
+    <div id="warnHome"></div>
+    <button class="card" id="goFc" type="button">
+      <div class="hd"><b>預報</b><span>›</span></div>
+      <div class="big"><svg id="fcIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div><div class="t" id="fcT">—</div><div class="m" id="fcM"></div></div></div>
+      <div class="ft" id="fcF"></div>
+    </button>
+    <button class="card" id="goObs" type="button">
+      <div class="hd"><b>觀測</b><span>›</span></div>
+      <div class="big"><svg id="obIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div><div class="t" id="obT">—</div><div class="m" id="obM"></div></div></div>
+      <div class="ft" id="obF"></div>
+    </button>
+  </div>
+
+  <div id="vDetail" hidden>
+    <div class="seg" role="tablist">
+      <button class="back" id="toHome" type="button">‹ 入口</button>
+      <button id="tabFc" type="button" role="tab">預報</button>
+      <button id="tabObs" type="button" role="tab">觀測</button>
+    </div>
+
+    <div id="pFc">
+      <div class="now"><div class="ic"><svg id="nIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><span id="nWx"></span></div><div><div class="t" id="nT"></div><div class="m" id="nM"></div></div></div>
+      <div class="kv" id="nKv" hidden></div>
+      <div class="toggle"><button type="button" id="nTog">展開</button></div>
+
+      <div id="threeH">
+        <h2>未來每三小時 <small id="thPlace"></small></h2>
+        <svg id="chart" role="img" aria-label="未來三天的溫度曲線與每三小時降雨機率"></svg>
+        <div class="tbl"><table id="grid3"></table></div>
+        <div class="toggle"><button type="button" id="gTog">展開</button></div>
+        <div class="sum" id="sumTxt"></div>
+      </div>
+      <p class="cap" id="noThree" hidden>選一個鄉鎮市區就能看每三小時預報。這裡顯示縣市預報。</p>
+
+      <h2 id="ovTitle">天氣概況</h2>
+      <div class="card" id="ovList"></div>
+
+      <h2>全台各縣市 <small>點縣市切換</small></h2>
+      <div class="ctl">
+        <select id="mTime" aria-label="預報時段"></select>
+        <select id="mVar" aria-label="顯示項目"><option value="wx">天氣狀況</option><option value="hi">最高溫</option><option value="lo">最低溫</option></select>
+        <button class="btn" id="mPrev" type="button" aria-label="上一個時段">‹</button>
+        <button class="btn" id="mNext" type="button" aria-label="下一個時段">›</button>
+      </div>
+      <p class="cap" id="mCap"></p>
+      <div class="tiles" id="tiles"></div>
+      <p class="pick" id="mPick"></p>
+    </div>
+
+    <div id="pObs" hidden>
+      <div id="obsBody"></div>
+    </div>
+  </div>
+
+  <footer>
+    <p id="srcTxt">資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天預報（F-D0047）、自動氣象站觀測（O-A0001-001）、天氣警特報（W-C0033）、日出日沒（A-B0062-001）。</p>
+    <p>位置只在你的瀏覽器裡用來挑最近的縣市和鄉鎮，不會傳出去；你選的地點會記在這台裝置上。</p>
+  </footer>
+</div>
+<script>
+{
+/* 資料 API 的網址。頁面和 Worker 在同一個網址時留空；頁面放在別處（例如 GitHub Pages）時，
+   在 <head> 加 <meta name="api-base" content="https://你的-worker網址">。 */
+const API = (document.querySelector('meta[name="api-base"]')?.content || '').replace(/\/+$/, '');
+const ORDER = ['基隆市','臺北市','新北市','桃園市','新竹市','新竹縣','苗栗縣','臺中市','彰化縣','南投縣','雲林縣','嘉義市','嘉義縣','臺南市','高雄市','屏東縣','宜蘭縣','花蓮縣','臺東縣','澎湖縣','金門縣','連江縣'];
+const WKN = ['日','一','二','三','四','五','六'];
+
+/* ---------- 時間（一律用台灣時間，不管手機設在哪個時區） ---------- */
+const tw = iso => new Date(Date.parse(iso) + 8*3600e3);
+const dkey = iso => tw(iso).toISOString().slice(0,10);
+const hr = iso => tw(iso).getUTCHours();
+const md = iso => { const d = tw(iso); return `${d.getUTCMonth()+1}/${d.getUTCDate()}`; };
+const wk = iso => WKN[tw(iso).getUTCDay()];
+const hm = iso => iso ? tw(iso).toISOString().slice(11,16) : '';
+const nowIso = () => new Date().toISOString();
+const dayDiff = iso => Math.round((Date.parse(dkey(iso)) - Date.parse(dkey(nowIso()))) / 864e5);
+const dayName = iso => { const d = dayDiff(iso); return d===0?'今天':d===1?'明天':d===2?'後天':'週'+wk(iso); };
+const isNight = iso => { const h = hr(iso); return h >= 18 || h < 6; };
+const stamp = iso => iso ? `${md(iso)}（${wk(iso)}）${hm(iso)}` : '—';
+const periodName = p => `${dayName(p.s)}${hr(p.s) >= 18 || hr(p.s) < 6 ? '晚上' : '白天'}`;
+
+const ic = {
+  sun:'<circle cx="32" cy="32" r="11" fill="none" stroke="#f2b33d" stroke-width="3.5"/><g stroke="#f2b33d" stroke-width="3.5" stroke-linecap="round"><path d="M32 7v7M32 50v7M7 32h7M50 32h7M14.3 14.3l5 5M44.7 44.7l5 5M14.3 49.7l5-5M44.7 19.3l5-5"/></g>',
+  cloud:'<path d="M18 48h28a10 10 0 0 0 0-20 14 14 0 0 0-27-2A11 11 0 0 0 18 48z" fill="none" stroke="#b8c7d6" stroke-width="3.5" stroke-linejoin="round"/>',
+  dark:'<path d="M18 46h28a10 10 0 0 0 0-20 14 14 0 0 0-27-2A11 11 0 0 0 18 46z" fill="#5d7084" stroke="#8fa3b5" stroke-width="3"/>',
+  moon:'<path d="M40 10a20 20 0 1 0 14 28A16 16 0 0 1 40 10z" fill="none" stroke="#f2b33d" stroke-width="3.5"/>',
+  rain:'<g stroke="#6fb7ef" stroke-width="3.5" stroke-linecap="round"><path d="M22 53l-3 7M33 53l-3 7M44 53l-3 7"/></g>'
+};
+const sunS = '<g transform="translate(-6 -8) scale(.75)">'+ic.sun+'</g>', moonS = '<g transform="translate(-4 -6) scale(.7)">'+ic.moon+'</g>';
+function icon(desc, night){
+  desc = desc || '';
+  const rain = desc.includes('雨'), over = desc.includes('陰'), sunny = desc.includes('晴'), cloudy = desc.includes('雲') || over;
+  if (!desc) return ic.cloud;
+  if (sunny && !cloudy) return night ? ic.moon : ic.sun;
+  let s = sunny ? (night ? moonS : sunS) : '';
+  s += over ? ic.dark : ic.cloud;
+  if (rain) s += ic.rain;
+  return s;
+}
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const DIRS = ['北','東北','東','東南','南','西南','西','西北'];
+const wdTxt = (deg, ms) => ms == null ? '' : ms < 0.3 ? '靜風' : (deg == null ? '' : DIRS[Math.round(deg/45)%8]) + '風';
+const bft = ms => { const b = [0.3,1.6,3.4,5.5,8.0,10.8,13.9,17.2,20.8]; let i = 0; while (i < b.length && ms >= b[i]) i++; return i; };
+const fx = v => v == null ? '—' : (Math.round(v*10)/10).toFixed(1);
+const nv = (v, unit='') => v == null ? '—' : `${v}${unit}`;
+function dist(a,b){ const R=6371, r=x=>x*Math.PI/180, dLa=r(b[0]-a[0]), dLo=r(b[1]-a[1]); const h=Math.sin(dLa/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(h)); }
+
+/* ---------- 狀態 ---------- */
+const st = { c:'桃園市', town:'', view:'home', tab:'fc', nOpen:false, gOpen:false, slotS:null, mvar:'wx' };
+let OV = null;               // /api/overview
+const TOWN = new Map();      // "縣市|鄉鎮" -> /api/town 結果
+const TOWNS = new Map();     // 縣市 -> [{n,lat,lon}]
+let loadedAt = 0;
+const store = { get(){ try { return JSON.parse(localStorage.getItem('wxPick')||'null'); } catch(e){ return null; } }, set(v){ try { localStorage.setItem('wxPick', JSON.stringify(v)); } catch(e){} } };
+
+async function api(path){
+  const res = await fetch(API + path, { headers: { Accept: 'application/json' }, credentials: 'omit' });
+  let body = null; try { body = await res.json(); } catch(e) {}
+  if (!res.ok) throw new Error((body && body.error) || `伺服器回應 ${res.status}`);
+  return body;
+}
+function showErr(t){ $('err').hidden = !t; $('err').textContent = t || ''; }
+
+async function loadOverview(){
+  OV = await api('/api/overview');
+  loadedAt = Date.now();
+  return OV;
+}
+async function loadTown(c, town){
+  const key = c + '|' + (town || '');
+  if (TOWN.has(key)) return TOWN.get(key);
+  const q = `/api/town?county=${encodeURIComponent(c)}` + (town ? `&town=${encodeURIComponent(town)}` : '');
+  const d = await api(q);
+  TOWN.set(key, d); TOWN.set(c + '|' + d.town, d);
+  TOWNS.set(c, d.towns);
+  return d;
+}
+const TD = () => st.town ? TOWN.get(st.c + '|' + st.town) : null;
+
+/* ---------- 選地點 ---------- */
+const MANUAL = () => `手動選定 · 資料更新於 ${OV ? hm(OV.fetched) : '—'}`;
+let pickSeq = 0;
+async function choose(c, town, how){
+  const seq = ++pickSeq;
+  showErr('');
+  st.c = c;
+  st.town = town === undefined ? '' : town;
+  if (how) $('stat').textContent = how;
+  render();
+  if (town === '') { store.set({c, town:''}); return; }   // 只看縣市
+  try {
+    const d = await loadTown(c, town || '');
+    if (seq !== pickSeq) return;
+    st.town = d.town; showErr('');
+  } catch(e) {
+    if (seq !== pickSeq) return;
+    st.town = ''; showErr(`鄉鎮預報暫時抓不到：${e.message}`);
+  }
+  store.set({c:st.c, town:st.town});
+  render();
+}
+function fillSelects(){
+  const names = OV ? ORDER.filter(n => OV.counties[n]) : ORDER;
+  if ($('cty').options.length !== names.length) $('cty').innerHTML = names.map(n=>`<option value="${n}">${n}</option>`).join('');
+  $('cty').value = st.c;
+  const t = TOWNS.get(st.c) || [];
+  const extra = st.town && !t.some(x => x.n === st.town) ? [{n:st.town}] : [];
+  $('town').innerHTML = `<option value="">全${st.c.slice(-1)}</option>` + [...t, ...extra].map(x=>`<option value="${esc(x.n)}">${esc(x.n)}</option>`).join('');
+  $('town').value = st.town || '';
+}
+$('cty').addEventListener('change', e => choose(e.target.value, undefined, MANUAL()));
+$('town').addEventListener('change', e => choose(st.c, e.target.value, MANUAL()));
+$('infoBtn').addEventListener('click', () => { const h = $('info').hidden; $('info').hidden = !h; $('infoBtn').setAttribute('aria-expanded', String(h)); });
+
+/* ---------- 定位 ---------- */
+let ovReady = null;
+function locate(){
+  const msg = $('stat');
+  if (!('geolocation' in navigator)) { msg.textContent = '這個瀏覽器不提供位置，請用選單選縣市'; return; }
+  msg.textContent = '正在請求你的位置…';
+  let done = false;
+  const fail = t => { if (done) return; done = true; msg.textContent = t; };
+  const timer = setTimeout(() => fail('沒有取得位置，請用選單選縣市'), 15000);
+  try {
+    navigator.geolocation.getCurrentPosition(async p => {
+      if (done) return; done = true; clearTimeout(timer);
+      const me = [p.coords.latitude, p.coords.longitude];
+      try { await ovReady; } catch(e) { msg.textContent = '資料還沒載入，請稍後再按「依所在地」'; return; }
+      let best = null, bestKm = Infinity;
+      for (const [n, c] of Object.entries(OV.counties)) { if (c.lat == null) continue; const k = dist(me, [c.lat, c.lon]); if (k < bestKm) { bestKm = k; best = n; } }
+      if (!best || bestKm > 150) { msg.textContent = '你的位置不在台灣附近，請用選單選縣市'; return; }
+      msg.textContent = `依所在地 · 正在找${best}最近的鄉鎮…`;
+      try {
+        if (!TOWNS.has(best)) await loadTown(best, '');
+        let bt = null, btKm = Infinity;
+        for (const t of TOWNS.get(best) || []) { if (t.lat == null) continue; const k = dist(me, [t.lat, t.lon]); if (k < btKm) { btKm = k; bt = t.n; } }
+        await choose(best, bt || undefined, `依所在地 · 最近的是${best}${bt || ''}（約 ${Math.round(bt ? btKm : bestKm)} 公里）`);
+      } catch(e) {
+        await choose(best, undefined, `依所在地 · 最近的是${best}（約 ${Math.round(bestKm)} 公里）`);
+      }
+    }, err => { clearTimeout(timer); fail(err && err.code === 1 ? '沒有拿到位置權限，請用選單選縣市' : '沒有取得位置，請用選單選縣市'); }, {timeout:12000, maximumAge:600000});
+  } catch(e) { clearTimeout(timer); fail('這個頁面不允許定位，請用選單選縣市'); }
+}
+$('here').addEventListener('click', locate);
+
+/* ---------- 重新整理 ---------- */
+async function refresh(){
+  $('stat').textContent = '正在更新資料…';
+  TOWN.clear();
+  try {
+    ovReady = loadOverview(); await ovReady;
+    if (st.town) await loadTown(st.c, st.town).catch(()=>{});
+    showErr(''); $('stat').textContent = `資料更新於 ${hm(OV.fetched)}`;
+  } catch(e) { showErr(`資料更新失敗：${e.message}`); $('stat').textContent = '資料更新失敗'; }
+  render();
+}
+$('again').addEventListener('click', refresh);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && OV && Date.now() - loadedAt > 10*60e3) refresh(); });
+
+/* ---------- 畫面切換 ---------- */
+function go(view, tab){ st.view = view; if (tab) st.tab = tab; render(); window.scrollTo({top:0}); }
+$('goFc').addEventListener('click', () => go('detail','fc'));
+$('goObs').addEventListener('click', () => go('detail','obs'));
+$('toHome').addEventListener('click', () => go('home'));
+$('tabFc').addEventListener('click', () => go('detail','fc'));
+$('tabObs').addEventListener('click', () => go('detail','obs'));
+$('nTog').addEventListener('click', () => { st.nOpen = !st.nOpen; render(); });
+$('gTog').addEventListener('click', () => { st.gOpen = !st.gOpen; render(); });
+
+/* 全台時段：用所選縣市的逐 12 小時時段 */
+const slotList = () => (OV && OV.counties[st.c] ? OV.counties[st.c].periods : []);
+$('mTime').addEventListener('change', e => { st.slotS = e.target.value; render(); });
+$('mVar').addEventListener('change', e => { st.mvar = e.target.value; render(); });
+function stepSlot(d){ const L = slotList(); const i = Math.max(0, L.findIndex(p => p.s === st.slotS)); const j = i + d; if (j >= 0 && j < L.length) { st.slotS = L[j].s; render(); } }
+$('mPrev').addEventListener('click', () => stepSlot(-1));
+$('mNext').addEventListener('click', () => stepSlot(1));
+$('tiles').addEventListener('click', e => { const b = e.target.closest('.tile'); if (b) choose(b.dataset.c, undefined, MANUAL()); });
+$('obsBody').addEventListener('click', e => { const b = e.target.closest('.tile'); if (b) choose(b.dataset.c, undefined, MANUAL()); });
+
+const placeName = () => st.c + (st.town || '');
+const mainObs = () => { const t = TD(); return (t && t.stations && t.stations[0]) || (OV && OV.counties[st.c] && OV.counties[st.c].obs) || null; };
+
+function obsCard(o, sub){
+  if (!o) return `<div class="card"><p class="cap" style="margin:0">目前沒有這附近的測站觀測資料。</p></div>`;
+  return `<div class="card"><div class="hd"><b style="font-size:18px">${esc(o.st)}測站</b><span style="font-size:13px">${hm(o.time)} 觀測</span></div>
+  <p class="cap" style="margin:2px 0 0">${sub}</p>
+  <div class="now"><div class="ic"><svg viewBox="0 0 64 64" aria-hidden="true">${icon(o.wx,isNight(o.time||nowIso()))}</svg><span>${esc(o.wx || '')}</span></div><div><div class="t">${fx(o.t)}<small>°C</small></div><div class="m">今日最高 ${fx(o.hi)}° · 最低 ${fx(o.lo)}°</div></div></div>
+  <div class="kv"><div>相對溼度<b>${nv(o.rh,'%')}</b></div><div>風<b>${o.ws == null ? '—' : `${wdTxt(o.wd,o.ws)} ${o.ws} m/s（${bft(o.ws)} 級）`}</b></div><div>氣壓<b>${nv(o.p,' hPa')}</b></div><div>今日累積雨量<b>${fx(o.rain)} mm</b></div></div></div>`;
+}
+
+function render(){
+  fillSelects();
+  $('vHome').hidden = st.view !== 'home'; $('vDetail').hidden = st.view === 'home';
+  $('place').textContent = placeName();
+  if (!OV) return;
+  const C = OV.counties[st.c]; if (!C) return;
+  const P = C.periods, p0 = P[0] || {}, t = TD(), o = mainObs(), p36 = C.p36 || [];
+  const s0 = t && t.slots[0];
+
+  $('homeSub').innerHTML = `選擇要看預報，還是測站的觀測。<br>預報 ${stamp(t ? t.issued : OV.issued)} 起 · 觀測 ${o ? hm(o.time) : '—'} · 更新於 ${hm(OV.fetched)}`;
+  $('info').textContent = `每次打開頁面都會向中央氣象署抓最新資料（伺服器會快取幾分鐘），按右上的 ↻ 可以重新整理。最後更新：${stamp(OV.fetched)}。「依所在地」會挑離你最近的縣市與鄉鎮預報點；如果沒有允許定位，就請用選單。`;
+  /* 警特報 */
+  $('warnHome').innerHTML = (C.warnings || []).map(w => { const x = OV.warnText[w.name]; return `<div class="warn"><i></i><div><b>${esc(st.c + w.name)}</b>${w.end ? ` · 到 ${md(w.end)} ${hm(w.end)}` : ''}<br>${esc(x ? x.text : '')}</div></div>`; }).join('');
+
+  /* 入口卡片 */
+  if (s0) {
+    $('fcIcon').innerHTML = icon(s0.wx, isNight(s0.s));
+    $('fcT').textContent = `${nv(s0.t)}°C`;
+    $('fcM').textContent = `${dayName(s0.s)} ${String(hr(s0.s)).padStart(2,'0')}–${String(hr(s0.e)||24).padStart(2,'0')}時 ${s0.wx || ''} · 降雨 ${nv(s0.pop,'%')}`;
+    $('fcF').textContent = `未來每三小時 · ${st.c}天氣概況 · 全台各縣市` + (p0.s ? ` · ${periodName(p0)} ${nv(p0.lo)}–${nv(p0.hi)}°C` : '');
+  } else {
+    $('fcIcon').innerHTML = icon(p0.wx, p0.s && isNight(p0.s));
+    $('fcT').textContent = `${nv(p0.lo)}–${nv(p0.hi)}°C`;
+    $('fcM').textContent = p0.s ? `${periodName(p0)} ${p0.wx || ''} · 降雨 ${nv(p0.pop ?? p36[0]?.pop,'%')}` : '';
+    $('fcF').textContent = `${st.c}天氣概況 · 一週 · 全台各縣市` + (st.town && !t ? ' · 鄉鎮預報載入中…' : '');
+  }
+  if (o) {
+    $('obIcon').innerHTML = icon(o.wx, isNight(o.time||nowIso()));
+    $('obT').textContent = `${fx(o.t)}°C`;
+    $('obM').textContent = `${hm(o.time)} ${o.st}測站${o.wx ? ' · ' + o.wx : ''}`;
+    $('obF').textContent = `相對溼度 ${nv(o.rh,'%')} · ${wdTxt(o.wd,o.ws)} ${o.ws == null ? '' : bft(o.ws) + ' 級'} · 今日雨量 ${fx(o.rain)} mm`;
+  } else { $('obIcon').innerHTML = ''; $('obT').textContent = '—'; $('obM').textContent = '目前沒有觀測資料'; $('obF').textContent = ''; }
+
+  /* 分頁 */
+  $('tabFc').classList.toggle('on', st.tab==='fc'); $('tabObs').classList.toggle('on', st.tab==='obs');
+  $('tabFc').setAttribute('aria-selected', st.tab==='fc'); $('tabObs').setAttribute('aria-selected', st.tab==='obs');
+  $('pFc').hidden = st.tab !== 'fc'; $('pObs').hidden = st.tab !== 'obs';
+
+  /* 預報頁頂 */
+  const night0 = isNight(nowIso());
+  if (o) {
+    $('nIcon').innerHTML = icon(o.wx, night0); $('nWx').textContent = o.wx || '';
+    $('nT').innerHTML = `${fx(o.t)}<small>°C</small>`;
+    $('nM').textContent = `${hm(o.time)} ${o.st}測站觀測` + (p0.s ? ` · ${periodName(p0)} ${nv(p0.lo)}–${nv(p0.hi)}°C` : '');
+  } else {
+    $('nIcon').innerHTML = icon(p0.wx, night0); $('nWx').textContent = p0.wx || '';
+    $('nT').innerHTML = `${nv(p0.lo)}–${nv(p0.hi)}<small>°C</small>`; $('nM').textContent = p0.s ? periodName(p0) : '';
+  }
+  const p1 = P[1] || {};
+  $('nKv').innerHTML = `<div>相對溼度<b>${o ? nv(o.rh,'%') : '—'}</b></div><div>今日雨量<b>${o ? fx(o.rain) + ' mm' : '—'}</b></div><div>${p0.s ? periodName(p0) : ''}降雨機率<b>${nv(p0.pop ?? p36[0]?.pop,'%')}</b></div><div>舒適度<b>${esc(p36[0]?.ci || '—')}</b></div>` +
+    (t && t.sun ? `<div>日出<b>${esc(t.sun.rise || '—')}</b></div><div>日沒<b>${esc(t.sun.set || '—')}</b></div>` : (p1.s ? `<div>${periodName(p1)}<b>${nv(p1.lo)}–${nv(p1.hi)}°C</b></div><div>${periodName(p1)}天氣<b>${esc(p1.wx || '—')}</b></div>` : ''));
+  $('nKv').hidden = !st.nOpen; $('nTog').textContent = st.nOpen ? '收合' : '展開';
+
+  $('threeH').hidden = !t; $('noThree').hidden = !!t;
+  $('noThree').textContent = st.town && !t ? '鄉鎮預報載入中…' : '選一個鄉鎮市區就能看每三小時預報。這裡顯示縣市預報。';
+  if (t && st.tab==='fc' && st.view!=='home') {
+    $('thPlace').textContent = t.town;
+    drawGrid(t); drawChart(t);
+    $('sumTxt').textContent = summary(t);
+  }
+
+  /* 概況 */
+  $('ovTitle').textContent = `${st.c}天氣概況`;
+  const rows = P.slice(0,4).map(p => ({ a: periodName(p), b: isNight(p.s) ? '18:00–06:00' : '06:00–18:00', wx: p.wx, lo: p.lo, hi: p.hi, night: isNight(p.s), pop: p.pop ?? p36.find(x => x.s === p.s)?.pop }));
+  const rest = P.slice(4), byDay = new Map();
+  rest.forEach(p => { const k = isNight(p.s) && hr(p.s) < 6 ? dkey(new Date(Date.parse(p.s) - 864e5).toISOString()) : dkey(p.s); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(p); });
+  byDay.forEach(list => {
+    const d = list.find(p => !isNight(p.s)), n = list.find(p => isNight(p.s)), f = d || n;
+    const los = list.map(p => p.lo).filter(v => v != null), his = list.map(p => p.hi).filter(v => v != null);
+    rows.push({ a: `週${wk(f.s)} ${md(f.s)}`, b: d && n ? '白天／晚上' : d ? '白天' : '晚上', wx: f.wx, lo: los.length ? Math.min(...los) : null, hi: his.length ? Math.max(...his) : null, night: !d, pop: null, nwx: d && n ? n.wx : '' });
+  });
+  $('ovList').innerHTML = rows.map(r=>`<div class="ov"><div class="w"><b>${r.a}</b><span>${r.b}</span></div><svg viewBox="0 0 64 64" aria-hidden="true">${icon(r.wx,r.night)}</svg><div><div class="desc">${esc(r.wx || '—')}${r.nwx ? ' · 晚上' + esc(r.nwx) : ''}</div><div class="rng">${nv(r.lo)}°<i></i>${nv(r.hi)}°</div></div><div class="p">${r.pop != null ? `${r.pop}%<span>降雨</span>` : ''}</div></div>`).join('') || '<p class="cap">目前沒有預報資料。</p>';
+
+  /* 全台 */
+  const L = slotList();
+  if (!L.some(p => p.s === st.slotS)) st.slotS = L[0] ? L[0].s : null;
+  const k = L.findIndex(p => p.s === st.slotS), cur = L[k];
+  $('mTime').innerHTML = L.map(p => `<option value="${p.s}">${periodName(p)} ${md(p.s)}</option>`).join('');
+  $('mTime').value = st.slotS || ''; $('mVar').value = st.mvar;
+  $('mPrev').disabled = k <= 0; $('mNext').disabled = k >= L.length - 1;
+  if (cur) {
+    const night = isNight(cur.s);
+    $('mCap').textContent = `預測：${periodName(cur)} ${md(cur.s)} · ` + (st.mvar==='wx' ? '天氣圖示與溫度範圍' : st.mvar==='hi' ? '各縣市最高溫' : '各縣市最低溫');
+    $('tiles').innerHTML = ORDER.filter(n => OV.counties[n]).map(n => {
+      const v = OV.counties[n].periods.find(p => p.s === cur.s) || {};
+      const body = st.mvar==='wx' ? `<svg viewBox="0 0 64 64" aria-hidden="true">${icon(v.wx,night)}</svg><span>${nv(v.lo)}–${nv(v.hi)}°</span>` : `<span style="font-size:18px">${nv(st.mvar==='hi'?v.hi:v.lo)}°</span>`;
+      return `<button class="tile${n===st.c?' on':''}" type="button" data-c="${n}" aria-label="${n} ${esc(v.wx || '')} ${nv(v.lo)}到${nv(v.hi)}度"><b>${n}</b>${body}</button>`;
+    }).join('');
+    $('mPick').innerHTML = `<b>${st.c}</b>${periodName(cur)} ${md(cur.s)} ${esc(cur.wx || '')} ${nv(cur.lo)}～${nv(cur.hi)}°C`;
+  }
+
+  /* 觀測 */
+  let ob = t && t.stations.length
+    ? t.stations.map(x => obsCard(x, `${esc(x.county || '')}${esc(x.tw || '')} · 離${esc(t.town)}預報點約 ${(+x.km).toFixed(1)} 公里`)).join('') + (t.sun ? `<p class="cap">${esc(st.c)}今天日出 ${esc(t.sun.rise || '—')}、日沒 ${esc(t.sun.set || '—')}。</p>` : '')
+    : obsCard(o, o ? `${esc(o.county || st.c)}${esc(o.tw || '')} · 離${st.c}預報點約 ${(+o.km).toFixed(1)} 公里` : '');
+  ob += `<h2>全台各縣市測站 <small>點縣市切換</small></h2><p class="cap">每個縣市取離預報點最近的氣象署測站。</p><div class="tiles">` +
+    ORDER.filter(n => OV.counties[n]).map(n => { const x = OV.counties[n].obs; return `<button class="tile${n===st.c?' on':''}" type="button" data-c="${n}"><b>${n}</b>${x ? `<svg viewBox="0 0 64 64" aria-hidden="true">${icon(x.wx,isNight(x.time||nowIso()))}</svg><span>${fx(x.t)}°</span>` : '<span>—</span>'}</button>`; }).join('') + `</div>`;
+  $('obsBody').innerHTML = ob;
+}
+
+function summary(t){
+  const s0 = t.slots[0]; if (!s0) return '';
+  let txt = `${dayName(s0.s)} ${String(hr(s0.s)).padStart(2,'0')}–${String(hr(s0.e)||24).padStart(2,'0')}時：${s0.wx || '—'}，${nv(s0.t)}°C，降雨機率 ${nv(s0.pop,'%')}` + (s0.wd ? `，${s0.wd}風 ${s0.bf || ''} 級` : '') + (s0.rh ? `，溼度 ${s0.rh}%` : '') + '。';
+  const wet = t.slots.find(s => (s.pop || 0) >= 50);
+  if (wet) txt += `${dayName(wet.s)}（${md(wet.s)}）${hr(wet.s)} 時起降雨機率 ${wet.pop}%，${wet.wx}。`;
+  else txt += '未來三天降雨機率都不到五成。';
+  const vs = t.temps.map(p => p[1]);
+  if (vs.length) txt += `氣溫約在 ${Math.min(...vs)}–${Math.max(...vs)}°C 之間。`;
+  return txt;
+}
+
+/* ---------- 每三小時格子 ---------- */
+const COLS = ['00-03','03-06','06-09','09-12','12-15','15-18','18-21','21-24'];
+function drawGrid(t){
+  const days = [...new Set(t.slots.map(s => dkey(s.s)))].slice(0,4);
+  const cells = days.map(()=>Array(8).fill(null));
+  t.slots.forEach((x,i)=>{ const d = days.indexOf(dkey(x.s)); if (d >= 0) cells[d][Math.floor(hr(x.s)/3)] = i; });
+  const show = st.gOpen ? days.length : Math.min(2, days.length);
+  let h = `<tr><th></th><th colspan="4">上午</th><th colspan="4" class="noon">下午</th></tr><tr><th></th>${COLS.map((c,k)=>`<th${k===4?' class="noon"':''}>${c}</th>`).join('')}</tr>`;
+  for (let d=0; d<show; d++) {
+    const any = t.slots.find(s => dkey(s.s) === days[d]);
+    h += `<tr><th class="d">${dayName(any.s)}<span>${md(any.s)}</span></th>${cells[d].map((i,k)=>{ const cls = (k===4?'noon ':'') + (i===null?'na':i===0?'cur':''); if (i===null) return `<td class="${cls}">—</td>`; const x = t.slots[i]; return `<td class="${cls}"><svg viewBox="0 0 64 64" aria-label="${esc(x.wx || '')}">${icon(x.wx,isNight(x.s))}</svg>${nv(x.pop,'%')}<br>${nv(x.t)}°</td>`; }).join('')}</tr>`;
+  }
+  $('grid3').innerHTML = h;
+  $('gTog').hidden = days.length <= 2;
+  $('gTog').textContent = st.gOpen ? '收合' : '展開';
+}
+
+const svg = $('chart');
+function drawChart(t){
+  const Wd = svg.clientWidth; if (!Wd || !t.temps.length || !t.slots.length) { svg.innerHTML = ''; return; }
+  const t0 = Date.parse(t.temps[0][0]), t1 = Date.parse(t.slots[t.slots.length-1].e);
+  const hOf = iso => (Date.parse(iso) - t0) / 36e5, h1 = (t1 - t0) / 36e5;
+  const H = 190, L = 10, R = 10, T = 22, B = 50;
+  const vals = t.temps.map(p => p[1]);
+  const lo = Math.floor(Math.min(...vals) - 2), hi = Math.ceil(Math.max(...vals) + 2);
+  const x = h => L + (Wd-L-R)*h/h1, y = v => T + (H-T-B)*(hi-v)/(hi-lo || 1);
+  let g = '';
+  const firstDay = dkey(t.temps[0][0]);
+  g += `<text x="${L+3}" y="11">${dayName(t.temps[0][0])}</text>`;
+  for (let ms = Date.parse(firstDay + 'T00:00:00+08:00') + 864e5; ms < t1; ms += 864e5) {
+    const iso = new Date(ms).toISOString(), hx = x(hOf(iso));
+    g += `<line x1="${hx}" x2="${hx}" y1="12" y2="${H-14}" stroke="#3a4f63" stroke-dasharray="3 3"/><text x="${hx+3}" y="11">${dayName(iso)}</text>`;
+    const noon = ms + 12*36e5; if (noon < t1) g += `<text x="${x(hOf(new Date(noon).toISOString()))}" y="${H-2}" text-anchor="middle">12時</text>`;
+  }
+  const noon0 = Date.parse(firstDay + 'T12:00:00+08:00'); if (noon0 > t0 + 36e5) g += `<text x="${x(hOf(new Date(noon0).toISOString()))}" y="${H-2}" text-anchor="middle">12時</text>`;
+  const pts = t.temps.map(p => [hOf(p[0]), p[1], hr(p[0])]);
+  const line = pts.map((p,i)=>(i?'L':'M')+x(p[0]).toFixed(1)+' '+y(p[1]).toFixed(1)).join(' ');
+  g += `<path d="${line} L${x(pts[pts.length-1][0])} ${H-B} L${x(pts[0][0])} ${H-B} Z" fill="#5aaee8" opacity=".14"/><path d="${line}" fill="none" stroke="#5aaee8" stroke-width="2"/>`;
+  const step = Wd > 560 ? 3 : 6;
+  pts.forEach((p,i)=>{ if (p[2]%3===0 || i===0) g += `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="2.5" fill="#5aaee8"/>`; if (p[2]%step===0 || i===0) g += `<text x="${x(p[0])}" y="${y(p[1])-6}" text-anchor="middle" style="fill:#e6eef5">${p[1]}°</text>`; });
+  const bTop = H-B+8, bH = 26, bw = Math.max(3,(x(3)-x(0))*.55);
+  t.slots.forEach(s=>{ const v = s.pop || 0, cx = x(Math.max(hOf(s.s)+1.5, 1)); g += `<rect x="${cx-bw/2}" y="${bTop}" width="${bw}" height="${bH}" fill="#263848" rx="1.5"/><rect x="${cx-bw/2}" y="${bTop+bH-bH*v/100}" width="${bw}" height="${Math.max(1,bH*v/100)}" fill="#6fb7ef" rx="1.5"/>`; if (v>=50) g += `<text x="${cx}" y="${bTop-3}" text-anchor="middle" style="fill:#6fb7ef">${v}%</text>`; });
+  svg.setAttribute('viewBox',`0 0 ${Wd} ${H}`);
+  svg.innerHTML = g;
+}
+const ro = new ResizeObserver(() => { const t = TD(); if (t && !$('threeH').hidden && !$('vDetail').hidden && st.tab==='fc') drawChart(t); }); ro.observe(svg);
+
+/* ---------- 開始 ---------- */
+const saved = store.get();
+if (saved && ORDER.includes(saved.c)) { st.c = saved.c; st.town = saved.town || ''; }
+render();
+ovReady = loadOverview();
+ovReady.then(() => {
+  showErr('');
+  render();
+  if (saved && saved.town === '') return;
+  return choose(st.c, st.town || undefined);
+}).catch(e => { showErr(`資料載入失敗：${e.message}。請稍後按右上的 ↻ 再試一次。`); $('place').textContent = placeName(); });
+locate();
+}
+</script>
+
+</body>
+</html>

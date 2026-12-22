@@ -1,0 +1,86 @@
+// 模擬的氣象署回應（欄位格式照 2026-12-22 實際從氣象署抓到的資料）
+// 以台灣時間的整點 3 小時為單位產生時間
+export const H = 3600e3;
+export const start3h = (() => { const tw = Date.now() + 8 * H; return tw - (tw % (3 * H)) - 8 * H; })();
+export const tIso = (ms) => new Date(ms + 8 * H).toISOString().replace(/\.\d+Z$/, "+08:00");
+export const start12h = (() => { const tw = Date.now() + 8 * H; const d = tw - (tw % (24 * H)); const six = d + 6 * H, eighteen = d + 18 * H; const s = tw >= eighteen ? eighteen : tw >= six ? six : d - 6 * H; return s - 8 * H; })();
+const space = (ms) => tIso(ms).replace("T", " ").replace("+08:00", "");
+
+export function week(locations) {
+  return { success: "true", records: { Locations: [{ DatasetDescription: "臺灣各縣市鄉鎮未來1週逐12小時天氣預報", LocationsName: "台灣", Location: locations.map(([name, lat, lon]) => ({
+    LocationName: name, Geocode: "1", Latitude: String(lat), Longitude: String(lon),
+    WeatherElement: [
+      { ElementName: "最高溫度", Time: [0, 1, 2, 3, 4, 5].map((i) => ({ StartTime: tIso(start12h + i * 12 * H), EndTime: tIso(start12h + (i + 1) * 12 * H), ElementValue: [{ MaxTemperature: String(20 + i) }] })) },
+      { ElementName: "最低溫度", Time: [0, 1, 2, 3, 4, 5].map((i) => ({ StartTime: tIso(start12h + i * 12 * H), EndTime: tIso(start12h + (i + 1) * 12 * H), ElementValue: [{ MinTemperature: String(14 + i) }] })) },
+      { ElementName: "12小時降雨機率", Time: [0, 1, 2, 3, 4, 5].map((i) => ({ StartTime: tIso(start12h + i * 12 * H), EndTime: tIso(start12h + (i + 1) * 12 * H), ElementValue: [{ ProbabilityOfPrecipitation: i < 3 ? "10" : "-" }] })) },
+      { ElementName: "天氣現象", Time: [0, 1, 2, 3, 4, 5].map((i) => ({ StartTime: tIso(start12h + i * 12 * H), EndTime: tIso(start12h + (i + 1) * 12 * H), ElementValue: [{ Weather: i === 3 ? "多雲短暫雨" : "晴時多雲", WeatherCode: "02" }] })) },
+    ],
+  })) }] } };
+}
+
+export function town3day(towns, withElements) {
+  return { success: "true", records: { Locations: [{ DatasetDescription: "臺灣各縣市鄉鎮未來3天天氣預報", LocationsName: "桃園市", Location: towns.map(([name, lat, lon]) => ({
+    LocationName: name, Geocode: "6800", Latitude: String(lat), Longitude: String(lon),
+    WeatherElement: withElements ? [
+      { ElementName: "溫度", Time: Array.from({ length: 30 }, (_, i) => ({ DataTime: tIso(start3h + i * H), ElementValue: [{ Temperature: String(15 + (i % 8)) }] })) },
+      { ElementName: "相對濕度", Time: Array.from({ length: 30 }, (_, i) => ({ DataTime: tIso(start3h + i * H), ElementValue: [{ RelativeHumidity: String(70 + (i % 5)) }] })) },
+      { ElementName: "風速", Time: Array.from({ length: 10 }, (_, i) => ({ DataTime: tIso(start3h + i * 3 * H), ElementValue: [{ WindSpeed: "2", BeaufortScale: i === 1 ? "<= 1" : "2" }] })) },
+      { ElementName: "風向", Time: Array.from({ length: 10 }, (_, i) => ({ DataTime: tIso(start3h + i * 3 * H), ElementValue: [{ WindDirection: "偏東風" }] })) },
+      { ElementName: "3小時降雨機率", Time: Array.from({ length: 10 }, (_, i) => ({ StartTime: tIso(start3h + i * 3 * H), EndTime: tIso(start3h + (i + 1) * 3 * H), ElementValue: [{ ProbabilityOfPrecipitation: i === 6 ? "80" : "10" }] })) },
+      { ElementName: "天氣現象", Time: Array.from({ length: 10 }, (_, i) => ({ StartTime: tIso(start3h + i * 3 * H), EndTime: tIso(start3h + (i + 1) * 3 * H), ElementValue: [{ Weather: i === 6 ? "短暫雨" : "晴", WeatherCode: "01" }] })) },
+    ] : [
+      { ElementName: "天氣現象", Time: [{ StartTime: tIso(start3h), EndTime: tIso(start3h + 3 * H), ElementValue: [{ Weather: "晴", WeatherCode: "01" }] }] },
+    ],
+  })) }] } };
+}
+
+const station = (name, county, town, lat, lon, t) => ({
+  StationName: name, StationId: "C" + name.length, ObsTime: { DateTime: tIso(start3h) },
+  GeoInfo: { Coordinates: [{ CoordinateName: "TWD67", StationLatitude: "0", StationLongitude: "0" }, { CoordinateName: "WGS84", StationLatitude: String(lat), StationLongitude: String(lon) }], CountyName: county, TownName: town },
+  WeatherElement: { Weather: "晴", Now: { Precipitation: "0.0" }, WindDirection: "120.0", WindSpeed: "1.5", AirTemperature: String(t), RelativeHumidity: "66", AirPressure: "1011.9",
+    DailyExtreme: { DailyHigh: { TemperatureInfo: { AirTemperature: "20.5" } }, DailyLow: { TemperatureInfo: { AirTemperature: "15.2" } } } },
+});
+
+export const TOWNS = [["桃園區", 24.99572, 121.293452], ["中壢區", 24.965, 121.225], ["大溪區", 24.88, 121.29]];
+const samples = {
+  "F-D0047-091": week([["桃園市", 24.99572, 121.293452], ["臺北市", 25.038, 121.564], ["屏東縣", 22.669, 120.488]]),
+  "F-C0032-001": { success: "true", records: { location: [{ locationName: "桃園市", weatherElement: [
+    { elementName: "Wx", time: [0, 1, 2].map((i) => ({ startTime: space(start12h + i * 12 * H), endTime: space(start12h + (i + 1) * 12 * H), parameter: { parameterName: "晴時多雲", parameterValue: "2" } })) },
+    { elementName: "PoP", time: [0, 1, 2].map((i) => ({ startTime: space(start12h + i * 12 * H), endTime: space(start12h + (i + 1) * 12 * H), parameter: { parameterName: "20", parameterUnit: "百分比" } })) },
+    { elementName: "CI", time: [0, 1, 2].map((i) => ({ startTime: space(start12h + i * 12 * H), endTime: space(start12h + (i + 1) * 12 * H), parameter: { parameterName: "稍有寒意" } })) },
+  ] }] } },
+  "W-C0033-001": { success: "true", records: { location: [
+    { locationName: "屏東縣", geocode: 10013, hazardConditions: { hazards: [{ info: { language: "zh-TW", phenomena: "陸上強風", significance: "特報" }, validTime: { startTime: "2026-12-22 04:18:00", endTime: "2026-12-22 23:00:00" } }] } },
+    { locationName: "桃園市", geocode: 68000, hazardConditions: { hazards: [] } },
+  ] } },
+  "W-C0033-002": { success: "true", records: { record: [{ datasetInfo: { datasetDescription: "陸上強風特報", validTime: { startTime: "2026-12-22 04:18:00", endTime: "2026-12-22 23:00:00" }, issueTime: "2026-12-22 04:18:00" },
+    contents: { content: { contentLanguage: "zh-TW", contentText: "\n   一、概述：東北風偏強，屏東縣局部地區有平均風6級以上的機率(黃色燈號)，請注意。\n\n二、注意(警戒)事項\n黃色燈號：注意！\n  " } },
+    hazardConditions: { hazards: { hazard: [{ info: { language: "zh-TW", phenomena: "陸上強風", significance: "特報", affectedAreas: { location: [{ locationName: "恆春半島" }] } } }] } } }] } },
+  "O-A0001-001": { success: "true", records: { Station: [
+    station("桃園", "桃園市", "桃園區", 24.992425, 121.323172, 20.3),
+    station("中德", "桃園市", "桃園區", 24.98, 121.30, 19.1),
+    station("中壢", "桃園市", "中壢區", 24.96, 121.22, 18.0),
+    station("信義", "臺北市", "信義區", 25.037, 121.565, 19.2),
+    station("壞站", "臺北市", "信義區", 25.038, 121.564, -99),
+  ] } },
+  "A-B0062-001": { success: "true", records: { locations: { location: [{ CountyName: "桃園市", time: [{ Date: "2026-12-22", SunRiseTime: "06:37", SunSetTime: "17:12" }] }] } } },
+};
+
+export const calls = [];
+export function installMockCwa() {
+globalThis.fetch = async (url, init) => {
+  const u = new URL(url);
+  calls.push({ url: String(url), auth: init?.headers?.Authorization });
+  const id = u.pathname.split("/").pop();
+  if (id === "F-D0047-005") {
+    const loc = u.searchParams.get("LocationName");
+    const one = loc ? TOWNS.filter((t) => t[0] === loc) : TOWNS;
+    return new Response(JSON.stringify(town3day(one, !!loc)));
+  }
+  if (id === "F-D0047-091" && u.searchParams.get("LocationName")) {
+    return new Response(JSON.stringify(week([["桃園市", 24.99572, 121.293452]])));
+  }
+  return new Response(JSON.stringify(samples[id] ?? { success: "false", message: "no sample" }));
+};
+}
+

@@ -1,0 +1,92 @@
+# metéōron
+
+用中央氣象署開放資料做的天氣頁面，和 Claude 的「CWA-MCP」連接器放在同一個 Cloudflare Worker 裡。
+
+- 打開頁面會詢問你的位置，挑最近的縣市和鄉鎮；不允許定位時可以用選單選。
+- 每次打開都向氣象署抓最新資料：縣市一週與今明 36 小時預報、鄉鎮逐三小時預報、最近測站的觀測、天氣警特報、日出日沒。
+- 氣象署授權碼只存在 Cloudflare 的 Secret 裡，不在這個 repo、不在頁面、也不會出現在任何回應裡。
+
+## 網址
+
+| 網址 | 內容 |
+|---|---|
+| `https://cwa-mcp.<你的名稱>.workers.dev/` | 天氣頁面 |
+| `/api/overview` | 全台各縣市預報、觀測、警特報（頁面用） |
+| `/api/town?county=桃園市&town=桃園區` | 鄉鎮逐三小時預報、附近測站、日出日沒（頁面用） |
+| `/mcp/<MCP_SECRET>` | Claude 連接器，網址和以前一樣 |
+
+## 檔案
+
+```
+public/index.html   天氣頁面（HTML、CSS、JavaScript 都在這一個檔案）
+public/_headers     頁面的安全標頭
+src/index.js        Worker 進入點：分流到頁面、資料 API、連接器
+src/api.js          頁面用的資料 API（來源檢查、次數限制、快取）
+src/mcp.js          Claude 連接器（MCP）
+src/cwa.js          氣象署 API 用戶端與資料整理（兩邊共用）
+test/               用模擬資料的測試（npm test）
+wrangler.toml       Cloudflare 部署設定
+```
+
+## 第一次設定：讓 Cloudflare 從 GitHub 自動部署（用 iPhone 就可以）
+
+Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari 開，畫面太擠可以橫向。
+
+1. 登入 https://dash.cloudflare.com ，打開「Workers & Pages」（可能在「Compute」底下），點你現有的 Worker **cwa-mcp**。
+2. 進「Settings」，找到「Build」區塊，按「Git repository」旁邊的「Connect」。
+3. 選「GitHub」。第一次會跳到 GitHub 要你安裝 Cloudflare 的 GitHub App：
+   - 帳號選你自己的。
+   - 「Repository access」選「Only select repositories」，只勾 **meteoron**。
+   - 按「Install & Authorize」。這是授權 Cloudflare 讀這個 repo，請自己確認畫面內容後再按。
+4. 回到 Cloudflare，Repository 選 **meteoron**，Branch 選 **main**。
+5. 其他欄位用預設值：
+   - Build command：留空
+   - Deploy command：`npx wrangler deploy`
+   - Root directory：`/`
+6. 按「Connect」（或「Save」）。
+
+之後每次有新的 commit 推到 main，Cloudflare 會自動部署，在 Worker 的「Deployments」或「Builds」頁可以看到每次部署對應哪個 commit。
+
+**你原本設定的 `CWA_API_KEY` 和 `MCP_SECRET` 會保留**，部署不會動到 Secrets，Claude 的連接器網址也不用改。
+
+> `wrangler.toml` 裡的 `name = "cwa-mcp"` 必須和 Cloudflare 上的 Worker 名稱一樣，不然部署會失敗。如果你的 Worker 叫別的名字，把這一行改成那個名字。
+
+### 部署後會有什麼不同
+
+- Worker 首頁 `/` 以前只顯示「OK」，現在是天氣頁面。
+- 以前在 Cloudflare 網頁編輯器貼上的程式，會被 repo 裡的版本取代。之後要改程式，請改 repo（或請 Claude 改），不要再到網頁編輯器改，不然下次部署會被蓋掉。
+
+## 保護方式
+
+資料 API 的網址是公開的，所以有三層保護：
+
+1. **來源檢查**：只接受從本站頁面發出的請求（看 `Origin`、`Sec-Fetch-Site`、`Referer`）。其他網站不能直接嵌用。
+2. **次數限制**：每個 IP 每分鐘最多 60 次（`wrangler.toml` 的 `RATE_LIMIT_PER_MIN`）。
+3. **快取**：整理好的結果快取 5 分鐘，氣象署原始資料快取 2～10 分鐘。查詢只接受固定的縣市與鄉鎮名稱，所以不管多少人打開，打到氣象署的次數都有上限。
+
+限制：有心人可以用程式偽造標頭，來源檢查只能擋掉一般的盜用，真正的上限靠次數限制和快取。
+
+如果想用 Cloudflare 內建、跨機房的次數限制，把 `wrangler.toml` 最下面 `[[ratelimits]]` 那幾行的 `#` 拿掉再推上來（先確認你的方案支援 Rate Limiting）。
+
+## 之後：自訂網域
+
+**頁面和 Worker 用同一個自訂網域（建議）**
+
+1. 網域要先在 Cloudflare 管理（Cloudflare 首頁「Add a domain」）。
+2. Worker → 「Settings」→「Domains & Routes」→「Add」→「Custom domain」，填例如 `weather.你的網域`。
+3. 不用改任何程式。頁面和 API 在同一個網址，來源檢查會自動通過；連接器網址也可以改用新網域（舊的 workers.dev 網址繼續可用）。
+
+**頁面放在別的地方（例如 GitHub Pages）**
+
+1. `wrangler.toml` 的 `ALLOWED_ORIGINS` 加上頁面網址，例如 `"https://weather.example.com"`。
+2. 在 `public/index.html` 的 `<head>` 加 `<meta name="api-base" content="https://cwa-mcp.你的名稱.workers.dev">`，頁面就會向 Worker 拿資料。
+3. GitHub Pages 用在 private repo 需要付費方案；免費方案要把 repo 設成公開。
+
+## 開發與測試（有電腦時）
+
+```sh
+npm test                 # 用模擬的氣象署資料測試 API 和連接器
+npx wrangler dev         # 本機執行；需要 .dev.vars 裡放 CWA_API_KEY（.dev.vars 不會進 git）
+```
+
+資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天預報、F-C0032-001、O-A0001-001、W-C0033-001/002、A-B0062-001）。
