@@ -72,6 +72,11 @@ const notif = await worker.fetch(new Request(base + `/mcp/${SECRET}`, { method: 
 assert.equal(notif.status, 202);
 const get405 = await worker.fetch(new Request(base + `/mcp/${SECRET}`), env, ctx);
 assert.equal(get405.status, 405);
+const batch = (n) => worker.fetch(new Request(base + `/mcp/${SECRET}`, { method: "POST", body: JSON.stringify(Array.from({ length: n }, (_, i) => ({ jsonrpc: "2.0", id: i + 1, method: "tools/call", params: { name: "cwa_raw_query", arguments: { dataset_id: "F-C0032-001" } } }))) }), env, ctx);
+assert.equal((await (await batch(2)).json()).length, 2);
+const before = calls.length, big = await batch(11);
+assert.equal(big.status, 400, "一次最多 10 則訊息");
+assert.equal(calls.length, before, "超過上限時不打氣象署");
 const list = await rpc("tools/list", {});
 assert.deepEqual(list.body.result.tools.map((t) => t.name), ["township_forecast", "county_forecast_36h", "current_observation", "weather_warnings", "cwa_raw_query"]);
 assert.ok(list.body.result.tools.every((t) => t.inputSchema && !t.handler));

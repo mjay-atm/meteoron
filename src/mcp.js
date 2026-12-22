@@ -11,6 +11,8 @@ import {
 
 // ===================== MCP (Streamable HTTP, stateless, JSON responses) =====================
 
+const MAX_BATCH = 10; // messages per request; each may call CWA
+
 export async function handleMcp(request, env, ctx) {
   if (request.method === "GET" || request.method === "DELETE") {
     return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST" } });
@@ -24,6 +26,7 @@ export async function handleMcp(request, env, ctx) {
     return json(rpcError(null, -32700, "Parse error"), 400);
   }
   const messages = Array.isArray(body) ? body : [body];
+  if (messages.length > MAX_BATCH) return json(rpcError(null, -32600, `Batch too large (max ${MAX_BATCH})`), 400);
   const responses = [];
   for (const msg of messages) {
     const res = await handleRpc(msg, env, ctx);
