@@ -12,6 +12,8 @@ test("加上 Worker 網址和安全設定", () => {
   const html = readFileSync(join(out, "index.html"), "utf8");
   assert.match(html, /<meta name="api-base" content="https:\/\/cwa-mcp\.example\.workers\.dev">/);
   assert.match(html, /connect-src 'self' https:\/\/cwa-mcp\.example\.workers\.dev;/);
+  const v = html.match(/<meta name="app-version" content="([\w.-]+)">/)[1];
+  assert.deepEqual(JSON.parse(readFileSync(join(out, "version.json"), "utf8")), { v }, "頁面和 version.json 的版本號一致");
   const geo = JSON.parse(readFileSync(join(out, "geo", "index.json"), "utf8"));
   assert.equal(geo["桃園市"], "H", "地圖界線檔要一起複製");
   assert.ok(readFileSync(join(out, "geo", "H.json"), "utf8").includes("中壢區"));
@@ -28,6 +30,12 @@ test("每個縣市都有界線檔，網頁裡的對照表和檔案一致", () =>
     assert.equal(g.county, county);
     assert.ok(g.towns.length > 0 && g.towns.every((t) => /^M/.test(t.d) && t.n && t.x > 0 && t.y > 0), county);
   }
+});
+
+test("版本號用 commit 和發佈時間自動產生", () => {
+  const out = mkdtempSync(join(tmpdir(), "pages-"));
+  execFileSync("node", ["scripts/build-pages.mjs", "https://cwa-mcp.example.workers.dev", out], { env: { ...process.env, GITHUB_SHA: "abcdef1234567890" } });
+  assert.match(JSON.parse(readFileSync(join(out, "version.json"), "utf8")).v, /^abcdef12-\d{12}$/);
 });
 
 test("拒絕含路徑（例如連接器密碼）或非 https 的網址", () => {

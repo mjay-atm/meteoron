@@ -26,13 +26,21 @@ const csp = [
   "form-action 'none'",
 ].join("; ");
 
+// 版本號：每次發佈自動產生（commit 前 8 碼＋發佈時間），寫進頁面和 version.json。
+// 頁面打開或切回時會讀 version.json，發現有新版就帶新的 ?v= 重新載入，不用手動清快取。
+const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 12);
+const sha = (process.env.GITHUB_SHA || "").slice(0, 8);
+const version = process.env.APP_VERSION || (sha ? `${sha}-${stamp}` : `dev-${stamp}`);
+if (!/^[\w.-]{1,40}$/.test(version)) { console.error(`版本號格式不對：${version}`); process.exit(1); }
+
 let html = readFileSync("public/index.html", "utf8");
 const anchor = '<meta name="theme-color"';
 if (!html.includes(anchor)) { console.error("找不到插入位置（theme-color）"); process.exit(1); }
 html = html.replace(anchor,
-  `<meta name="api-base" content="${api}">\n<meta http-equiv="Content-Security-Policy" content="${csp}">\n<meta name="referrer" content="strict-origin-when-cross-origin">\n${anchor}`);
+  `<meta name="api-base" content="${api}">\n<meta name="app-version" content="${version}">\n<meta http-equiv="Content-Security-Policy" content="${csp}">\n<meta name="referrer" content="strict-origin-when-cross-origin">\n${anchor}`);
 mkdirSync(out, { recursive: true });
 writeFileSync(`${out}/index.html`, html);
 writeFileSync(`${out}/.nojekyll`, "");
 cpSync("public/geo", `${out}/geo`, { recursive: true });   // 各縣市鄉鎮界線（地圖用）
-console.log(`已產生 ${out}/index.html，資料來源：${api}`);
+writeFileSync(`${out}/version.json`, JSON.stringify({ v: version }));
+console.log(`已產生 ${out}/index.html，資料來源：${api}，版本：${version}`);

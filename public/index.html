@@ -221,6 +221,8 @@ footer p{margin:0 0 6px}
 /* 資料 API 的網址。頁面和 Worker 在同一個網址時留空；頁面放在別處（例如 GitHub Pages）時，
    在 <head> 加 <meta name="api-base" content="https://你的-worker網址">。 */
 const API = (document.querySelector('meta[name="api-base"]')?.content || '').replace(/\/+$/, '');
+/* 發佈時自動寫入的版本號（GitHub Pages 版才有；Worker 直接提供的頁面沒有，就不檢查） */
+const APP_V = document.querySelector('meta[name="app-version"]')?.content || '';
 const ORDER = ['基隆市','臺北市','新北市','桃園市','新竹市','新竹縣','苗栗縣','臺中市','彰化縣','南投縣','雲林縣','嘉義市','嘉義縣','臺南市','高雄市','屏東縣','宜蘭縣','花蓮縣','臺東縣','澎湖縣','金門縣','連江縣'];
 const WKN = ['日','一','二','三','四','五','六'];
 
@@ -400,8 +402,36 @@ async function refresh(){
   } catch(e) { showErr(`資料更新失敗：${e.message}`); $('stat').textContent = '資料更新失敗'; }
   render();
 }
-$('again').addEventListener('click', refresh);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && OV && Date.now() - loadedAt > 10*60e3) refresh(); });
+$('again').addEventListener('click', () => { checkVersion(); refresh(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  checkVersion();
+  if (OV && Date.now() - loadedAt > 10*60e3) refresh();
+});
+window.addEventListener('pageshow', e => { if (e.persisted) checkVersion(); });
+
+/* ---------- 新版檢查：不經快取讀 version.json，版本不同就帶新的 ?v= 重新載入 ---------- */
+const ss = { get(k){ try { return JSON.parse(sessionStorage.getItem(k) || 'null'); } catch(e){ return null; } }, set(k, v){ try { sessionStorage.setItem(k, JSON.stringify(v)); return true; } catch(e){ return false; } } };
+let vChecking = false;
+async function checkVersion(){
+  if (!APP_V || vChecking) return;
+  vChecking = true;
+  try {
+    const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store', credentials: 'omit' });
+    if (!r.ok) return;                       // 讀不到就照常使用目前的頁面
+    const v = String((await r.json()).v || '');
+    if (!v || v === APP_V || !/^[\w.-]{1,40}$/.test(v)) return;
+    // 同一個新版本 10 分鐘內只自動重新載入一次：發佈剛完成、各地快取還沒全部更新時，不會一直重載
+    const last = ss.get('wxReloadTo');
+    if (last && last.v === v && Date.now() - last.at < 10*60e3) return;
+    if (!ss.set('wxReloadTo', { v, at: Date.now() })) return;   // 記不住就不自動重載，免得重載停不下來
+    ss.set('wxResume', { view: st.view, tab: st.tab, y: Math.round(window.scrollY) });
+    const u = new URL(location.href); u.searchParams.set('v', v);
+    location.replace(u.toString());
+  } catch(e) {
+    /* 網路或格式問題：不處理，頁面照常運作 */
+  } finally { vChecking = false; }
+}
 
 /* ---------- 畫面切換 ---------- */
 function go(view, tab){ st.view = view; if (tab) st.tab = tab; render(); window.scrollTo({top:0}); }
@@ -480,7 +510,7 @@ async function loadMap(c){
   const m = { geo: null, fc: null, err: '' };
   MAP.set(c, m);
   const [g, f] = await Promise.allSettled([
-    fetch(`geo/${GEO_ID[c]}.json`, { credentials: 'omit' }).then(r => { if (!r.ok) throw new Error(`地圖檔 ${r.status}`); return r.json(); }),
+    fetch(`geo/${GEO_ID[c]}.json` + (APP_V ? `?v=${encodeURIComponent(APP_V)}` : ''), { credentials: 'omit' }).then(r => { if (!r.ok) throw new Error(`地圖檔 ${r.status}`); return r.json(); }),
     api(`/api/towns?county=${encodeURIComponent(c)}`),
   ]);
   if (g.status === 'fulfilled') m.geo = g.value; else m.err = '地圖暫時載不到';
@@ -864,15 +894,21 @@ const ro = new ResizeObserver(() => { const t = TD(); if (t && !$('threeH').hidd
 /* ---------- 開始 ---------- */
 const saved = store.get();
 if (saved && ORDER.includes(saved.c)) { st.c = saved.c; st.town = saved.town || ''; }
+/* 因為新版而自動重新載入時：回到原本的畫面與分頁，也不再重新定位，保留你選的縣市鄉鎮 */
+const resume = ss.get('wxResume');
+if (resume) { try { sessionStorage.removeItem('wxResume'); } catch(e) {} if (['home','detail'].includes(resume.view)) st.view = resume.view; if (['fc','obs'].includes(resume.tab)) st.tab = resume.tab; }
 render();
+checkVersion();
 ovReady = loadOverview();
 ovReady.then(() => {
   showErr('');
   render();
   if (saved && saved.town === '') return;
   return choose(st.c, st.town || undefined);
-}).catch(e => { showErr(`資料載入失敗：${e.message}。請稍後按右上的 ↻ 再試一次。`); $('place').textContent = placeName(); });
-locate();
+}).then(() => { if (resume && resume.y) requestAnimationFrame(() => window.scrollTo(0, resume.y)); })
+  .catch(e => { showErr(`資料載入失敗：${e.message}。請稍後按右上的 ↻ 再試一次。`); $('place').textContent = placeName(); });
+if (resume && saved) $('stat').textContent = '已更新到新版 · 沿用你選的地點';
+else locate();
 }
 </script>
 
