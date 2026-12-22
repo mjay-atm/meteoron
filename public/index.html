@@ -56,6 +56,7 @@ button.card:focus-visible,.btn:focus-visible,select:focus-visible,.seg button:fo
 .kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px;margin:4px 0 6px}
 .kv div{font-size:13px;color:var(--soft)}
 .kv b{display:block;font-size:17px;color:var(--ink);font-weight:700}
+.kv b.na{color:var(--soft);font-weight:400}
 .kv b small{font-size:13px;font-weight:400;color:var(--soft);margin-left:6px}
 .fold{overflow:hidden;height:0;transition:height .35s cubic-bezier(.2,.7,.2,1)}
 .fold>.kv{transition:opacity .3s ease;opacity:0}
@@ -624,7 +625,7 @@ function render(){
   $('tabFc').setAttribute('aria-selected', st.tab==='fc'); $('tabObs').setAttribute('aria-selected', st.tab==='obs');
   $('pFc').hidden = st.tab !== 'fc'; $('pObs').hidden = st.tab !== 'obs';
 
-  /* 預報頁頂：只放最近一個測站的觀測，該站有的要素都列出來，沒有的就不列，不混用別站的資料 */
+  /* 預報頁頂：只放最近一個測站的觀測，固定 11 項，該站沒有的顯示「-」，不混用別站的資料 */
   const night0 = isNight(o && o.time || nowIso());
   const at = iso => iso ? `<small>${hm(iso)}</small>` : '';
   const wtxt = w => `${wdTxt(w.wd, w.ms)} ${w.ms} m/s${at(w.t)}`;
@@ -644,12 +645,13 @@ function render(){
       ['紫外線指數', o.uv != null && `${o.uv}`],
       ['能見度', o.vis && `${esc(o.vis)} 公里`],
       ['今日日照', o.sun != null && `${o.sun} 小時`],
-    ].filter(r => r[1]);
-    $('nKv').innerHTML = rows.map(([k, v]) => `<div>${k}<b>${v}</b></div>`).join('');
+    ];
+    // 固定列出 11 項，版面不隨測站改變；這個測站沒有的項目顯示「-」
+    $('nKv').innerHTML = rows.map(([k, v]) => `<div>${k}<b${v ? '' : ' class="na"'}>${v || '-'}</b></div>`).join('');
   } else {
     $('nIcon').innerHTML = ''; $('nWx').textContent = '';
     $('nT').innerHTML = `—<small>°C</small>`; $('nM').textContent = '附近目前沒有測站觀測資料';
-    $('nKv').innerHTML = '';
+    $('nKv').innerHTML = ['相對溼度','今日雨量','今日最高溫','今日最低溫','風勢','最大陣風','最大十分鐘平均風','氣壓','紫外線指數','能見度','今日日照'].map(k => `<div>${k}<b class="na">-</b></div>`).join('');
   }
   setFold(false);
 
