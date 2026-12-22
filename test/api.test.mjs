@@ -79,10 +79,10 @@ test("town：預設鄉鎮、逐三小時、附近測站、日出日沒", async (
   const ob = d.stations[0];
   assert.equal(ob.st, "中德");
   assert.match(ob.hiT, /T\d\d:00:00\+08:00$/, "今日最高溫的時間");
-  assert.equal(ob.gust.ms, 9.1, "測站沒有陣風時，借 25 公里內有資料的測站");
-  assert.equal(ob.gust.from, "新屋");
-  assert.equal(ob.gust.wd, 30);
-  assert.equal(ob.m10.ms, 5.2);
+  assert.equal(ob.gust, null, "測站自己沒有陣風就是 null，不借別站的資料");
+  assert.equal(ob.m10, null);
+  const xw = d.stations.find((x) => x.st === "新屋");
+  if (xw) { assert.equal(xw.gust.ms, 9.1); assert.equal(xw.m10.wd, 20); }
   assert.equal(d.slots[1].bf, "<=1");
   assert.equal(d.slots[6].pop, 80);
   assert.equal(d.stations.length, 2);

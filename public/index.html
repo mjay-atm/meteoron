@@ -57,7 +57,6 @@ button.card:focus-visible,.btn:focus-visible,select:focus-visible,.seg button:fo
 .kv div{font-size:13px;color:var(--soft)}
 .kv b{display:block;font-size:17px;color:var(--ink);font-weight:700}
 .kv b small{font-size:13px;font-weight:400;color:var(--soft);margin-left:6px}
-.kv i{display:block;font-style:normal;font-size:11px;color:var(--soft)}
 .fold{overflow:hidden;height:0;transition:height .35s cubic-bezier(.2,.7,.2,1)}
 .fold>.kv{transition:opacity .3s ease;opacity:0}
 .fold.open>.kv{opacity:1}
@@ -625,19 +624,28 @@ function render(){
   $('tabFc').setAttribute('aria-selected', st.tab==='fc'); $('tabObs').setAttribute('aria-selected', st.tab==='obs');
   $('pFc').hidden = st.tab !== 'fc'; $('pObs').hidden = st.tab !== 'obs';
 
-  /* 預報頁頂：只放測站觀測 */
+  /* 預報頁頂：只放最近一個測站的觀測，該站有的要素都列出來，沒有的就不列，不混用別站的資料 */
   const night0 = isNight(o && o.time || nowIso());
-  const wtxt = w => w ? `${wdTxt(w.wd, w.ms)} ${w.ms} m/s${w.t ? `<small>${hm(w.t)}</small>` : ''}` : '—';
-  const wfrom = w => w && w.from ? `<i>${esc(w.from)}測站，約 ${w.km} 公里</i>` : '';
+  const at = iso => iso ? `<small>${hm(iso)}</small>` : '';
+  const wtxt = w => `${wdTxt(w.wd, w.ms)} ${w.ms} m/s${at(w.t)}`;
   if (o) {
-    $('nIcon').innerHTML = icon(o.wx, night0); $('nWx').textContent = o.wx || '';
+    $('nIcon').innerHTML = o.wx ? icon(o.wx, night0) : ''; $('nWx').textContent = o.wx || '';
     $('nT').innerHTML = `${fx(o.t)}<small>°C</small>`;
     $('nM').textContent = `${hm(o.time)} 於（${o.tw || st.c}）${o.st}測站`;
-    $('nKv').innerHTML =
-      `<div>相對溼度<b>${nv(o.rh,'%')}</b></div><div>今日雨量<b>${o.rain == null ? '—' : fx(o.rain) + ' mm'}</b></div>` +
-      `<div>今日最高溫<b>${fx(o.hi)}°C${o.hiT ? `<small>${hm(o.hiT)}</small>` : ''}</b></div><div>今日最低溫<b>${fx(o.lo)}°C${o.loT ? `<small>${hm(o.loT)}</small>` : ''}</b></div>` +
-      `<div>風勢<b>${o.ws == null ? '—' : `${wdTxt(o.wd, o.ws)} ${o.ws} m/s`}</b></div><div>最大陣風<b>${wtxt(o.gust)}</b>${wfrom(o.gust)}</div>` +
-      `<div>最大十分鐘平均風<b>${wtxt(o.m10)}</b>${wfrom(o.m10)}</div>`;
+    const rows = [
+      ['相對溼度', o.rh != null && `${o.rh}%`],
+      ['今日雨量', o.rain != null && `${fx(o.rain)} mm`],
+      ['今日最高溫', o.hi != null && `${fx(o.hi)}°C${at(o.hiT)}`],
+      ['今日最低溫', o.lo != null && `${fx(o.lo)}°C${at(o.loT)}`],
+      ['風勢', o.ws != null && `${wdTxt(o.wd, o.ws)} ${o.ws} m/s`],
+      ['最大陣風', o.gust && wtxt(o.gust)],
+      ['最大十分鐘平均風', o.m10 && wtxt(o.m10)],
+      ['氣壓', o.p != null && `${o.p} hPa`],
+      ['紫外線指數', o.uv != null && `${o.uv}`],
+      ['能見度', o.vis && `${esc(o.vis)} 公里`],
+      ['今日日照', o.sun != null && `${o.sun} 小時`],
+    ].filter(r => r[1]);
+    $('nKv').innerHTML = rows.map(([k, v]) => `<div>${k}<b>${v}</b></div>`).join('');
   } else {
     $('nIcon').innerHTML = ''; $('nWx').textContent = '';
     $('nT').innerHTML = `—<small>°C</small>`; $('nM').textContent = '附近目前沒有測站觀測資料';

@@ -197,6 +197,9 @@ export function parseStations(data) {
       max10_wind_ms: numClean(get(we, "Max10MinAverage", "WindSpeed")),
       max10_direction_deg: numClean(get(we, "Max10MinAverage", "Occurred_at", "WindDirection")),
       max10_time: clean(get(we, "Max10MinAverage", "Occurred_at", "DateTime")),
+      uv_index: numClean(get(we, "UVIndex")),
+      visibility: clean(get(we, "VisibilityDescription")),
+      sunshine_hours: numClean(get(we, "SunshineDuration")),
     };
   });
 }

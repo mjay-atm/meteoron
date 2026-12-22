@@ -16,7 +16,7 @@ import {
 
 const RESULT_TTL = 300; // 秒：整理好的 API 結果
 const OBS_PARAMS = {
-  WeatherElement: ["Weather", "Now", "WindDirection", "WindSpeed", "AirTemperature", "RelativeHumidity", "AirPressure", "DailyHigh", "DailyLow", "GustInfo", "Max10MinAverage"],
+  WeatherElement: ["Weather", "Now", "WindDirection", "WindSpeed", "AirTemperature", "RelativeHumidity", "AirPressure", "DailyHigh", "DailyLow", "GustInfo", "Max10MinAverage", "UVIndex", "VisibilityDescription", "SunshineDuration"],
   GeoInfo: ["Coordinates", "CountyName", "TownName"],
 };
 const WEEK_ELEMENTS = ["天氣現象", "最高溫度", "最低溫度", "12小時降雨機率"];
@@ -312,21 +312,10 @@ async function fetchStations(env, ctx) {
   return out;
 }
 
-const WIND_KM = 25; // 測站本身沒有陣風或十分鐘平均風時，借用這個距離內最近、有資料的測站
-
 function windOf(s, kind) {
   return kind === "gust"
     ? (s.peak_gust_ms != null ? { ms: s.peak_gust_ms, wd: s.peak_gust_direction_deg, t: s.peak_gust_time } : null)
     : (s.max10_wind_ms != null ? { ms: s.max10_wind_ms, wd: s.max10_direction_deg, t: s.max10_time } : null);
-}
-function borrowWind(stations, s, kind) {
-  let best = null;
-  for (const o of stations) {
-    const w = windOf(o, kind); if (!w) continue;
-    const d = distanceKm(s.lat, s.lon, o.lat, o.lon);
-    if (d <= WIND_KM && (!best || d < best.km)) best = { ...w, from: o.station_name, km: round(d, 1) };
-  }
-  return best;
 }
 
 function nearestStations(stations, lat, lon, n) {
@@ -341,8 +330,8 @@ function nearestStations(stations, lat, lon, n) {
       ws: s.wind_speed_ms, wd: s.wind_direction_deg, p: s.air_pressure_hpa,
       rain: s.precipitation_today_mm, hi: s.daily_high_c, lo: s.daily_low_c,
       hiT: s.daily_high_time, loT: s.daily_low_time,
-      gust: windOf(s, "gust") || borrowWind(stations, s, "gust"),
-      m10: windOf(s, "m10") || borrowWind(stations, s, "m10"),
+      gust: windOf(s, "gust"), m10: windOf(s, "m10"),   // 只用這個測站自己的資料，沒有就是 null
+      uv: s.uv_index, vis: s.visibility, sun: s.sunshine_hours,
       km: round(d, 1), time: s.obs_time,
     }));
 }
