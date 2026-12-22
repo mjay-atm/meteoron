@@ -391,7 +391,7 @@ $('grid3').addEventListener('click', e => {
 });
 /* 觸碰／拖曳／滑鼠經過折線圖：跟著手指或游標標出最近的時段。
    左右拖曳選時段，上下滑交給瀏覽器捲動（touch-action: pan-y）。
-   滑鼠只是經過時，離開後回到原本選取的時段；點一下才算選定。 */
+   滑鼠經過只是預覽；點一下鎖定後，移動滑鼠不再連動，再點同一個時段才解除。 */
 let hovering = false, committed = null;
 function slotAt(e){
   if (!chartGeom) return null;
@@ -414,6 +414,7 @@ $('chart').addEventListener('pointermove', e => {
   if (e.pointerType === 'mouse') {
     if (e.buttons) return;
     if (!hovering) { hovering = true; committed = st.sel; }
+    if (committed != null) return;   /* 已經點選鎖定：滑鼠移動不再連動 */
   } else if (!e.isPrimary) return;
   const v = slotAt(e); if (v != null) selectSlot(v, false);
 });
