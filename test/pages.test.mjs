@@ -16,7 +16,8 @@ test("加上 Worker 網址和安全設定", () => {
 
 test("拒絕含路徑（例如連接器密碼）或非 https 的網址", () => {
   for (const bad of ["https://x.workers.dev/mcp/secret", "http://x.workers.dev", "", "__WORKER_URL__"]) {
-    const r = spawnSync("node", ["scripts/build-pages.mjs", bad, mkdtempSync(join(tmpdir(), "pages-"))]);
+    const env = { ...process.env }; delete env.WORKER_URL;
+    const r = spawnSync("node", ["scripts/build-pages.mjs", bad, mkdtempSync(join(tmpdir(), "pages-"))], { env });
     assert.notEqual(r.status, 0, bad);
   }
 });

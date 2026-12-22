@@ -3,7 +3,7 @@
 // 用法：node scripts/build-pages.mjs https://cwa-mcp.你的名稱.workers.dev [輸出資料夾]
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 
-const raw = process.argv[2] || process.env.WORKER_URL || "";
+const raw = process.argv.length > 2 ? process.argv[2] : (process.env.WORKER_URL || "");
 const out = process.argv[3] || "_site";
 let api;
 try {
