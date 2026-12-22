@@ -40,6 +40,7 @@ scripts/build-pages.mjs        產生 GitHub Pages 版頁面（加上 Worker 網
 scripts/csp.mjs                計算頁面程式的雜湊，更新 public/_headers（npm run csp）
 scripts/build-geo.mjs          產生 public/geo/ 的界線檔（界線資料更新時才需要重跑）
 .github/workflows/pages.yml    GitHub Pages 自動發佈
+.github/workflows/test.yml     每次推送和 PR 都跑測試，並試建 Worker（不部署）
 wrangler.toml       Cloudflare 部署設定
 ```
 
@@ -55,12 +56,12 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
    - 按「Install & Authorize」。這是授權 Cloudflare 讀這個 repo，請自己確認畫面內容後再按。
 4. 回到 Cloudflare，Repository 選 **meteoron**，Branch 選 **main**。
 5. 其他欄位用預設值：
-   - Build command：留空
+   - Build command：留空（`wrangler.toml` 會在部署前跑 `npm test`）
    - Deploy command：`npx wrangler deploy`
    - Root directory：`/`
 6. 按「Connect」（或「Save」）。
 
-之後每次有新的 commit 推到 main，Cloudflare 會自動部署，在 Worker 的「Deployments」或「Builds」頁可以看到每次部署對應哪個 commit。
+之後每次有新的 commit 推到 main，Cloudflare 會先跑測試，通過才部署；測試沒過時維持原本的版本。在 Worker 的「Deployments」或「Builds」頁可以看到每次部署對應哪個 commit。
 
 部署不會動到 Secrets，原本設定的 `CWA_API_KEY` 和 `MCP_SECRET` 會保留，連接器網址也不用改。程式一律改 repo，不要在 Cloudflare 的網頁編輯器改，否則下次部署會被蓋掉。
 
@@ -129,7 +130,7 @@ node scripts/build-geo.mjs node_modules/taiwan-atlas/towns-10t.json public/geo
 ### 開發與測試
 
 ```sh
-npm install              # 安裝測試用的 jsdom（只有測試需要，頁面和 Worker 不需要）
+npm ci                   # 安裝鎖定版本的測試和部署工具（jsdom、wrangler），頁面和 Worker 本身不需要
 npm test                 # 用模擬的氣象署資料測試 API、連接器、Pages 產生器和頁面啟動流程
 npm run csp              # 改過頁面程式後，更新 public/_headers 的安全政策
 npx wrangler dev         # 先跑測試再於本機執行；需要 .dev.vars 裡放 CWA_API_KEY（.dev.vars 不會進 git）
@@ -181,6 +182,7 @@ wrangler.toml       Cloudflare deploy config
 ### First-time setup: auto-deploy from GitHub to Cloudflare (works on an iPhone)
 
 Cloudflare's UI changes now and then, so button names may differ slightly. Use Safari; turn the phone sideways if the screen is cramped.
+.github/workflows/test.yml     Tests and a trial Worker build on every push and PR (no deploy)
 
 1. Sign in at https://dash.cloudflare.com, open "Workers & Pages" (possibly under "Compute") and select the existing Worker **cwa-mcp**.
 2. Go to "Settings", find "Build" and press "Connect" next to "Git repository".
@@ -190,12 +192,12 @@ Cloudflare's UI changes now and then, so button names may differ slightly. Use S
    - Press "Install & Authorize". This lets Cloudflare read the repo, so check the screen before pressing.
 4. Back in Cloudflare, set Repository to **meteoron** and Branch to **main**.
 5. Keep the defaults for the other fields:
-   - Build command: empty
+   - Build command: empty (`wrangler.toml` runs `npm test` before each deploy)
    - Deploy command: `npx wrangler deploy`
    - Root directory: `/`
 6. Press "Connect" (or "Save").
 
-Every commit pushed to main then deploys automatically; the Worker's "Deployments" or "Builds" page shows which commit each deploy came from.
+On every commit pushed to main, Cloudflare runs the tests and deploys only if they pass; otherwise the previous version stays up. The Worker's "Deployments" or "Builds" page shows which commit each deploy came from.
 
 Deploys leave secrets alone, so `CWA_API_KEY` and `MCP_SECRET` are kept and the connector URL does not change. Always change code in the repo, not in Cloudflare's web editor, or the next deploy will overwrite it.
 
@@ -264,7 +266,7 @@ node scripts/build-geo.mjs node_modules/taiwan-atlas/towns-10t.json public/geo
 ### Development and tests
 
 ```sh
-npm install              # installs jsdom for the tests (tests only; not needed by the page or Worker)
+npm ci                   # installs the locked test and deploy tools (jsdom, wrangler); the page and Worker need neither
 npm test                 # tests the API, connector, Pages build and page start-up with mocked CWA data
 npm run csp              # after changing the page script, updates the security policy in public/_headers
 npx wrangler dev         # runs the tests, then a local server; needs CWA_API_KEY in .dev.vars (not committed)

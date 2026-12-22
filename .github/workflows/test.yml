@@ -1,0 +1,31 @@
+# Run the tests and a trial Worker build on every push and pull request. Read-only: nothing is published here.
+name: Test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # This repo uses the SHA-256 object format, which actions/checkout does not support yet, so fetch with git.
+      - name: Get the code
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}" "${GITHUB_REF}"
+          git checkout -q FETCH_HEAD
+          echo "commit: $(git rev-parse HEAD)"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      # wrangler.toml runs npm test before the build, as in a real deploy
+      - name: Test and build the Worker without deploying
+        run: npx --no-install wrangler deploy --dry-run
+        env:
+          WRANGLER_SEND_METRICS: "false"

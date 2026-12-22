@@ -18,6 +18,10 @@ not_found_handling = "none"
 [observability]
 enabled = true
 
+# Runs before every deploy (Workers Builds included); a failing test stops the deploy.
+[build]
+command = "npm test"
+
 # Non-secret settings, kept here so they are version-controlled.
 [vars]
 # Origins allowed to call /api/* when the page is served from a different origin (e.g. GitHub Pages).
