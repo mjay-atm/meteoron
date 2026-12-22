@@ -1,12 +1,18 @@
 # metéōron
 
+[繁體中文](#繁體中文) · [English](#english)
+
+---
+
+## 繁體中文
+
 用中央氣象署開放資料做的天氣頁面，和 Claude 的「CWA-MCP」連接器放在同一個 Cloudflare Worker 裡。
 
-- 打開頁面會詢問你的位置，挑最近的縣市和鄉鎮；不允許定位時可以用選單選。
-- 每次打開都向氣象署抓最新資料：縣市一週與今明 36 小時預報、鄉鎮逐三小時預報、最近測站的觀測、天氣警特報、日出日沒。
-- 氣象署授權碼只存在 Cloudflare 的 Secret 裡，不在這個 repo、不在頁面、也不會出現在任何回應裡。
+- 打開頁面會詢問你的位置，挑最近的縣市和鄉鎮；不允許定位時可以用選單選。選過的地點記在這台裝置上。
+- 每次打開都向氣象署抓最新資料：縣市一週與今明 36 小時預報、鄉鎮逐三小時與一週預報、最近測站的觀測、天氣警特報、日出日沒。
+- 氣象署授權碼只存在 Cloudflare 的 Secret 裡，不在這個 repo、不在頁面，也不會出現在任何回應裡。
 
-## 網址
+### 網址
 
 | 網址 | 內容 |
 |---|---|
@@ -15,9 +21,11 @@
 | `/api/overview` | 全台各縣市預報、觀測、警特報（頁面用） |
 | `/api/town?county=桃園市&town=桃園區` | 鄉鎮逐三小時預報、附近測站、日出日沒（頁面用） |
 | `/api/towns?county=桃園市` | 縣市內各鄉鎮的一週逐 12 小時預報（各行政區地圖用） |
-| `/mcp/<MCP_SECRET>` | Claude 連接器，網址和以前一樣 |
+| `/mcp/<MCP_SECRET>` | Claude 連接器 |
 
-## 檔案
+連接器提供的工具：`township_forecast`（鄉鎮預報）、`county_forecast_36h`（縣市今明 36 小時）、`current_observation`（即時觀測）、`weather_warnings`（警特報）、`cwa_raw_query`（任意資料代碼）。
+
+### 檔案
 
 ```
 public/index.html   天氣頁面（HTML、CSS、JavaScript 都在這一個檔案）
@@ -28,17 +36,17 @@ src/api.js          頁面用的資料 API（來源檢查、次數限制、快�
 src/mcp.js          Claude 連接器（MCP）
 src/cwa.js          氣象署 API 用戶端與資料整理（兩邊共用）
 test/               用模擬資料的測試（npm test）
-scripts/build-pages.mjs        產生 GitHub Pages 版頁面（加上 Worker 網址）
+scripts/build-pages.mjs        產生 GitHub Pages 版頁面（加上 Worker 網址和版本號）
 scripts/build-geo.mjs          產生 public/geo/ 的界線檔（界線資料更新時才需要重跑）
 .github/workflows/pages.yml    GitHub Pages 自動發佈
 wrangler.toml       Cloudflare 部署設定
 ```
 
-## 第一次設定：讓 Cloudflare 從 GitHub 自動部署（用 iPhone 就可以）
+### 第一次設定：讓 Cloudflare 從 GitHub 自動部署（用 iPhone 就可以）
 
 Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari 開，畫面太擠可以橫向。
 
-1. 登入 https://dash.cloudflare.com ，打開「Workers & Pages」（可能在「Compute」底下），點你現有的 Worker **cwa-mcp**。
+1. 登入 https://dash.cloudflare.com ，打開「Workers & Pages」（可能在「Compute」底下），點現有的 Worker **cwa-mcp**。
 2. 進「Settings」，找到「Build」區塊，按「Git repository」旁邊的「Connect」。
 3. 選「GitHub」。第一次會跳到 GitHub 要你安裝 Cloudflare 的 GitHub App：
    - 帳號選你自己的。
@@ -53,77 +61,207 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 
 之後每次有新的 commit 推到 main，Cloudflare 會自動部署，在 Worker 的「Deployments」或「Builds」頁可以看到每次部署對應哪個 commit。
 
-**你原本設定的 `CWA_API_KEY` 和 `MCP_SECRET` 會保留**，部署不會動到 Secrets，Claude 的連接器網址也不用改。
+部署不會動到 Secrets，原本設定的 `CWA_API_KEY` 和 `MCP_SECRET` 會保留，連接器網址也不用改。程式一律改 repo，不要在 Cloudflare 的網頁編輯器改，否則下次部署會被蓋掉。
 
-> `wrangler.toml` 裡的 `name = "cwa-mcp"` 必須和 Cloudflare 上的 Worker 名稱一樣，不然部署會失敗。如果你的 Worker 叫別的名字，把這一行改成那個名字。
+> `wrangler.toml` 裡的 `name = "cwa-mcp"` 必須和 Cloudflare 上的 Worker 名稱一樣，不然部署會失敗。
 
-### 確認部署成功
+#### 確認部署成功
 
 - Cloudflare：Worker 的「Deployments」（或「Builds」）頁最上面那筆應該是最新的 commit，狀態是成功。
-- GitHub：repo 首頁 commit 旁邊會出現 Cloudflare 的勾勾（失敗是紅叉，點進去看紀錄）。
-- 打開 Worker 網址，應該看到天氣頁面；問 Claude 一個天氣問題，確認連接器也正常。
+- GitHub：commit 旁邊會出現 Cloudflare 的勾勾（失敗是紅叉，點進去看紀錄）。
+- 打開 Worker 網址應該看到天氣頁面；問 Claude 一個天氣問題，確認連接器也正常。
 
-### 部署後會有什麼不同
-
-- Worker 首頁 `/` 以前只顯示「OK」，現在是天氣頁面。
-- 以前在 Cloudflare 網頁編輯器貼上的程式，會被 repo 裡的版本取代。之後要改程式，請改 repo（或請 Claude 改），不要再到網頁編輯器改，不然下次部署會被蓋掉。
-
-## 保護方式
+### 保護方式
 
 資料 API 的網址是公開的，所以有三層保護：
 
-1. **來源檢查**：只接受從本站頁面發出的請求（看 `Origin`、`Sec-Fetch-Site`、`Referer`）。其他網站不能直接嵌用。
+1. **來源檢查**：只接受從本站頁面或 `ALLOWED_ORIGINS` 列出的網址發出的請求（看 `Origin`、`Sec-Fetch-Site`、`Referer`）。其他網站不能直接嵌用。
 2. **次數限制**：每個 IP 每分鐘最多 60 次（`wrangler.toml` 的 `RATE_LIMIT_PER_MIN`）。
-3. **快取**：整理好的結果快取 5 分鐘，氣象署原始資料快取 2～10 分鐘。查詢只接受固定的縣市與鄉鎮名稱，所以不管多少人打開，打到氣象署的次數都有上限。
+3. **快取**：整理好的結果快取 5 分鐘，氣象署原始資料依資料種類快取 2 分鐘到 1 小時。查詢只接受固定的縣市與鄉鎮名稱，所以不管多少人打開，打到氣象署的次數都有上限。
 
-限制：有心人可以用程式偽造標頭，來源檢查只能擋掉一般的盜用，真正的上限靠次數限制和快取。
+有心人可以用程式偽造標頭，來源檢查只能擋掉一般的盜用，真正的上限靠次數限制和快取。
 
-如果想用 Cloudflare 內建、跨機房的次數限制，把 `wrangler.toml` 最下面 `[[ratelimits]]` 那幾行的 `#` 拿掉再推上來（先確認你的方案支援 Rate Limiting）。
+想改用 Cloudflare 內建、跨機房的次數限制時，把 `wrangler.toml` 最下面 `[[ratelimits]]` 那幾行的 `#` 拿掉再推上來（先確認你的方案支援 Rate Limiting）。
 
-## 之後：自訂網域
+### GitHub Pages
 
-**頁面和 Worker 用同一個自訂網域（建議）**
+頁面發佈在 `https://mjay-atm.github.io/meteoron/`，資料一樣向 Worker 拿，授權碼仍然只在 Cloudflare。
 
-1. 網域要先在 Cloudflare 管理（Cloudflare 首頁「Add a domain」）。
-2. Worker → 「Settings」→「Domains & Routes」→「Add」→「Custom domain」，填例如 `weather.你的網域`。
-3. 不用改任何程式。頁面和 API 在同一個網址，來源檢查會自動通過；連接器網址也可以改用新網域（舊的 workers.dev 網址繼續可用）。
-
-## GitHub Pages
-
-頁面同時發佈在 `https://mjay-atm.github.io/meteoron/`，資料一樣向 Worker 拿，授權碼仍然只在 Cloudflare。
-
-- 每次 main 有改到 `public/` 的 commit，GitHub Actions 會自動發佈（repo 的「Actions」頁看得到每次結果）。
+- main 上的 commit 改到 `public/`、`scripts/build-pages.mjs` 或 `.github/workflows/pages.yml` 時，GitHub Actions 會先跑 `npm test`，通過才發佈；也可以在「Actions」頁手動執行。
 - Worker 網址寫在 `.github/workflows/pages.yml` 的 `WORKER_URL`（只到網域，不含 `/mcp/` 那段）。
 - Worker 只接受 `wrangler.toml` 的 `ALLOWED_ORIGINS` 列出的網址跨站呼叫，目前是 `https://mjay-atm.github.io`。
 - 免費方案的 GitHub Pages 需要 repo 是公開的。repo 裡沒有任何授權碼或密碼。
 - 第一次要在 repo 的「Settings」→「Pages」把「Source」選成「GitHub Actions」。
 
-之後如果幫 GitHub Pages 設自訂網域，把那個網址加進 `ALLOWED_ORIGINS`。
+### 版本號與快取
 
-## 開發與測試（有電腦時）
+GitHub Pages 會快取頁面約 10 分鐘，所以 `scripts/build-pages.mjs` 每次發佈都自動產生版本號（commit 前 8 碼＋發佈時間），寫進頁面的 `<meta name="app-version">` 和 `version.json`。
 
-```sh
-npm test                 # 用模擬的氣象署資料測試 API 和連接器
-npx wrangler dev         # 本機執行；需要 .dev.vars 裡放 CWA_API_KEY（.dev.vars 不會進 git）
-```
+- 頁面打開、從背景切回、按 ↻ 時，會不經快取讀 `version.json`，版本不同就帶新的 `?v=` 重新載入，並保留選的縣市鄉鎮、畫面與分頁。
+- 同一個新版本 10 分鐘內只自動重載一次，避免快取還沒全部更新時一直重載。
+- 讀不到 `version.json` 時頁面照常運作。Worker 直接提供的頁面沒有版本號，不做這個檢查。
 
-資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天預報、F-C0032-001、O-A0001-001、W-C0033-001/002、A-B0062-001）。
+### 自訂網域
 
-## 鄉鎮界線資料
+建議頁面和 Worker 用同一個自訂網域：
 
-各行政區地圖的界線來自內政部「鄉鎮市區界線（TWD97經緯度）」（政府資料開放平臺 dataset 7441，依政府資料開放授權條款第 1 版使用），
-取自 [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)（MIT 授權）轉好的 `towns-10t.json`，
-再用 `scripts/build-geo.mjs` 依縣市切開、簡化並轉成 SVG 路徑。東沙、南沙、釣魚臺等離縣市主體太遠的島嶼沒有畫；金門的烏坵、連江的東引放在右上角的小框。
+1. 網域要先在 Cloudflare 管理（Cloudflare 首頁「Add a domain」）。
+2. Worker →「Settings」→「Domains & Routes」→「Add」→「Custom domain」，填例如 `weather.你的網域`。
+3. 不用改程式。頁面和 API 在同一個網址，來源檢查會自動通過；連接器也可以改用新網域（workers.dev 網址繼續可用）。
+
+如果改幫 GitHub Pages 設自訂網域，要把那個網址加進 `ALLOWED_ORIGINS`。
+
+### 鄉鎮界線資料
+
+各行政區地圖的界線來自內政部「鄉鎮市區界線（TWD97經緯度）」（政府資料開放平臺 dataset 7441，依政府資料開放授權條款第 1 版使用），取自 [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)（MIT 授權）轉好的 `towns-10t.json`，再用 `scripts/build-geo.mjs` 依縣市切開、簡化並轉成 SVG 路徑。
+
+東沙、南沙、釣魚臺等離縣市主體太遠的島嶼不畫；金門的烏坵、連江的東引放在右上角的小框；蘭嶼留在原位。
 
 重新產生（需要 topojson-client、topojson-simplify、polylabel@1）：
 
-```
+```sh
 node scripts/build-geo.mjs node_modules/taiwan-atlas/towns-10t.json public/geo
 ```
 
-## 版本號與快取
+### 開發與測試
 
-GitHub Pages 會快取頁面約 10 分鐘，所以發佈流程（`scripts/build-pages.mjs`）每次都自動產生版本號（commit 前 8 碼＋發佈時間），
-寫進頁面的 `<meta name="app-version">` 和 `version.json`。頁面打開、從背景切回、按 ↻ 時，會不經快取讀 `version.json`，
-版本不同就帶新的 `?v=` 重新載入，並保留選的縣市鄉鎮、畫面與分頁。同一個新版本 10 分鐘內只自動重載一次，避免快取還沒全部更新時一直重載；
-讀不到 `version.json` 時頁面照常運作。Worker 直接提供的頁面沒有版本號，不做這個檢查。
+```sh
+npm test                 # 用模擬的氣象署資料測試 API、連接器和 Pages 產生器
+npx wrangler dev         # 本機執行；需要 .dev.vars 裡放 CWA_API_KEY（.dev.vars 不會進 git）
+```
+
+程式碼註解和 commit 訊息用英文，commit 遵循 [Conventional Commits 1.0.0](https://www.conventionalcommits.org/zh-hant/v1.0.0/)。這份 README 的中文和英文要同步更新。
+
+資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天與一週預報、F-C0032-001、O-A0001-001、O-A0003-001、W-C0033-001/002、A-B0062-001）。
+
+---
+
+## English
+
+A weather page built on the Central Weather Administration (CWA) open data, served from the same Cloudflare Worker as Claude's CWA-MCP connector.
+
+- On open, the page asks for your location and picks the nearest county and township; without location access, pick from the menus. Your pick is remembered on this device.
+- Every visit fetches fresh CWA data: county week and 36-hour forecasts, township 3-hourly and week forecasts, the nearest station's observations, weather warnings, and sunrise/sunset.
+- The CWA key lives only in a Cloudflare secret: never in this repo, the page, or any response.
+
+### URLs
+
+| URL | Content |
+|---|---|
+| `https://mjay-atm.github.io/meteoron/` | Weather page (GitHub Pages) |
+| `https://cwa-mcp.<your-subdomain>.workers.dev/` | Same page, served by the Worker |
+| `/api/overview` | Nationwide county forecasts, observations and warnings (for the page) |
+| `/api/town?county=桃園市&town=桃園區` | Township 3-hourly forecast, nearby stations, sunrise/sunset (for the page) |
+| `/api/towns?county=桃園市` | 12-hourly week forecast for every township in a county (for the map) |
+| `/mcp/<MCP_SECRET>` | Claude connector |
+
+Connector tools: `township_forecast`, `county_forecast_36h`, `current_observation`, `weather_warnings`, `cwa_raw_query` (any dataset ID).
+
+### Files
+
+```
+public/index.html   Weather page (HTML, CSS and JavaScript in one file)
+public/_headers     Security headers for the page
+public/geo/         Township boundaries per county (one small file each, for the map)
+src/index.js        Worker entry: routes to the page, data API and connector
+src/api.js          Data API for the page (origin check, rate limit, cache)
+src/mcp.js          Claude connector (MCP)
+src/cwa.js          CWA API client and parsing (shared)
+test/               Tests with mocked data (npm test)
+scripts/build-pages.mjs        Builds the GitHub Pages site (adds the Worker URL and version)
+scripts/build-geo.mjs          Builds public/geo/ (rerun only when boundary data changes)
+.github/workflows/pages.yml    GitHub Pages publishing
+wrangler.toml       Cloudflare deploy config
+```
+
+### First-time setup: auto-deploy from GitHub to Cloudflare (works on an iPhone)
+
+Cloudflare's UI changes now and then, so button names may differ slightly. Use Safari; turn the phone sideways if the screen is cramped.
+
+1. Sign in at https://dash.cloudflare.com, open "Workers & Pages" (possibly under "Compute") and select the existing Worker **cwa-mcp**.
+2. Go to "Settings", find "Build" and press "Connect" next to "Git repository".
+3. Choose "GitHub". The first time, GitHub asks you to install Cloudflare's GitHub App:
+   - Choose your own account.
+   - Under "Repository access", choose "Only select repositories" and tick only **meteoron**.
+   - Press "Install & Authorize". This lets Cloudflare read the repo, so check the screen before pressing.
+4. Back in Cloudflare, set Repository to **meteoron** and Branch to **main**.
+5. Keep the defaults for the other fields:
+   - Build command: empty
+   - Deploy command: `npx wrangler deploy`
+   - Root directory: `/`
+6. Press "Connect" (or "Save").
+
+Every commit pushed to main then deploys automatically; the Worker's "Deployments" or "Builds" page shows which commit each deploy came from.
+
+Deploys leave secrets alone, so `CWA_API_KEY` and `MCP_SECRET` are kept and the connector URL does not change. Always change code in the repo, not in Cloudflare's web editor, or the next deploy will overwrite it.
+
+> `name = "cwa-mcp"` in `wrangler.toml` must match the Worker's name in Cloudflare, or the deploy fails.
+
+#### Checking a deploy
+
+- Cloudflare: the top entry on the Worker's "Deployments" (or "Builds") page should be the latest commit, marked successful.
+- GitHub: the commit shows Cloudflare's check mark (a red cross means it failed; open it for the log).
+- The Worker URL should show the weather page; ask Claude a weather question to check the connector.
+
+### Protection
+
+The data API URL is public, so it has three layers of protection:
+
+1. **Origin check**: only requests from this site's page or origins in `ALLOWED_ORIGINS` are accepted (via `Origin`, `Sec-Fetch-Site`, `Referer`), so other sites cannot embed the API.
+2. **Rate limit**: at most 60 requests per IP per minute (`RATE_LIMIT_PER_MIN` in `wrangler.toml`).
+3. **Cache**: parsed results are cached for 5 minutes and raw CWA data for 2 minutes to 1 hour depending on the dataset. Params accept only known county and township names, so CWA traffic stays bounded however many people open the page.
+
+Scripts can forge headers, so the origin check only stops casual reuse; the real cap is the rate limit plus caching.
+
+To use Cloudflare's built-in rate limiter across data centres, uncomment the `[[ratelimits]]` lines at the end of `wrangler.toml` and push (check that your plan supports Rate Limiting first).
+
+### GitHub Pages
+
+The page is published at `https://mjay-atm.github.io/meteoron/`. It still gets data from the Worker, and the key stays in Cloudflare.
+
+- When a commit on main changes `public/`, `scripts/build-pages.mjs` or `.github/workflows/pages.yml`, GitHub Actions runs `npm test` and publishes only if it passes. It can also be run by hand from the "Actions" page.
+- The Worker URL is `WORKER_URL` in `.github/workflows/pages.yml` (origin only, without the `/mcp/` path).
+- The Worker accepts cross-origin calls only from `ALLOWED_ORIGINS` in `wrangler.toml`, currently `https://mjay-atm.github.io`.
+- GitHub Pages on the free plan needs a public repo. The repo holds no keys or passwords.
+- The first time, set "Settings" → "Pages" → "Source" to "GitHub Actions" in the repo.
+
+### Versioning and caching
+
+GitHub Pages caches the page for about 10 minutes, so `scripts/build-pages.mjs` stamps a version on every publish (first 8 chars of the commit + publish time) into the page's `<meta name="app-version">` and `version.json`.
+
+- On open, when shown again from the background, and on ↻, the page reads `version.json` bypassing caches; if the version differs, it reloads with the new `?v=` and keeps the chosen county, township, view and tab.
+- It auto-reloads to the same new version at most once per 10 minutes, so stale caches right after a publish cannot cause a reload loop.
+- If `version.json` cannot be read, the page keeps working. The Worker-served page has no version, so it skips this check.
+
+### Custom domain
+
+Using one custom domain for both the page and the Worker is recommended:
+
+1. The domain must be managed by Cloudflare first ("Add a domain" on the Cloudflare dashboard).
+2. Worker → "Settings" → "Domains & Routes" → "Add" → "Custom domain", e.g. `weather.your-domain`.
+3. No code changes needed. The page and API share an origin, so the origin check passes; the connector can use the new domain too (the workers.dev URL keeps working).
+
+If you give GitHub Pages a custom domain instead, add that URL to `ALLOWED_ORIGINS`.
+
+### Township boundary data
+
+The map boundaries come from the Ministry of the Interior's township boundaries (TWD97 lon/lat; Government Open Data Platform dataset 7441, used under the Open Government Data License, version 1.0), via the `towns-10t.json` converted by [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) (MIT). `scripts/build-geo.mjs` splits it by county, simplifies it and converts it to SVG paths.
+
+Islands far from their county's mainland (e.g. Dongsha, Nansha, Diaoyutai) are not drawn; Wuqiu (Kinmen) and Dongyin (Lienchiang) go in a top-right inset; Lanyu stays in place.
+
+To rebuild (needs topojson-client, topojson-simplify and polylabel@1):
+
+```sh
+node scripts/build-geo.mjs node_modules/taiwan-atlas/towns-10t.json public/geo
+```
+
+### Development and tests
+
+```sh
+npm test                 # tests the API, connector and Pages build with mocked CWA data
+npx wrangler dev         # local run; needs CWA_API_KEY in .dev.vars (.dev.vars is not committed)
+```
+
+Code comments and commit messages are in English; commits follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/). Keep the Chinese and English parts of this README in sync.
+
+Data source: CWA Open Data Platform (F-D0047-091, F-D0047 township 3-day and week forecasts, F-C0032-001, O-A0001-001, O-A0003-001, W-C0033-001/002, A-B0062-001).
