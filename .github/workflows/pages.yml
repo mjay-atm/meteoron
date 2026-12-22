@@ -1,0 +1,48 @@
+# 每次 main 有新的 commit 改到頁面，就把頁面發佈到 GitHub Pages：
+# https://mjay-atm.github.io/meteoron/
+# 資料一樣向 Cloudflare Worker 拿（Worker 由 Cloudflare 自己從這個 repo 部署）。
+name: 發佈 GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "public/**"
+      - "scripts/build-pages.mjs"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  # Worker 首頁網址（只到網域，不含 /mcp/ 那段）。這個網址本來就會出現在頁面上，不是祕密。
+  WORKER_URL: "https://cwa-mcp.9zscstyjnt.workers.dev"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: 測試
+        run: npm test
+      - name: 產生頁面
+        run: node scripts/build-pages.mjs "$WORKER_URL" _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

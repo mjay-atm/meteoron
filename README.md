@@ -10,7 +10,8 @@
 
 | 網址 | 內容 |
 |---|---|
-| `https://cwa-mcp.<你的名稱>.workers.dev/` | 天氣頁面 |
+| `https://mjay-atm.github.io/meteoron/` | 天氣頁面（GitHub Pages） |
+| `https://cwa-mcp.<你的名稱>.workers.dev/` | 同一個天氣頁面（Worker 直接提供） |
 | `/api/overview` | 全台各縣市預報、觀測、警特報（頁面用） |
 | `/api/town?county=桃園市&town=桃園區` | 鄉鎮逐三小時預報、附近測站、日出日沒（頁面用） |
 | `/mcp/<MCP_SECRET>` | Claude 連接器，網址和以前一樣 |
@@ -25,6 +26,8 @@ src/api.js          頁面用的資料 API（來源檢查、次數限制、快�
 src/mcp.js          Claude 連接器（MCP）
 src/cwa.js          氣象署 API 用戶端與資料整理（兩邊共用）
 test/               用模擬資料的測試（npm test）
+scripts/build-pages.mjs        產生 GitHub Pages 版頁面（加上 Worker 網址）
+.github/workflows/pages.yml    GitHub Pages 自動發佈
 wrangler.toml       Cloudflare 部署設定
 ```
 
@@ -82,11 +85,17 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 2. Worker → 「Settings」→「Domains & Routes」→「Add」→「Custom domain」，填例如 `weather.你的網域`。
 3. 不用改任何程式。頁面和 API 在同一個網址，來源檢查會自動通過；連接器網址也可以改用新網域（舊的 workers.dev 網址繼續可用）。
 
-**頁面放在別的地方（例如 GitHub Pages）**
+## GitHub Pages
 
-1. `wrangler.toml` 的 `ALLOWED_ORIGINS` 加上頁面網址，例如 `"https://weather.example.com"`。
-2. 在 `public/index.html` 的 `<head>` 加 `<meta name="api-base" content="https://cwa-mcp.你的名稱.workers.dev">`，頁面就會向 Worker 拿資料。
-3. GitHub Pages 用在 private repo 需要付費方案；免費方案要把 repo 設成公開。
+頁面同時發佈在 `https://mjay-atm.github.io/meteoron/`，資料一樣向 Worker 拿，授權碼仍然只在 Cloudflare。
+
+- 每次 main 有改到 `public/` 的 commit，GitHub Actions 會自動發佈（repo 的「Actions」頁看得到每次結果）。
+- Worker 網址寫在 `.github/workflows/pages.yml` 的 `WORKER_URL`（只到網域，不含 `/mcp/` 那段）。
+- Worker 只接受 `wrangler.toml` 的 `ALLOWED_ORIGINS` 列出的網址跨站呼叫，目前是 `https://mjay-atm.github.io`。
+- 免費方案的 GitHub Pages 需要 repo 是公開的。repo 裡沒有任何授權碼或密碼。
+- 第一次要在 repo 的「Settings」→「Pages」把「Source」選成「GitHub Actions」。
+
+之後如果幫 GitHub Pages 設自訂網域，把那個網址加進 `ALLOWED_ORIGINS`。
 
 ## 開發與測試（有電腦時）
 

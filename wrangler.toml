@@ -21,7 +21,7 @@ enabled = true
 # 之後加自訂網域時，如果頁面放在「另一個」網址（例如 GitHub Pages），把那個網址加在這裡，
 # 多個用逗號分隔，例如 "https://weather.example.com,https://you.github.io"。
 # 頁面和 API 在同一個網址（包括 Worker 綁定的自訂網域）時不用加。
-ALLOWED_ORIGINS = ""
+ALLOWED_ORIGINS = "https://mjay-atm.github.io"
 # 每個 IP 每分鐘最多幾次 API 請求
 RATE_LIMIT_PER_MIN = "60"
 
