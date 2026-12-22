@@ -238,10 +238,13 @@ const wk = iso => WKN[tw(iso).getUTCDay()];
 const hm = iso => iso ? tw(iso).toISOString().slice(11,16) : '';
 const nowIso = () => new Date().toISOString();
 const dayDiff = iso => Math.round((Date.parse(dkey(iso)) - Date.parse(dkey(nowIso()))) / 864e5);
-const dayName = iso => { const d = dayDiff(iso); return d===0?'今天':d===1?'明天':d===2?'後天':'週'+wk(iso); };
+const dayName = iso => { const d = dayDiff(iso); return d===-1?'昨天':d===0?'今天':d===1?'明天':d===2?'後天':'週'+wk(iso); };
 const isNight = iso => { const h = hr(iso); return h >= 18 || h < 6; };
 const stamp = iso => iso ? `${md(iso)}（${wk(iso)}）${hm(iso)}` : '—';
-const periodName = p => `${dayName(p.s)}${hr(p.s) >= 18 || hr(p.s) < 6 ? '晚上' : '白天'}`;
+/* Forecast periods are usually 06–18 and 18–06, but the first one can start later (e.g. 00–06), so use its real times */
+const dayPart = iso => hr(iso) < 6 ? '凌晨' : isNight(iso) ? '晚上' : '白天';
+const periodName = p => dayName(p.s) + dayPart(p.s);
+const periodTime = p => p.e ? `${hm(p.s)}–${hm(p.e)}` : `${hm(p.s)} 起`;
 
 const ic = {
   sun:'<circle cx="32" cy="32" r="11" fill="none" stroke="#f2b33d" stroke-width="3.5"/><g stroke="#f2b33d" stroke-width="3.5" stroke-linecap="round"><path d="M32 7v7M32 50v7M7 32h7M50 32h7M14.3 14.3l5 5M44.7 44.7l5 5M14.3 49.7l5-5M44.7 19.3l5-5"/></g>',
@@ -414,7 +417,8 @@ $('again').addEventListener('click', () => { checkVersion(); refresh(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   checkVersion();
-  if (OV && Date.now() - loadedAt > 10*60e3) refresh();
+  // Also refresh after midnight, so 今天 and 明天 match the new date
+  if (OV && (Date.now() - loadedAt > 10*60e3 || dayDiff(new Date(loadedAt).toISOString()) !== 0)) refresh();
 });
 window.addEventListener('pageshow', e => { if (e.persisted) checkVersion(); });
 
@@ -715,7 +719,7 @@ function render(){
 
   /* Summary */
   $('ovTitle').textContent = `${st.c}天氣概況`;
-  const rows = P.slice(0,4).map(p => ({ a: periodName(p), b: isNight(p.s) ? '18:00–06:00' : '06:00–18:00', wx: p.wx, lo: p.lo, hi: p.hi, night: isNight(p.s), pop: p.pop ?? p36.find(x => x.s === p.s)?.pop }));
+  const rows = P.slice(0,4).map(p => ({ a: periodName(p), b: periodTime(p), wx: p.wx, lo: p.lo, hi: p.hi, night: isNight(p.s), pop: p.pop ?? p36.find(x => x.s === p.s)?.pop }));
   const rest = P.slice(4), byDay = new Map();
   rest.forEach(p => { const k = isNight(p.s) && hr(p.s) < 6 ? dkey(new Date(Date.parse(p.s) - 864e5).toISOString()) : dkey(p.s); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(p); });
   byDay.forEach(list => {
@@ -736,11 +740,11 @@ function render(){
     $('mTime').innerHTML = L.map(p => `<option value="${esc(p.s)}">${periodName(p)} ${md(p.s)}</option>`).join('');
     $('mTime').value = st.slotS || ''; $('mVar').value = st.mvar;
     $('mPrev').disabled = k <= 0; $('mNext').disabled = k < 0 || k >= L.length - 1;
-    $('mCap').innerHTML = cur ? `預測：<b>${md(cur.s)}(${wk(cur.s)}) ${isNight(cur.s) ? '晚上' : '白天'}</b>` : '';
+    $('mCap').innerHTML = cur ? `預測：<b>${md(cur.s)}(${wk(cur.s)}) ${dayPart(cur.s)}</b>` : '';
     drawMap();
     const f = m && m.fc && st.town ? mapTown(m, st.town) : null, v = f && cur ? f.periods.find(p => p.s === cur.s) : null;
     $('mPick').innerHTML = v
-      ? `<b>${esc(st.town)}</b><svg viewBox="0 0 64 64" aria-hidden="true">${icon(v.wx, isNight(cur.s))}</svg><span>${md(cur.s)}(${wk(cur.s)}) ${isNight(cur.s) ? '晚上' : '白天'} ${esc(v.wx || '')} ${nv(v.lo)}～${nv(v.hi)}°C · 降雨 <b style="color:var(--rain);margin:0">${nv(v.pop,'%')}</b></span>`
+      ? `<b>${esc(st.town)}</b><svg viewBox="0 0 64 64" aria-hidden="true">${icon(v.wx, isNight(cur.s))}</svg><span>${md(cur.s)}(${wk(cur.s)}) ${dayPart(cur.s)} ${esc(v.wx || '')} ${nv(v.lo)}～${nv(v.hi)}°C · 降雨 <b style="color:var(--rain);margin:0">${nv(v.pop,'%')}</b></span>`
       : (m && m.fc ? '<span class="cap" style="margin:0">點地圖上的鄉鎮看它的預報。</span>' : '');
   }
 
