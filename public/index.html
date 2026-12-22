@@ -114,6 +114,8 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .mhd .cap{flex:1;margin:0}
 .mhd .btn{min-height:40px;width:40px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:18px}
 .mhd .btn:disabled{opacity:.35}
+.stale #chart,.stale .tbl,.stale .sum{opacity:.45;transition:opacity .15s}
+#tmap.wait{opacity:.45}
 .mapbox{border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.015);padding:10px;position:relative}
 #tmap{display:block;width:100%;height:auto;max-height:72vh;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 #tmap path{stroke:#0e1a26;stroke-width:1.6;stroke-linejoin:round;cursor:pointer;vector-effect:non-scaling-stroke;transition:fill .2s}
@@ -288,7 +290,14 @@ async function loadTown(c, town){
   TOWNS.set(c, d.towns);
   return d;
 }
-const TD = () => st.town ? TOWN.get(st.c + '|' + st.town) : null;
+/* 目前鄉鎮的資料。切換鄉鎮、新資料還在載入時，先沿用同縣市上一個鄉鎮的畫面（淡一點），版面不會收起來再撐開 */
+let shownT = null, loadingTown = '';
+const TD = () => {
+  if (!st.town) return null;
+  const t = TOWN.get(st.c + '|' + st.town);
+  if (t) return (shownT = t);
+  return loadingTown === st.town && shownT && shownT.county === st.c ? shownT : null;
+};
 const FUT = t => t.slots.filter(s => Date.parse(s.e) > Date.now());
 
 /* 這台裝置記住每個時段最後看到的預報（今天已過去、氣象署資料裡又沒有的時段用） */
@@ -312,15 +321,18 @@ async function choose(c, town, how){
   showErr('');
   st.c = c;
   st.town = town === undefined ? '' : town;
+  loadingTown = st.town;
   if (how) $('stat').textContent = how;
   render();
   if (town === '') { store.set({c, town:''}); return; }   // 只看縣市
   try {
     const d = await loadTown(c, town || '');
+    if (seq === pickSeq) loadingTown = '';
     if (seq !== pickSeq) return;
     st.town = d.town; showErr('');
   } catch(e) {
     if (seq !== pickSeq) return;
+    loadingTown = '';
     st.town = ''; showErr(`鄉鎮預報暫時抓不到：${e.message}`);
   }
   store.set({c:st.c, town:st.town});
@@ -480,14 +492,15 @@ const BASE = '#3d5f85', BASE_ON = '#6fa8dc';
 function drawMap(){
   const svg = $('tmap'), m = MAP.get(st.c);
   $('mTitle').textContent = `${st.c}各行政區`;
-  if (!m || !m.geo) { svg.innerHTML = ''; svg.removeAttribute('viewBox'); $('mMsg').textContent = m && m.err ? m.err : '地圖載入中…'; $('mLeg').hidden = true; return; }
+  svg.classList.toggle('wait', !m || !m.geo);
+  if (!m || !m.geo) { if (!svg.firstChild) svg.removeAttribute('viewBox');   /* 換縣市載入中：先留著舊地圖，版面不縮 */ $('mMsg').textContent = m && m.err ? m.err : '地圖載入中…'; $('mLeg').hidden = true; return; }
   const G = m.geo, L = slotList(), cur = L.find(p => p.s === st.slotS) || L[0], night = cur ? isNight(cur.s) : false;
   svg.setAttribute('viewBox', `0 0 ${G.w} ${G.h}`);
   mapW = svg.clientWidth || 340;
   const px = Math.min(mapW / G.w, (window.innerHeight * 0.72) / G.h);   // 每個座標單位是幾個螢幕像素
   const u = v => v / px;                                                // 螢幕像素換成座標單位
-  const fs = u(12.5), iz = u(22);
   let paths = '', top = '', labs = '', frames = '';
+  const specs = [];
   for (const t of G.towns) {
     const f = mapTown(m, t.n), v = f && cur ? f.periods.find(p => p.s === cur.s) : null;
     const on = t.n === st.town;
@@ -498,19 +511,37 @@ function drawMap(){
     const el = `<path d="${t.d}" fill="${fill}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on ? 'on' : ''}"><title>${esc(t.n)}${v ? ` ${esc(v.wx || '')} ${nv(v.lo)}–${nv(v.hi)}°C 降雨 ${nv(v.pop,'%')}` : ''}</title></path>`;
     if (on) top = el; else paths += el;   // 選取的鄉鎮最後畫，白框才不會被鄰近的邊界蓋住
     if (t.f) frames += `<rect class="frame" x="${t.f[0]}" y="${t.f[1]}" width="${t.f[2]}" height="${t.f[3]}" rx="${u(6)}"/>`;
-    const r = t.r * px;                      // 這塊地方能放多大的標籤（像素）
-    const big = r >= 12 || on, mid = r >= 6;
-    if (!mid && !on) continue;
-    let mark = '';
-    if (st.mvar === 'wx') {
-      const s = big ? iz : u(16);
-      mark = `<svg x="${t.x - s/2}" y="${t.y - s - (big ? u(1) : -s/2)}" width="${s}" height="${s}" viewBox="0 0 64 64">${icon(v && v.wx, night)}</svg>`;
-    } else if (v) {
-      const txt = st.mvar === 't' ? (big ? `${nv(v.lo)}–${nv(v.hi)}°` : `${nv(v.hi)}°`) : nv(v.pop, '%');
-      mark = `<text x="${t.x}" y="${t.y - (big ? u(3) : -u(4))}" font-size="${big ? u(14) : u(11.5)}" text-anchor="middle" stroke-width="${u(3)}">${txt}</text>`;
+    specs.push({ t, v, on, r: t.r * px });     // r：這塊地方能放多大的標籤（像素）
+  }
+  /* 標籤：每個鄉鎮都要有名稱。從選取的、面積大的開始放；擠的時候先換位置，
+     再改用短名（去掉鄉鎮市區）和小一點的字，最後還是放在原處，不會整個不見。 */
+  specs.sort((a, b) => (b.on - a.on) || (b.r - a.r));
+  const boxes = [];
+  const hit = (x0, y0, x1, y1) => boxes.some(q => x0 < q[2] - 2 && x1 > q[0] + 2 && y0 < q[3] - 2 && y1 > q[1] + 2);
+  const tw = (txt, f) => [...txt].reduce((w, c) => w + (/[\x00-\xff°–]/.test(c) ? f * 0.6 : f), 0);
+  for (const { t, v, on, r } of specs) {
+    const cx = t.x * px, cy = t.y * px;      // 以螢幕像素計算
+    const opt = [];
+    for (const tight of [false, true]) {
+      const name = tight && t.n.length > 2 ? t.n.replace(/[鄉鎮市區]$/, '') : t.n;
+      const nf = tight ? 10.5 : 12.5;
+      let mw = 0, mh = 0, mtxt = '';
+      if (st.mvar === 'wx') { mw = mh = tight ? 15 : 20; }
+      else if (v) { mtxt = st.mvar === 't' ? (tight ? `${nv(v.hi)}°` : `${nv(v.lo)}–${nv(v.hi)}°`) : nv(v.pop, '%'); mh = tight ? 11 : 13.5; mw = tw(mtxt, mh); }
+      const w = Math.max(mw, tw(name, nf)), h = mh + nf + 2;
+      opt.push({ name, nf, mw, mh, mtxt, w, h });
     }
-    const name = big ? `<text x="${t.x}" y="${t.y + fs * 1.05}" font-size="${fs}" text-anchor="middle" stroke-width="${u(3)}">${esc(t.n)}</text>` : '';
-    labs += `<g class="lab">${mark}${name}</g>`;
+    const [F, T] = opt, at = (o, dx, dy) => ({ ...o, x: cx + dx * o.w, y: cy + dy * o.h });
+    // 先原位、再原位短名，然後上下、左右稍微移開
+    const tries = [at(F,0,0), at(T,0,0), at(F,0,-.45), at(F,0,.45), at(T,0,-.5), at(T,0,.5), at(T,.6,0), at(T,-.6,0)];
+    const pick = (on ? tries[0] : tries.find(c => !hit(c.x - c.w/2, c.y - c.h/2, c.x + c.w/2, c.y + c.h/2))) || tries[1];
+    const { name, nf, mw, mh, mtxt, w, h, x, y } = pick;
+    boxes.push([x - w/2, y - h/2, x + w/2, y + h/2]);
+    const top0 = y - h/2;
+    let mark = '';
+    if (st.mvar === 'wx') mark = `<svg x="${u(x - mw/2)}" y="${u(top0)}" width="${u(mw)}" height="${u(mh)}" viewBox="0 0 64 64">${icon(v && v.wx, night)}</svg>`;
+    else if (mtxt) mark = `<text x="${u(x)}" y="${u(top0 + mh * .85)}" font-size="${u(mh)}" text-anchor="middle" stroke-width="${u(3)}">${mtxt}</text>`;
+    labs += `<g class="lab${on ? ' on' : ''}">${mark}<text x="${u(x)}" y="${u(top0 + mh + nf * .95)}" font-size="${u(nf)}" text-anchor="middle" stroke-width="${u(3)}">${esc(name)}</text></g>`;
   }
   svg.innerHTML = paths + top + frames + labs;
   svg.setAttribute('aria-label', `${st.c}各鄉鎮市區${cur ? periodName(cur) : ''}預報地圖`);
@@ -591,7 +622,9 @@ function render(){
   $('threeH').hidden = !t; $('noThree').hidden = !!t;
   $('noThree').textContent = st.town && !t ? '鄉鎮預報載入中…' : '選一個鄉鎮市區就能看每三小時預報。這裡顯示縣市預報。';
   if (t && st.tab==='fc' && st.view!=='home') {
-    $('thPlace').textContent = t.town;
+    const stale = t.town !== st.town;
+    $('thPlace').textContent = stale ? `${st.town} 載入中…` : t.town;
+    $('threeH').classList.toggle('stale', stale);
     drawGrid(t); chartProg = st.gOpen ? 1 : 0; drawChart(t, chartProg);
     $('sumTxt').textContent = summary(t);
   }
