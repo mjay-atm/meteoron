@@ -58,7 +58,7 @@ button.card:focus-visible,.btn:focus-visible,select:focus-visible,.seg button:fo
 .kv b{display:block;font-size:17px;color:var(--ink);font-weight:700}
 h2{font-size:20px;font-weight:900;margin:22px 0 10px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 h2 small{font-size:15px;color:var(--soft);font-weight:500}
-#chart{width:100%;height:230px;display:block}
+#chart{width:100%;height:230px;display:block;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:crosshair}
 #chart text{font-size:11px;fill:var(--soft)}
 .tbl{margin-top:8px;overflow:hidden}
 .tbl.anim{transition:height .45s cubic-bezier(.65,0,.35,1)}
@@ -377,12 +377,42 @@ $('tabFc').addEventListener('click', () => go('detail','fc'));
 $('tabObs').addEventListener('click', () => go('detail','obs'));
 $('nTog').addEventListener('click', () => { st.nOpen = !st.nOpen; render(); });
 $('gTog').addEventListener('click', toggleGrid);
+/* 選取一個時段：格子外框和折線圖一起更新 */
+function selectSlot(v, picked){
+  if (st.sel === v) return;
+  st.sel = v;
+  $('grid3').querySelectorAll('td.sel').forEach(x => x.classList.remove('sel'));
+  if (v) { const td = $('grid3').querySelector(`td[data-s="${v}"]`); if (td) td.classList.add('sel'); }
+  const t = TD(); if (t) drawChart(t, chartProg, picked);
+}
 $('grid3').addEventListener('click', e => {
   const td = e.target.closest('td[data-s]'); if (!td) return;
-  const v = +td.dataset.s; st.sel = st.sel === v ? null : v;
-  $('grid3').querySelectorAll('td.sel').forEach(x => x.classList.remove('sel'));
-  if (st.sel) td.classList.add('sel');
-  const t = TD(); if (t) drawChart(t, chartProg, true);
+  const v = +td.dataset.s; selectSlot(st.sel === v ? null : v, true);
+});
+/* 觸碰／拖曳／滑鼠經過折線圖：跟著手指或游標標出最近的時段。
+   左右拖曳選時段，上下滑交給瀏覽器捲動（touch-action: pan-y）。
+   滑鼠只是經過時，離開後回到原本選取的時段；點一下才算選定。 */
+let hoverBase = undefined;
+function slotAt(e){
+  if (!chartGeom) return null;
+  const r = $('chart').getBoundingClientRect();
+  const i = Math.round((e.clientX - r.left - chartGeom.L) / chartGeom.step);
+  return chartGeom.ms[Math.max(0, Math.min(chartGeom.last, i))];
+}
+$('chart').addEventListener('pointerdown', e => {
+  const v = slotAt(e); if (v == null) return;
+  if (e.pointerType === 'mouse') { hoverBase = undefined; selectSlot(st.sel === v ? null : v, true); return; }
+  selectSlot(v, true);
+});
+$('chart').addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') {
+    if (e.buttons) return;
+    if (hoverBase === undefined) hoverBase = st.sel;
+  } else if (!e.isPrimary) return;
+  const v = slotAt(e); if (v != null) selectSlot(v, false);
+});
+$('chart').addEventListener('pointerleave', e => {
+  if (e.pointerType === 'mouse' && hoverBase !== undefined) { const b = hoverBase; hoverBase = undefined; selectSlot(b, false); }
 });
 
 /* 全台時段：用所選縣市的逐 12 小時時段 */
@@ -603,6 +633,7 @@ function chartSlots(t, open){
   return F.filter(x => Date.parse(x.s) < end);
 }
 const svg = $('chart');
+let chartGeom = null;
 /* prog：0 = 收合（今明兩天），1 = 展開；中間值用在動畫 */
 function drawChart(t, prog = 0, picked = false){
   const Wd = svg.clientWidth;
@@ -655,6 +686,7 @@ function drawChart(t, prog = 0, picked = false){
   const xEvery = Math.max(1, Math.ceil(36/step));
   P.forEach((p,i) => { if (vis(i) && (i === sel || (i % xEvery === 0 && (sel < 0 || Math.abs(x(i) - x(sel)) >= 34)))) g += `<text x="${x(i)}" y="${bBot+18}" text-anchor="middle" style="${i===sel?'fill:#e6eef5;font-weight:700':''}">${String(hr(p.iso)).padStart(2,'0')}時</text>`; });
   const lastVis = P.reduce((a, p, i) => vis(i) ? i : a, 0);
+  chartGeom = { L, step, last: lastVis, ms: P.map(p => p.ms) };
   svg.setAttribute('viewBox', `0 0 ${Wd} ${H}`);
   svg.setAttribute('aria-label', `${t.town}從${dayName(P[0].iso)}${hr(P[0].iso)}時到${dayName(P[lastVis].iso)}${hr(P[lastVis].iso)}時的溫度曲線與每三小時降雨機率` + (sel >= 0 ? `，選取${dayName(P[sel].iso)}${hr(P[sel].iso)}時：${P[sel].v}度、降雨機率${P[sel].pop}%` : ''));
   svg.innerHTML = g;
