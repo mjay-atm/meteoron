@@ -16,7 +16,7 @@ import {
 
 const RESULT_TTL = 300; // 秒：整理好的 API 結果
 const OBS_PARAMS = {
-  WeatherElement: ["Weather", "Now", "WindDirection", "WindSpeed", "AirTemperature", "RelativeHumidity", "AirPressure", "DailyHigh", "DailyLow"],
+  WeatherElement: ["Weather", "Now", "WindDirection", "WindSpeed", "AirTemperature", "RelativeHumidity", "AirPressure", "DailyHigh", "DailyLow", "GustInfo", "Max10MinAverage"],
   GeoInfo: ["Coordinates", "CountyName", "TownName"],
 };
 const WEEK_ELEMENTS = ["天氣現象", "最高溫度", "最低溫度", "12小時降雨機率"];
@@ -185,7 +185,7 @@ export async function buildOverview(env, ctx) {
     cwaFetch(env, ctx, "F-C0032-001", {}, 600),
     cwaFetch(env, ctx, "W-C0033-001", {}, 120),
     cwaFetch(env, ctx, "W-C0033-002", {}, 120),
-    cwaFetch(env, ctx, "O-A0001-001", OBS_PARAMS, 300),
+    fetchStations(env, ctx),
   ]);
   if (week.status !== "fulfilled") throw week.reason;
 
@@ -209,7 +209,7 @@ export async function buildOverview(env, ctx) {
       for (const n of names) if (summary && !warnText[n]) warnText[n] = { text: summary, issued: d.issue_time, end: d.end };
     }
   }
-  const stations = obs.status === "fulfilled" ? parseStations(obs.value).filter((s) => s.air_temperature_c != null && s.lat != null) : [];
+  const stations = obs.status === "fulfilled" ? obs.value : [];
 
   const counties = {};
   for (const name of COUNTIES) {
@@ -294,6 +294,41 @@ export function summarizeWarning(text) {
   return first.replace(/^一、\s*概述[：:]\s*/, "").replace(/\s+/g, " ").slice(0, 300) || null;
 }
 
+/** 自動站（O-A0001-001）加上有人站（O-A0003-001，有最大十分鐘平均風與陣風）；有人站失敗時只用自動站 */
+async function fetchStations(env, ctx) {
+  const [auto, manned] = await Promise.allSettled([
+    cwaFetch(env, ctx, "O-A0001-001", OBS_PARAMS, 300),
+    cwaFetch(env, ctx, "O-A0003-001", OBS_PARAMS, 300),
+  ]);
+  if (auto.status !== "fulfilled" && manned.status !== "fulfilled") throw auto.reason;
+  const seen = new Set(), out = [];
+  for (const r of [manned, auto]) {
+    if (r.status !== "fulfilled") continue;
+    for (const s of parseStations(r.value)) {
+      if (s.air_temperature_c == null || s.lat == null || seen.has(s.station_id)) continue;
+      seen.add(s.station_id); out.push(s);
+    }
+  }
+  return out;
+}
+
+const WIND_KM = 25; // 測站本身沒有陣風或十分鐘平均風時，借用這個距離內最近、有資料的測站
+
+function windOf(s, kind) {
+  return kind === "gust"
+    ? (s.peak_gust_ms != null ? { ms: s.peak_gust_ms, wd: s.peak_gust_direction_deg, t: s.peak_gust_time } : null)
+    : (s.max10_wind_ms != null ? { ms: s.max10_wind_ms, wd: s.max10_direction_deg, t: s.max10_time } : null);
+}
+function borrowWind(stations, s, kind) {
+  let best = null;
+  for (const o of stations) {
+    const w = windOf(o, kind); if (!w) continue;
+    const d = distanceKm(s.lat, s.lon, o.lat, o.lon);
+    if (d <= WIND_KM && (!best || d < best.km)) best = { ...w, from: o.station_name, km: round(d, 1) };
+  }
+  return best;
+}
+
 function nearestStations(stations, lat, lon, n) {
   if (lat == null || lon == null) return [];
   return stations
@@ -305,6 +340,9 @@ function nearestStations(stations, lat, lon, n) {
       wx: s.weather || null, t: s.air_temperature_c, rh: s.relative_humidity_pct,
       ws: s.wind_speed_ms, wd: s.wind_direction_deg, p: s.air_pressure_hpa,
       rain: s.precipitation_today_mm, hi: s.daily_high_c, lo: s.daily_low_c,
+      hiT: s.daily_high_time, loT: s.daily_low_time,
+      gust: windOf(s, "gust") || borrowWind(stations, s, "gust"),
+      m10: windOf(s, "m10") || borrowWind(stations, s, "m10"),
       km: round(d, 1), time: s.obs_time,
     }));
 }
@@ -352,12 +390,12 @@ export async function buildTown(env, ctx, county, town) {
 
   const [detail, obs, sun] = await Promise.allSettled([
     cwaFetch(env, ctx, ds, { LocationName: pick.n, ElementName: TOWN_ELEMENTS }, 600),
-    cwaFetch(env, ctx, "O-A0001-001", OBS_PARAMS, 300),
+    fetchStations(env, ctx),
     cwaFetch(env, ctx, "A-B0062-001", { CountyName: county, Date: taipeiDate() }, 3600),
   ]);
   if (detail.status !== "fulfilled") throw detail.reason;
   const fc = parseTownDetail(detail.value, pick.n);
-  const stations = obs.status === "fulfilled" ? parseStations(obs.value).filter((s) => s.air_temperature_c != null && s.lat != null) : [];
+  const stations = obs.status === "fulfilled" ? obs.value : [];
 
   return {
     fetched: new Date().toISOString(),

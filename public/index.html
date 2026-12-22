@@ -56,6 +56,12 @@ button.card:focus-visible,.btn:focus-visible,select:focus-visible,.seg button:fo
 .kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px;margin:4px 0 6px}
 .kv div{font-size:13px;color:var(--soft)}
 .kv b{display:block;font-size:17px;color:var(--ink);font-weight:700}
+.kv b small{font-size:13px;font-weight:400;color:var(--soft);margin-left:6px}
+.kv i{display:block;font-style:normal;font-size:11px;color:var(--soft)}
+.fold{overflow:hidden;height:0;transition:height .35s cubic-bezier(.2,.7,.2,1)}
+.fold>.kv{transition:opacity .3s ease;opacity:0}
+.fold.open>.kv{opacity:1}
+@media(prefers-reduced-motion:reduce){.fold,.fold>.kv{transition:none}}
 h2{font-size:20px;font-weight:900;margin:22px 0 10px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #chart{width:100%;height:230px;display:block;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:crosshair}
@@ -173,8 +179,8 @@ footer p{margin:0 0 6px}
 
     <div id="pFc">
       <div class="now"><div class="ic"><svg id="nIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><span id="nWx"></span></div><div><div class="t" id="nT"></div><div class="m" id="nM"></div></div></div>
-      <div class="kv" id="nKv" hidden></div>
-      <div class="toggle"><button type="button" id="nTog">展開</button></div>
+      <div class="fold" id="nWrap"><div class="kv" id="nKv"></div></div>
+      <div class="toggle wide"><button type="button" id="nTog" aria-expanded="false" aria-controls="nWrap">展開 ⌄</button></div>
 
       <div id="threeH">
         <h2>未來每三小時 <small id="thPlace"></small></h2>
@@ -206,7 +212,7 @@ footer p{margin:0 0 6px}
   </div>
 
   <footer>
-    <p id="srcTxt">資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、自動氣象站觀測（O-A0001-001）、天氣警特報（W-C0033）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。</p>
+    <p id="srcTxt">資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、氣象站觀測（O-A0001-001、O-A0003-001）、天氣警特報（W-C0033）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。</p>
     <p>位置只在你的瀏覽器裡用來挑最近的縣市和鄉鎮，不會傳出去；你選的地點會記在這台裝置上。</p>
   </footer>
 </div>
@@ -404,7 +410,22 @@ $('goObs').addEventListener('click', () => go('detail','obs'));
 $('toHome').addEventListener('click', () => go('home'));
 $('tabFc').addEventListener('click', () => go('detail','fc'));
 $('tabObs').addEventListener('click', () => go('detail','obs'));
-$('nTog').addEventListener('click', () => { st.nOpen = !st.nOpen; render(); });
+/* 現況區的展開收合：量出內容高度，用高度漸變展開或收起，數值不用重畫 */
+function setFold(animate){
+  const w = $('nWrap'), open = st.nOpen;
+  $('nTog').textContent = open ? '收合 ⌃' : '展開 ⌄'; $('nTog').setAttribute('aria-expanded', String(open));
+  w.classList.toggle('open', open);
+  if (!animate) { w.style.transition = 'none'; w.style.height = open ? 'auto' : '0px'; void w.offsetHeight; w.style.transition = ''; return; }
+  const full = $('nKv').scrollHeight + 'px';
+  if (open) {
+    w.style.height = '0px'; void w.offsetHeight; w.style.height = full;
+    const done = e => { if (e.target === w && st.nOpen) w.style.height = 'auto'; w.removeEventListener('transitionend', done); };
+    w.addEventListener('transitionend', done);
+  } else {
+    w.style.height = full; void w.offsetHeight; w.style.height = '0px';
+  }
+}
+$('nTog').addEventListener('click', () => { st.nOpen = !st.nOpen; setFold(true); });
 $('gTog').addEventListener('click', toggleGrid);
 /* 選取一個時段：格子外框和折線圖一起更新 */
 function selectSlot(v, picked){
@@ -604,20 +625,25 @@ function render(){
   $('tabFc').setAttribute('aria-selected', st.tab==='fc'); $('tabObs').setAttribute('aria-selected', st.tab==='obs');
   $('pFc').hidden = st.tab !== 'fc'; $('pObs').hidden = st.tab !== 'obs';
 
-  /* 預報頁頂 */
-  const night0 = isNight(nowIso());
+  /* 預報頁頂：只放測站觀測 */
+  const night0 = isNight(o && o.time || nowIso());
+  const wtxt = w => w ? `${wdTxt(w.wd, w.ms)} ${w.ms} m/s${w.t ? `<small>${hm(w.t)}</small>` : ''}` : '—';
+  const wfrom = w => w && w.from ? `<i>${esc(w.from)}測站，約 ${w.km} 公里</i>` : '';
   if (o) {
     $('nIcon').innerHTML = icon(o.wx, night0); $('nWx').textContent = o.wx || '';
     $('nT').innerHTML = `${fx(o.t)}<small>°C</small>`;
-    $('nM').textContent = `${hm(o.time)} ${o.st}測站觀測` + (p0.s ? ` · ${periodName(p0)} ${nv(p0.lo)}–${nv(p0.hi)}°C` : '');
+    $('nM').textContent = `${hm(o.time)} 於（${o.tw || st.c}）${o.st}測站`;
+    $('nKv').innerHTML =
+      `<div>相對溼度<b>${nv(o.rh,'%')}</b></div><div>今日雨量<b>${o.rain == null ? '—' : fx(o.rain) + ' mm'}</b></div>` +
+      `<div>今日最高溫<b>${fx(o.hi)}°C${o.hiT ? `<small>${hm(o.hiT)}</small>` : ''}</b></div><div>今日最低溫<b>${fx(o.lo)}°C${o.loT ? `<small>${hm(o.loT)}</small>` : ''}</b></div>` +
+      `<div>風勢<b>${o.ws == null ? '—' : `${wdTxt(o.wd, o.ws)} ${o.ws} m/s`}</b></div><div>最大陣風<b>${wtxt(o.gust)}</b>${wfrom(o.gust)}</div>` +
+      `<div>最大十分鐘平均風<b>${wtxt(o.m10)}</b>${wfrom(o.m10)}</div>`;
   } else {
-    $('nIcon').innerHTML = icon(p0.wx, night0); $('nWx').textContent = p0.wx || '';
-    $('nT').innerHTML = `${nv(p0.lo)}–${nv(p0.hi)}<small>°C</small>`; $('nM').textContent = p0.s ? periodName(p0) : '';
+    $('nIcon').innerHTML = ''; $('nWx').textContent = '';
+    $('nT').innerHTML = `—<small>°C</small>`; $('nM').textContent = '附近目前沒有測站觀測資料';
+    $('nKv').innerHTML = '';
   }
-  const p1 = P[1] || {};
-  $('nKv').innerHTML = `<div>相對溼度<b>${o ? nv(o.rh,'%') : '—'}</b></div><div>今日雨量<b>${o ? fx(o.rain) + ' mm' : '—'}</b></div><div>${p0.s ? periodName(p0) : ''}降雨機率<b>${nv(p0.pop ?? p36[0]?.pop,'%')}</b></div><div>舒適度<b>${esc(p36[0]?.ci || '—')}</b></div>` +
-    (t && t.sun ? `<div>日出<b>${esc(t.sun.rise || '—')}</b></div><div>日沒<b>${esc(t.sun.set || '—')}</b></div>` : (p1.s ? `<div>${periodName(p1)}<b>${nv(p1.lo)}–${nv(p1.hi)}°C</b></div><div>${periodName(p1)}天氣<b>${esc(p1.wx || '—')}</b></div>` : ''));
-  $('nKv').hidden = !st.nOpen; $('nTog').textContent = st.nOpen ? '收合' : '展開';
+  setFold(false);
 
   $('threeH').hidden = !t; $('noThree').hidden = !!t;
   $('noThree').textContent = st.town && !t ? '鄉鎮預報載入中…' : '選一個鄉鎮市區就能看每三小時預報。這裡顯示縣市預報。';

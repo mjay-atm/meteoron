@@ -35,10 +35,11 @@ export function town3day(towns, withElements) {
 }
 
 const station = (name, county, town, lat, lon, t) => ({
-  StationName: name, StationId: "C" + name.length, ObsTime: { DateTime: tIso(start3h) },
+  StationName: name, StationId: "C-" + name, ObsTime: { DateTime: tIso(start3h) },
   GeoInfo: { Coordinates: [{ CoordinateName: "TWD67", StationLatitude: "0", StationLongitude: "0" }, { CoordinateName: "WGS84", StationLatitude: String(lat), StationLongitude: String(lon) }], CountyName: county, TownName: town },
   WeatherElement: { Weather: "晴", Now: { Precipitation: "0.0" }, WindDirection: "120.0", WindSpeed: "1.5", AirTemperature: String(t), RelativeHumidity: "66", AirPressure: "1011.9",
-    DailyExtreme: { DailyHigh: { TemperatureInfo: { AirTemperature: "20.5" } }, DailyLow: { TemperatureInfo: { AirTemperature: "15.2" } } } },
+    GustInfo: { PeakGustSpeed: "-99", Occurred_at: { WindDirection: "-99", DateTime: "-99" } },
+    DailyExtreme: { DailyHigh: { TemperatureInfo: { AirTemperature: "20.5", Occurred_at: { DateTime: tIso(start3h - 2 * H) } } }, DailyLow: { TemperatureInfo: { AirTemperature: "15.2", Occurred_at: { DateTime: tIso(start3h - 10 * H) } } } } },
 });
 
 export const TOWNS = [["桃園區", 24.99572, 121.293452], ["中壢區", 24.965, 121.225], ["大溪區", 24.88, 121.29]];
@@ -64,6 +65,13 @@ const samples = {
     station("信義", "臺北市", "信義區", 25.037, 121.565, 19.2),
     station("壞站", "臺北市", "信義區", 25.038, 121.564, -99),
   ] } },
+  "O-A0003-001": { success: "true", records: { Station: [(() => {
+    const s = station("新屋", "桃園市", "新屋區", 24.98, 121.12, 18.5);
+    s.StationId = "467050";
+    s.WeatherElement.GustInfo = { PeakGustSpeed: "9.1", Occurred_at: { WindDirection: "30.0", DateTime: tIso(start3h - H) } };
+    s.WeatherElement.Max10MinAverage = { WindSpeed: "5.2", Occurred_at: { WindDirection: "20.0", DateTime: tIso(start3h - 2 * H) } };
+    return s;
+  })()] } },
   "A-B0062-001": { success: "true", records: { locations: { location: [{ CountyName: "桃園市", time: [{ Date: "2026-12-22", SunRiseTime: "06:37", SunSetTime: "17:12" }] }] } } },
 };
 

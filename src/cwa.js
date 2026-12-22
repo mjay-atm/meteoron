@@ -190,6 +190,13 @@ export function parseStations(data) {
       peak_gust_ms: numClean(get(we, "GustInfo", "PeakGustSpeed")),
       daily_high_c: numClean(get(we, "DailyExtreme", "DailyHigh", "TemperatureInfo", "AirTemperature")),
       daily_low_c: numClean(get(we, "DailyExtreme", "DailyLow", "TemperatureInfo", "AirTemperature")),
+      daily_high_time: clean(get(we, "DailyExtreme", "DailyHigh", "TemperatureInfo", "Occurred_at", "DateTime")),
+      daily_low_time: clean(get(we, "DailyExtreme", "DailyLow", "TemperatureInfo", "Occurred_at", "DateTime")),
+      peak_gust_direction_deg: numClean(get(we, "GustInfo", "Occurred_at", "WindDirection")),
+      peak_gust_time: clean(get(we, "GustInfo", "Occurred_at", "DateTime")),
+      max10_wind_ms: numClean(get(we, "Max10MinAverage", "WindSpeed")),
+      max10_direction_deg: numClean(get(we, "Max10MinAverage", "Occurred_at", "WindDirection")),
+      max10_time: clean(get(we, "Max10MinAverage", "Occurred_at", "DateTime")),
     };
   });
 }
