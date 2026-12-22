@@ -120,3 +120,10 @@ npx wrangler dev         # 本機執行；需要 .dev.vars 裡放 CWA_API_KEY（
 ```
 node scripts/build-geo.mjs node_modules/taiwan-atlas/towns-10t.json public/geo
 ```
+
+## 版本號與快取
+
+GitHub Pages 會快取頁面約 10 分鐘，所以發佈流程（`scripts/build-pages.mjs`）每次都自動產生版本號（commit 前 8 碼＋發佈時間），
+寫進頁面的 `<meta name="app-version">` 和 `version.json`。頁面打開、從背景切回、按 ↻ 時，會不經快取讀 `version.json`，
+版本不同就帶新的 `?v=` 重新載入，並保留選的縣市鄉鎮、畫面與分頁。同一個新版本 10 分鐘內只自動重載一次，避免快取還沒全部更新時一直重載；
+讀不到 `version.json` 時頁面照常運作。Worker 直接提供的頁面沒有版本號，不做這個檢查。
