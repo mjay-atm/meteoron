@@ -4,7 +4,7 @@
  */
 
 export const CWA_BASE = "https://opendata.cwa.gov.tw/api/v1/rest/datastore/";
-export const SERVER_INFO = { name: "cwa-opendata", version: "1.0.0" };
+export const SERVER_INFO = { name: "cwa-opendata", version: "1.1.0" };
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 export const MAX_TEXT = 60000;
 

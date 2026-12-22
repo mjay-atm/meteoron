@@ -51,6 +51,12 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 
 > `wrangler.toml` 裡的 `name = "cwa-mcp"` 必須和 Cloudflare 上的 Worker 名稱一樣，不然部署會失敗。如果你的 Worker 叫別的名字，把這一行改成那個名字。
 
+### 確認部署成功
+
+- Cloudflare：Worker 的「Deployments」（或「Builds」）頁最上面那筆應該是最新的 commit，狀態是成功。
+- GitHub：repo 首頁 commit 旁邊會出現 Cloudflare 的勾勾（失敗是紅叉，點進去看紀錄）。
+- 打開 Worker 網址，應該看到天氣頁面；問 Claude 一個天氣問題，確認連接器也正常。
+
 ### 部署後會有什麼不同
 
 - Worker 首頁 `/` 以前只顯示「OK」，現在是天氣頁面。
