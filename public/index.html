@@ -112,6 +112,7 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .ctl.two select{flex:1 1 0;min-width:0}
 .mhd{display:flex;align-items:center;gap:8px;margin:2px 0 8px}
 .mhd .cap{flex:1;margin:0}
+.mhd .btn{min-height:40px;width:40px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:18px}
 .mhd .btn:disabled{opacity:.35}
 .mapbox{border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.015);padding:10px;position:relative}
 #tmap{display:block;width:100%;height:auto;max-height:72vh;touch-action:manipulation;user-select:none;-webkit-user-select:none}
@@ -486,7 +487,7 @@ function drawMap(){
   const px = Math.min(mapW / G.w, (window.innerHeight * 0.72) / G.h);   // 每個座標單位是幾個螢幕像素
   const u = v => v / px;                                                // 螢幕像素換成座標單位
   const fs = u(12.5), iz = u(22);
-  let paths = '', labs = '', frames = '';
+  let paths = '', top = '', labs = '', frames = '';
   for (const t of G.towns) {
     const f = mapTown(m, t.n), v = f && cur ? f.periods.find(p => p.s === cur.s) : null;
     const on = t.n === st.town;
@@ -494,7 +495,8 @@ function drawMap(){
     if (v && st.mvar === 't' && v.hi != null) fill = rgb(ramp(TSTOPS, (v.hi + (v.lo ?? v.hi)) / 2));
     if (v && st.mvar === 'pop' && v.pop != null) fill = rgb(ramp(PSTOPS, v.pop));
     if (v && st.mvar !== 'wx' && on) fill = rgb(mix(fill.match(/\d+/g).map(Number), [255,255,255], .18));
-    paths += `<path d="${t.d}" fill="${fill}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on ? 'on' : ''}"><title>${esc(t.n)}${v ? ` ${esc(v.wx || '')} ${nv(v.lo)}–${nv(v.hi)}°C 降雨 ${nv(v.pop,'%')}` : ''}</title></path>`;
+    const el = `<path d="${t.d}" fill="${fill}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on ? 'on' : ''}"><title>${esc(t.n)}${v ? ` ${esc(v.wx || '')} ${nv(v.lo)}–${nv(v.hi)}°C 降雨 ${nv(v.pop,'%')}` : ''}</title></path>`;
+    if (on) top = el; else paths += el;   // 選取的鄉鎮最後畫，白框才不會被鄰近的邊界蓋住
     if (t.f) frames += `<rect class="frame" x="${t.f[0]}" y="${t.f[1]}" width="${t.f[2]}" height="${t.f[3]}" rx="${u(6)}"/>`;
     const r = t.r * px;                      // 這塊地方能放多大的標籤（像素）
     const big = r >= 12 || on, mid = r >= 6;
@@ -510,7 +512,7 @@ function drawMap(){
     const name = big ? `<text x="${t.x}" y="${t.y + fs * 1.05}" font-size="${fs}" text-anchor="middle" stroke-width="${u(3)}">${esc(t.n)}</text>` : '';
     labs += `<g class="lab">${mark}${name}</g>`;
   }
-  svg.innerHTML = paths + frames + labs;
+  svg.innerHTML = paths + top + frames + labs;
   svg.setAttribute('aria-label', `${st.c}各鄉鎮市區${cur ? periodName(cur) : ''}預報地圖`);
   const missing = G.towns.filter(t => !mapTown(m, t.n)).length;
   $('mMsg').textContent = !m.fc ? (m.err || '鄉鎮預報載入中…') : missing ? `有 ${missing} 個鄉鎮沒有對到預報資料。` : '';
