@@ -1,14 +1,15 @@
 /**
- * metéōron：氣象署開放資料天氣頁面 + MCP 連接器（Cloudflare Worker）
+ * metéōron: CWA open-data weather page + MCP connector (Cloudflare Worker).
  *
- *   /                 天氣頁面（public/index.html，由 Workers 靜態資源提供）
- *   /api/overview     全台各縣市預報、觀測、警特報（頁面用）
- *   /api/town         某個鄉鎮市區的逐三小時預報與附近測站（頁面用）
- *   /mcp/<MCP_SECRET> Claude 的 CWA-MCP 連接器（行為和原本相同）
+ *   /                 Weather page (public/index.html, served by Workers Static Assets)
+ *   /api/overview     Nationwide county forecasts, observations and warnings (for the page)
+ *   /api/town         3-hourly forecast and nearby stations for one township (for the page)
+ *   /api/towns        Week forecast for every township in a county (for the page's map)
+ *   /mcp/<MCP_SECRET> Claude's CWA-MCP connector (behaviour unchanged)
  *
- * Secrets（在 Cloudflare 設定，不放在 repo 裡）：
- *   CWA_API_KEY  氣象署授權碼
- *   MCP_SECRET   連接器網址裡的密碼字串（至少 24 字）
+ * Secrets (set in Cloudflare, never in the repo):
+ *   CWA_API_KEY  CWA authorization key
+ *   MCP_SECRET   Secret path segment of the connector URL (at least 24 chars)
  */
 import { handleMcp } from "./mcp.js";
 import { handleApi } from "./api.js";
@@ -27,7 +28,7 @@ export default {
 
     if (parts[0] === "api") return handleApi(request, env, ctx, url);
 
-    // 其他路徑：交給靜態資源（頁面）。沒有對應檔案時回 404。
+    // Anything else goes to static assets (the page); 404 when no file matches.
     if (env.ASSETS) return env.ASSETS.fetch(request);
     return text("Not found", 404);
   },

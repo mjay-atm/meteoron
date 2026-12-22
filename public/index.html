@@ -218,15 +218,15 @@ footer p{margin:0 0 6px}
 </div>
 <script>
 {
-/* 資料 API 的網址。頁面和 Worker 在同一個網址時留空；頁面放在別處（例如 GitHub Pages）時，
-   在 <head> 加 <meta name="api-base" content="https://你的-worker網址">。 */
+/* Data API base URL. Empty when the page and Worker share an origin; when the page is hosted elsewhere
+   (e.g. GitHub Pages), add <meta name="api-base" content="https://<your-worker-url>"> to <head>. */
 const API = (document.querySelector('meta[name="api-base"]')?.content || '').replace(/\/+$/, '');
-/* 發佈時自動寫入的版本號（GitHub Pages 版才有；Worker 直接提供的頁面沒有，就不檢查） */
+/* Version stamped at publish (GitHub Pages build only; the Worker-served page has none, so no check) */
 const APP_V = document.querySelector('meta[name="app-version"]')?.content || '';
 const ORDER = ['基隆市','臺北市','新北市','桃園市','新竹市','新竹縣','苗栗縣','臺中市','彰化縣','南投縣','雲林縣','嘉義市','嘉義縣','臺南市','高雄市','屏東縣','宜蘭縣','花蓮縣','臺東縣','澎湖縣','金門縣','連江縣'];
 const WKN = ['日','一','二','三','四','五','六'];
 
-/* ---------- 時間（一律用台灣時間，不管手機設在哪個時區） ---------- */
+/* ---------- Time (always Taiwan time, whatever the device time zone) ---------- */
 const tw = iso => new Date(Date.parse(iso) + 8*3600e3);
 const dkey = iso => tw(iso).toISOString().slice(0,10);
 const hr = iso => tw(iso).getUTCHours();
@@ -267,11 +267,11 @@ const fx = v => v == null ? '—' : (Math.round(v*10)/10).toFixed(1);
 const nv = (v, unit='') => v == null ? '—' : `${v}${unit}`;
 function dist(a,b){ const R=6371, r=x=>x*Math.PI/180, dLa=r(b[0]-a[0]), dLo=r(b[1]-a[1]); const h=Math.sin(dLa/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(h)); }
 
-/* ---------- 狀態 ---------- */
+/* ---------- State ---------- */
 const st = { c:'桃園市', town:'', view:'home', tab:'fc', nOpen:false, gOpen:false, slotS:null, mvar:'wx', sel:null };
 let OV = null;               // /api/overview
-const TOWN = new Map();      // "縣市|鄉鎮" -> /api/town 結果
-const TOWNS = new Map();     // 縣市 -> [{n,lat,lon}]
+const TOWN = new Map();      // "county|township" -> /api/town result
+const TOWNS = new Map();     // county -> [{n,lat,lon}]
 let loadedAt = 0;
 const store = { get(){ try { return JSON.parse(localStorage.getItem('wxPick')||'null'); } catch(e){ return null; } }, set(v){ try { localStorage.setItem('wxPick', JSON.stringify(v)); } catch(e){} } };
 
@@ -298,7 +298,7 @@ async function loadTown(c, town){
   TOWNS.set(c, d.towns);
   return d;
 }
-/* 目前鄉鎮的資料。切換鄉鎮、新資料還在載入時，先沿用同縣市上一個鄉鎮的畫面（淡一點），版面不會收起來再撐開 */
+/* Current township's data. While a new township in the same county loads, keep showing the previous one (dimmed) so the layout does not collapse and expand */
 let shownT = null, loadingTown = '';
 const TD = () => {
   if (!st.town) return null;
@@ -308,7 +308,7 @@ const TD = () => {
 };
 const FUT = t => t.slots.filter(s => Date.parse(s.e) > Date.now());
 
-/* 這台裝置記住每個時段最後看到的預報（今天已過去、氣象署資料裡又沒有的時段用） */
+/* Per-device memory of the last forecast seen for each slot (used for today's past slots that CWA no longer returns) */
 const histKey = (c, town) => `wxHist:${c}|${town}`;
 function loadHist(c, town){ try { return JSON.parse(localStorage.getItem(histKey(c, town)) || '{}'); } catch(e){ return {}; } }
 function saveHist(c, d){
@@ -320,7 +320,7 @@ function saveHist(c, d){
   } catch(e) {}
 }
 
-/* ---------- 選地點 ---------- */
+/* ---------- Location picker ---------- */
 const MANUAL = () => `手動選定 · 資料更新於 ${OV ? hm(OV.fetched) : '—'}`;
 let pickSeq = 0;
 async function choose(c, town, how){
@@ -332,7 +332,7 @@ async function choose(c, town, how){
   loadingTown = st.town;
   if (how) $('stat').textContent = how;
   render();
-  if (town === '') { store.set({c, town:''}); return; }   // 只看縣市
+  if (town === '') { store.set({c, town:''}); return; }   // county only
   try {
     const d = await loadTown(c, town || '');
     if (seq === pickSeq) loadingTown = '';
@@ -359,7 +359,7 @@ $('cty').addEventListener('change', e => choose(e.target.value, undefined, MANUA
 $('town').addEventListener('change', e => choose(st.c, e.target.value, MANUAL()));
 $('infoBtn').addEventListener('click', () => { const h = $('info').hidden; $('info').hidden = !h; $('infoBtn').setAttribute('aria-expanded', String(h)); });
 
-/* ---------- 定位 ---------- */
+/* ---------- Geolocation ---------- */
 let ovReady = null;
 function locate(){
   const msg = $('stat');
@@ -390,7 +390,7 @@ function locate(){
 }
 $('here').addEventListener('click', locate);
 
-/* ---------- 重新整理 ---------- */
+/* ---------- Refresh ---------- */
 async function refresh(){
   $('stat').textContent = '正在更新資料…';
   TOWN.clear();
@@ -410,7 +410,7 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pageshow', e => { if (e.persisted) checkVersion(); });
 
-/* ---------- 新版檢查：不經快取讀 version.json，版本不同就帶新的 ?v= 重新載入 ---------- */
+/* ---------- Version check: read version.json bypassing caches; reload with the new ?v= if it differs ---------- */
 const ss = { get(k){ try { return JSON.parse(sessionStorage.getItem(k) || 'null'); } catch(e){ return null; } }, set(k, v){ try { sessionStorage.setItem(k, JSON.stringify(v)); return true; } catch(e){ return false; } } };
 let vChecking = false;
 async function checkVersion(){
@@ -418,29 +418,29 @@ async function checkVersion(){
   vChecking = true;
   try {
     const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store', credentials: 'omit' });
-    if (!r.ok) return;                       // 讀不到就照常使用目前的頁面
+    if (!r.ok) return;                       // unreadable: keep using the current page
     const v = String((await r.json()).v || '');
     if (!v || v === APP_V || !/^[\w.-]{1,40}$/.test(v)) return;
-    // 同一個新版本 10 分鐘內只自動重新載入一次：發佈剛完成、各地快取還沒全部更新時，不會一直重載
+    // Auto-reload to the same version at most once per 10 minutes, so stale caches right after a publish cannot cause a reload loop
     const last = ss.get('wxReloadTo');
     if (last && last.v === v && Date.now() - last.at < 10*60e3) return;
-    if (!ss.set('wxReloadTo', { v, at: Date.now() })) return;   // 記不住就不自動重載，免得重載停不下來
+    if (!ss.set('wxReloadTo', { v, at: Date.now() })) return;   // if it cannot be stored, skip the reload to avoid an endless loop
     ss.set('wxResume', { view: st.view, tab: st.tab, y: Math.round(window.scrollY) });
     const u = new URL(location.href); u.searchParams.set('v', v);
     location.replace(u.toString());
   } catch(e) {
-    /* 網路或格式問題：不處理，頁面照常運作 */
+    /* network or format error: ignore, the page keeps working */
   } finally { vChecking = false; }
 }
 
-/* ---------- 畫面切換 ---------- */
+/* ---------- View switching ---------- */
 function go(view, tab){ st.view = view; if (tab) st.tab = tab; render(); window.scrollTo({top:0}); }
 $('goFc').addEventListener('click', () => go('detail','fc'));
 $('goObs').addEventListener('click', () => go('detail','obs'));
 $('toHome').addEventListener('click', () => go('home'));
 $('tabFc').addEventListener('click', () => go('detail','fc'));
 $('tabObs').addEventListener('click', () => go('detail','obs'));
-/* 現況區的展開收合：量出內容高度，用高度漸變展開或收起，數值不用重畫 */
+/* Expand/collapse the current-conditions block: measure the content height and animate it, without re-rendering values */
 function setFold(animate){
   const w = $('nWrap'), open = st.nOpen;
   $('nTog').textContent = open ? '收合 ⌃' : '展開 ⌄'; $('nTog').setAttribute('aria-expanded', String(open));
@@ -457,7 +457,7 @@ function setFold(animate){
 }
 $('nTog').addEventListener('click', () => { st.nOpen = !st.nOpen; setFold(true); });
 $('gTog').addEventListener('click', toggleGrid);
-/* 選取一個時段：格子外框和折線圖一起更新 */
+/* Select a slot: update the grid outline and the chart together */
 function selectSlot(v, picked){
   if (st.sel === v) return;
   st.sel = v;
@@ -469,9 +469,9 @@ $('grid3').addEventListener('click', e => {
   const td = e.target.closest('td[data-s]'); if (!td) return;
   const v = +td.dataset.s; selectSlot(st.sel === v ? null : v, true);
 });
-/* 觸碰／拖曳／滑鼠經過折線圖：跟著手指或游標標出最近的時段。
-   左右拖曳選時段，上下滑交給瀏覽器捲動（touch-action: pan-y）。
-   滑鼠經過只是預覽；點一下鎖定後，移動滑鼠不再連動，再點同一個時段才解除。 */
+/* Touch, drag or hover on the chart marks the nearest slot under the finger or cursor.
+   Horizontal drags pick a slot; vertical swipes scroll the page (touch-action: pan-y).
+   Hover only previews; a click locks the slot so mouse moves no longer follow, and clicking the same slot again unlocks it. */
 let hovering = false, committed = null;
 function slotAt(e){
   if (!chartGeom) return null;
@@ -483,7 +483,7 @@ $('chart').addEventListener('pointerdown', e => {
   const v = slotAt(e); if (v == null) return;
   if (e.pointerType === 'mouse') {
     if (!hovering) { hovering = true; committed = st.sel; }
-    /* 點一下選定；只有點已經選定的同一個時段才取消 */
+    /* click selects; only clicking the already selected slot deselects */
     if (committed === v) { committed = null; selectSlot(null, false); }
     else { committed = v; st.sel = null; selectSlot(v, true); }
     return;
@@ -494,7 +494,7 @@ $('chart').addEventListener('pointermove', e => {
   if (e.pointerType === 'mouse') {
     if (e.buttons) return;
     if (!hovering) { hovering = true; committed = st.sel; }
-    if (committed != null) return;   /* 已經點選鎖定：滑鼠移動不再連動 */
+    if (committed != null) return;   /* locked by a click: ignore mouse moves */
   } else if (!e.isPrimary) return;
   const v = slotAt(e); if (v != null) selectSlot(v, false);
 });
@@ -502,9 +502,9 @@ $('chart').addEventListener('pointerleave', e => {
   if (e.pointerType === 'mouse' && hovering) { hovering = false; selectSlot(committed, false); }
 });
 
-/* ---------- 各行政區地圖：界線檔（geo/*.json，內政部鄉鎮市區界線簡化）＋各鄉鎮逐 12 小時預報 ---------- */
+/* ---------- Township map: boundary files (geo/*.json, simplified MOI township boundaries) + 12-hourly township forecasts ---------- */
 const GEO_ID = {"臺東縣": "V", "屏東縣": "T", "雲林縣": "P", "彰化縣": "N", "苗栗縣": "K", "新竹縣": "J", "嘉義縣": "Q", "高雄市": "E", "宜蘭縣": "G", "連江縣": "Z", "金門縣": "W", "臺中市": "B", "澎湖縣": "X", "南投縣": "M", "花蓮縣": "U", "基隆市": "C", "臺北市": "A", "新北市": "F", "臺南市": "D", "桃園市": "H", "嘉義市": "I", "新竹市": "O"};
-const MAP = new Map();       // 縣市 -> { geo, fc, err }
+const MAP = new Map();       // county -> { geo, fc, err }
 async function loadMap(c){
   if (MAP.has(c)) return MAP.get(c);
   const m = { geo: null, fc: null, err: '' };
@@ -532,7 +532,7 @@ $('tmap').addEventListener('click', e => { const g = e.target.closest('[data-n]'
 let mapW = 0;
 window.addEventListener('resize', () => { const w = $('tmap').clientWidth; if (w && Math.abs(w - mapW) > 24 && st.view !== 'home' && st.tab === 'fc') drawMap(); });
 
-/* 溫度與降雨機率的顏色（深色底上看得清楚） */
+/* Colour ramps for temperature and rain chance (readable on the dark background) */
 const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
 const ramp = (stops, v) => { if (v <= stops[0][0]) return stops[0][1]; for (let i = 1; i < stops.length; i++) if (v <= stops[i][0]) return mix(stops[i-1][1], stops[i][1], (v - stops[i-1][0]) / (stops[i][0] - stops[i-1][0])); return stops[stops.length-1][1]; };
 const TSTOPS = [[6,[52,86,160]],[12,[47,126,173]],[17,[46,150,140]],[22,[150,160,70]],[27,[210,140,60]],[32,[200,70,60]]];
@@ -544,12 +544,12 @@ function drawMap(){
   const svg = $('tmap'), m = MAP.get(st.c);
   $('mTitle').textContent = `${st.c}各行政區`;
   svg.classList.toggle('wait', !m || !m.geo);
-  if (!m || !m.geo) { if (!svg.firstChild) svg.removeAttribute('viewBox');   /* 換縣市載入中：先留著舊地圖，版面不縮 */ $('mMsg').textContent = m && m.err ? m.err : '地圖載入中…'; $('mLeg').hidden = true; return; }
+  if (!m || !m.geo) { if (!svg.firstChild) svg.removeAttribute('viewBox');   /* new county loading: keep the old map so the layout does not shrink */ $('mMsg').textContent = m && m.err ? m.err : '地圖載入中…'; $('mLeg').hidden = true; return; }
   const G = m.geo, L = slotList(), cur = L.find(p => p.s === st.slotS) || L[0], night = cur ? isNight(cur.s) : false;
   svg.setAttribute('viewBox', `0 0 ${G.w} ${G.h}`);
   mapW = svg.clientWidth || 340;
-  const px = Math.min(mapW / G.w, (window.innerHeight * 0.72) / G.h);   // 每個座標單位是幾個螢幕像素
-  const u = v => v / px;                                                // 螢幕像素換成座標單位
+  const px = Math.min(mapW / G.w, (window.innerHeight * 0.72) / G.h);   // screen pixels per coordinate unit
+  const u = v => v / px;                                                // screen pixels to coordinate units
   let paths = '', top = '', labs = '', frames = '';
   const specs = [];
   for (const t of G.towns) {
@@ -560,21 +560,21 @@ function drawMap(){
     if (v && st.mvar === 'pop' && v.pop != null) fill = rgb(ramp(PSTOPS, v.pop));
     if (v && st.mvar !== 'wx' && on) fill = rgb(mix(fill.match(/\d+/g).map(Number), [255,255,255], .18));
     const el = `<path d="${t.d}" fill="${fill}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on ? 'on' : ''}"><title>${esc(t.n)}${v ? ` ${esc(v.wx || '')} ${nv(v.lo)}–${nv(v.hi)}°C 降雨 ${nv(v.pop,'%')}` : ''}</title></path>`;
-    if (on) top = el; else paths += el;   // 選取的鄉鎮最後畫，白框才不會被鄰近的邊界蓋住
+    if (on) top = el; else paths += el;   // draw the selected township last so neighbours do not cover its white outline
     if (t.f) frames += `<rect class="frame" x="${t.f[0]}" y="${t.f[1]}" width="${t.f[2]}" height="${t.f[3]}" rx="${u(6)}"/>`;
-    specs.push({ t, v, on, r: t.r * px });     // r：這塊地方能放多大的標籤（像素）
+    specs.push({ t, v, on, r: t.r * px });     // r: room for a label in this area (pixels)
   }
-  /* 標籤：每個鄉鎮都要有名稱（不寫鄉鎮市區字尾）。從選取的、面積大的開始放；擠的時候改用小一點的字，
-     再稍微移開，最後還是放在原處，不會整個不見。 */
+  /* Labels: every township gets its name (without the 鄉/鎮/市/區 suffix). Place the selected and larger ones first;
+     when crowded, try a smaller font, then a small offset, and finally keep it in place so no name disappears. */
   specs.sort((a, b) => (b.on - a.on) || (b.r - a.r));
   const boxes = [];
   const hit = (x0, y0, x1, y1) => boxes.some(q => x0 < q[2] - 2 && x1 > q[0] + 2 && y0 < q[3] - 2 && y1 > q[1] + 2);
   const tw = (txt, f) => [...txt].reduce((w, c) => w + (/[\x00-\xff°–]/.test(c) ? f * 0.6 : f), 0);
   for (const { t, v, on, r } of specs) {
-    const cx = t.x * px, cy = t.y * px;      // 以螢幕像素計算
+    const cx = t.x * px, cy = t.y * px;      // in screen pixels
     const opt = [];
     for (const tight of [false, true]) {
-      const name = t.n.length > 2 ? t.n.replace(/[鄉鎮市區]$/, '') : t.n;   // 地圖上一律不寫鄉鎮市區字尾
+      const name = t.n.length > 2 ? t.n.replace(/[鄉鎮市區]$/, '') : t.n;   // always drop the 鄉/鎮/市/區 suffix on the map
       const nf = tight ? 10.5 : 12.5;
       let mw = 0, mh = 0, mtxt = '';
       if (st.mvar === 'wx') { mw = mh = tight ? 15 : 20; }
@@ -583,7 +583,7 @@ function drawMap(){
       opt.push({ name, nf, mw, mh, mtxt, w, h });
     }
     const [F, T] = opt, at = (o, dx, dy) => ({ ...o, x: cx + dx * o.w, y: cy + dy * o.h });
-    // 先原位、再原位小字，然後上下、左右稍微移開
+    // Try in place, then smaller in place, then small vertical and horizontal offsets
     const tries = [at(F,0,0), at(T,0,0), at(F,0,-.45), at(F,0,.45), at(T,0,-.5), at(T,0,.5), at(T,.6,0), at(T,-.6,0)];
     const pick = (on ? tries[0] : tries.find(c => !hit(c.x - c.w/2, c.y - c.h/2, c.x + c.w/2, c.y + c.h/2))) || tries[1];
     const { name, nf, mw, mh, mtxt, w, h, x, y } = pick;
@@ -628,10 +628,10 @@ function render(){
 
   $('homeSub').innerHTML = `選擇要看預報，還是測站的觀測。<br>預報 ${stamp(t ? t.issued : OV.issued)} 起 · 觀測 ${o ? hm(o.time) : '—'} · 更新於 ${hm(OV.fetched)}`;
   $('info').textContent = `每次打開頁面都會向中央氣象署抓最新資料（伺服器會快取幾分鐘），按右上的 ↻ 可以重新整理。最後更新：${stamp(OV.fetched)}。「依所在地」會挑離你最近的縣市與鄉鎮預報點；如果沒有允許定位，就請用選單。`;
-  /* 警特報 */
+  /* Warnings */
   $('warnHome').innerHTML = (C.warnings || []).map(w => { const x = OV.warnText[w.name]; return `<div class="warn"><i></i><div><b>${esc(st.c + w.name)}</b>${w.end ? ` · 到 ${md(w.end)} ${hm(w.end)}` : ''}<br>${esc(x ? x.text : '')}</div></div>`; }).join('');
 
-  /* 入口卡片 */
+  /* Entry cards */
   if (s0) {
     $('fcIcon').innerHTML = icon(s0.wx, isNight(s0.s));
     $('fcT').textContent = `${nv(s0.t)}°C`;
@@ -650,12 +650,12 @@ function render(){
     $('obF').textContent = `相對溼度 ${nv(o.rh,'%')} · ${wdTxt(o.wd,o.ws)} ${o.ws == null ? '' : bft(o.ws) + ' 級'} · 今日雨量 ${fx(o.rain)} mm`;
   } else { $('obIcon').innerHTML = ''; $('obT').textContent = '—'; $('obM').textContent = '目前沒有觀測資料'; $('obF').textContent = ''; }
 
-  /* 分頁 */
+  /* Tabs */
   $('tabFc').classList.toggle('on', st.tab==='fc'); $('tabObs').classList.toggle('on', st.tab==='obs');
   $('tabFc').setAttribute('aria-selected', st.tab==='fc'); $('tabObs').setAttribute('aria-selected', st.tab==='obs');
   $('pFc').hidden = st.tab !== 'fc'; $('pObs').hidden = st.tab !== 'obs';
 
-  /* 預報頁頂：只放最近一個測站的觀測，固定 11 項，該站沒有的顯示「-」，不混用別站的資料 */
+  /* Forecast page header: observations from the nearest station only, always 11 rows, "-" where the station has none; never mix stations */
   const night0 = isNight(o && o.time || nowIso());
   const at = iso => iso ? `<small>${hm(iso)}</small>` : '';
   const wtxt = w => `${wdTxt(w.wd, w.ms)} ${w.ms} m/s${at(w.t)}`;
@@ -676,7 +676,7 @@ function render(){
       ['能見度', o.vis && `${esc(o.vis)} 公里`],
       ['今日日照', o.sun != null && `${o.sun} 小時`],
     ];
-    // 固定列出 11 項，版面不隨測站改變；這個測站沒有的項目顯示「-」
+    // Always list 11 rows so the layout does not change per station; "-" for items this station lacks
     $('nKv').innerHTML = rows.map(([k, v]) => `<div>${k}<b${v ? '' : ' class="na"'}>${v || '-'}</b></div>`).join('');
   } else {
     $('nIcon').innerHTML = ''; $('nWx').textContent = '';
@@ -695,7 +695,7 @@ function render(){
     $('sumTxt').textContent = summary(t);
   }
 
-  /* 概況 */
+  /* Summary */
   $('ovTitle').textContent = `${st.c}天氣概況`;
   const rows = P.slice(0,4).map(p => ({ a: periodName(p), b: isNight(p.s) ? '18:00–06:00' : '06:00–18:00', wx: p.wx, lo: p.lo, hi: p.hi, night: isNight(p.s), pop: p.pop ?? p36.find(x => x.s === p.s)?.pop }));
   const rest = P.slice(4), byDay = new Map();
@@ -707,7 +707,7 @@ function render(){
   });
   $('ovList').innerHTML = rows.map(r=>`<div class="ov"><div class="w"><b>${r.a}</b><span>${r.b}</span></div><svg viewBox="0 0 64 64" aria-hidden="true">${icon(r.wx,r.night)}</svg><div><div class="desc">${esc(r.wx || '—')}${r.nwx ? ' · 晚上' + esc(r.nwx) : ''}</div><div class="rng">${nv(r.lo)}°<i></i>${nv(r.hi)}°</div></div><div class="p">${r.pop != null ? `${r.pop}%<span>降雨</span>` : ''}</div></div>`).join('') || '<p class="cap">目前沒有預報資料。</p>';
 
-  /* 各行政區地圖 */
+  /* Township map */
   if (st.tab === 'fc' && st.view !== 'home') {
     const m = MAP.get(st.c);
     if (!m) loadMap(st.c).then(() => render());
@@ -725,7 +725,7 @@ function render(){
       : (m && m.fc ? '<span class="cap" style="margin:0">點地圖上的鄉鎮看它的預報。</span>' : '');
   }
 
-  /* 觀測 */
+  /* Observations */
   let ob = t && t.stations.length
     ? t.stations.map(x => obsCard(x, `${esc(x.county || '')}${esc(x.tw || '')} · 離${esc(t.town)}預報點約 ${(+x.km).toFixed(1)} 公里`)).join('') + (t.sun ? `<p class="cap">${esc(st.c)}今天日出 ${esc(t.sun.rise || '—')}、日沒 ${esc(t.sun.set || '—')}。</p>` : '')
     : obsCard(o, o ? `${esc(o.county || st.c)}${esc(o.tw || '')} · 離${st.c}預報點約 ${(+o.km).toFixed(1)} 公里` : '');
@@ -745,7 +745,7 @@ function summary(t){
   return txt;
 }
 
-/* ---------- 每三小時格子 ---------- */
+/* ---------- 3-hourly grid ---------- */
 const COLS = ['00-03','03-06','06-09','09-12','12-15','15-18','18-21','21-24'];
 const QICON = '<text x="32" y="48" text-anchor="middle" class="q">?</text>';
 function gridDays(t){
@@ -785,7 +785,7 @@ function drawGrid(t){
   setGridHeight(false);
 }
 function setToggleText(){ $('gTog').textContent = st.gOpen ? '收合 ⌃' : '展開 ⌄'; $('gTog').setAttribute('aria-expanded', String(st.gOpen)); }
-/* 格子外框的高度：收合時只露出前兩天 */
+/* Grid box height: only the first two days show when collapsed */
 function gridHeight(open){
   const tb = $('grid3'), rows = tb.querySelectorAll('tbody tr');
   if (open || rows.length <= 2) return tb.offsetHeight;
@@ -799,7 +799,7 @@ function setGridHeight(animate){
   box.classList.add('anim');
   box.style.height = gridHeight(st.gOpen) + 'px';
 }
-/* 展開／收合：格子高度和折線圖時間軸一起漸進變化 */
+/* Expand/collapse: grid height and chart time axis animate together */
 let chartProg = 0, chartAnim = 0;
 const ease = p => p < .5 ? 4*p*p*p : 1 - Math.pow(-2*p + 2, 3)/2;
 function toggleGrid(){
@@ -822,7 +822,7 @@ function toggleGrid(){
 }
 const dayIndex = iso => Math.round((Date.parse(dkey(iso)) - Date.parse(dkey(nowIso())))/864e5);
 
-/* ---------- 溫度折線圖：預設今明兩天，展開後到格子顯示的最後一天 ---------- */
+/* ---------- Temperature chart: today and tomorrow by default; expanded, up to the last day in the grid ---------- */
 function chartSlots(t, open){
   const F = FUT(t); if (!F.length) return [];
   const days = gridDays(t).filter(k => F.some(x => dkey(x.s) === k));
@@ -832,7 +832,7 @@ function chartSlots(t, open){
 }
 const svg = $('chart');
 let chartGeom = null;
-/* prog：0 = 收合（今明兩天），1 = 展開；中間值用在動畫 */
+/* prog: 0 = collapsed (today and tomorrow), 1 = expanded; values in between are for the animation */
 function drawChart(t, prog = 0, picked = false){
   const Wd = svg.clientWidth;
   const tm = new Map(t.temps.map(p => [Date.parse(p[0]), p[1]]));
@@ -849,17 +849,17 @@ function drawChart(t, prog = 0, picked = false){
   const y = v => tBot - (v-lo)/((hi-lo)||1)*(tBot-tTop);
   const si = st.sel ? P.findIndex(p => p.ms === st.sel) : -1, sel = si >= 0 && vis(si) ? si : -1;
   let g = `<defs><clipPath id="cv"><rect x="0" y="0" width="${right + 4}" height="${H}"/></clipPath></defs>`;
-  /* 日期分隔 */
+  /* Day separators */
   g += `<text x="${x(0)}" y="12" text-anchor="middle">${dayName(P[0].iso)}</text>`;
   P.forEach((p,i) => { if (i && hr(p.iso) === 0 && vis(i)) g += `<line x1="${x(i)}" x2="${x(i)}" y1="18" y2="${bBot}" stroke="#4a6077" stroke-dasharray="3 3"/><text x="${x(i)}" y="12" text-anchor="middle">${dayName(p.iso)}</text>`; });
-  /* 降雨機率刻度 */
+  /* Rain-chance scale */
   [[100,bTop],[50,(bTop+bBot)/2],[0,bBot]].forEach(([v,yy]) => { g += `<line x1="${L-6}" x2="${Wd-R+6}" y1="${yy}" y2="${yy}" stroke="#263848" stroke-dasharray="2 3"/><text x="${L-10}" y="${yy+4}" text-anchor="end" style="font-size:10px">${v}%</text>`; });
-  /* 選取的時段：直線 */
+  /* Selected slot: vertical line */
   if (sel >= 0) g += `<line x1="${x(sel)}" x2="${x(sel)}" y1="${y(P[sel].v)+8}" y2="${bBot}" stroke="#5aaee8" stroke-opacity=".55" stroke-width="1.5"/>`;
-  /* 溫度 */
+  /* Temperature */
   const line = P.map((p,i) => (i?'L':'M') + x(i).toFixed(1) + ' ' + y(p.v).toFixed(1)).join(' ');
   g += `<g clip-path="url(#cv)"><path d="${line} L${x(P.length-1)} ${tBot+14} L${x(0)} ${tBot+14} Z" fill="#5aaee8" opacity=".14"/><path d="${line}" fill="none" stroke="#5aaee8" stroke-width="2.2" stroke-linejoin="round"/></g>`;
-  /* 溫度標籤：平常只標畫面上的最高溫和最低溫，點選時段後再加上那個時段 */
+  /* Temperature labels: only the visible high and low, plus the selected slot when one is picked */
   let iMax = -1, iMin = -1;
   P.forEach((p,i) => { if (!vis(i)) return; if (iMax < 0 || p.v > P[iMax].v) iMax = i; if (iMin < 0 || p.v < P[iMin].v) iMin = i; });
   const tLabels = new Set([iMax, iMin].filter(i => i >= 0 && (sel < 0 || i === sel || Math.abs(x(i) - x(sel)) >= 28)));
@@ -872,7 +872,7 @@ function drawChart(t, prog = 0, picked = false){
     const below = i === iMin && i !== iMax && i !== sel;
     g += `<text${i===sel && picked ? ' class="jump"' : ''} x="${x(i)}" y="${below ? y(p.v)+18 : y(p.v)-(i===sel?13:9)}" text-anchor="middle" style="fill:#e6eef5;font-weight:${i===sel?700:500}">${p.v}°</text>`;
   });
-  /* 降雨機率：只在點選時段時顯示那個時段的數字 */
+  /* Rain chance: show the value only for the selected slot */
   const bw = Math.max(4, Math.min(14, step*.5));
   if (sel >= 0) g += `<text class="${picked ? 'jump' : ''}" x="${x(sel)}" y="${bTop-5}" text-anchor="middle" style="fill:#e6eef5;font-weight:700">${P[sel].pop}%</text>`;
   P.forEach((p,i) => {
@@ -880,7 +880,7 @@ function drawChart(t, prog = 0, picked = false){
     const hgt = Math.max(2, (bBot-bTop)*p.pop/100);
     g += `<rect x="${x(i)-bw/2}" y="${bTop}" width="${bw}" height="${bBot-bTop}" fill="#1d2e3d" rx="2"/><rect x="${x(i)-bw/2}" y="${bBot-hgt}" width="${bw}" height="${hgt}" fill="${i===sel?'#e6eef5':'#6fb7ef'}" opacity="${i===sel||p.pop>=50?1:.65}" rx="2"/>`;
   });
-  /* 時間 */
+  /* Time axis */
   const xEvery = Math.max(1, Math.ceil(36/step));
   P.forEach((p,i) => { if (vis(i) && (i === sel || (i % xEvery === 0 && (sel < 0 || Math.abs(x(i) - x(sel)) >= 34)))) g += `<text x="${x(i)}" y="${bBot+18}" text-anchor="middle" style="${i===sel?'fill:#e6eef5;font-weight:700':''}">${String(hr(p.iso)).padStart(2,'0')}時</text>`; });
   const lastVis = P.reduce((a, p, i) => vis(i) ? i : a, 0);
@@ -891,10 +891,10 @@ function drawChart(t, prog = 0, picked = false){
 }
 const ro = new ResizeObserver(() => { const t = TD(); if (t && !$('threeH').hidden && !$('vDetail').hidden && st.tab==='fc') { drawChart(t, chartProg); setGridHeight(false); } }); ro.observe(svg);
 
-/* ---------- 開始 ---------- */
+/* ---------- Startup ---------- */
 const saved = store.get();
 if (saved && ORDER.includes(saved.c)) { st.c = saved.c; st.town = saved.town || ''; }
-/* 因為新版而自動重新載入時：回到原本的畫面與分頁，也不再重新定位，保留你選的縣市鄉鎮 */
+/* After an auto-reload for a new version: restore the previous view and tab, and skip geolocation to keep the chosen county and township */
 const resume = ss.get('wxResume');
 if (resume) { try { sessionStorage.removeItem('wxResume'); } catch(e) {} if (['home','detail'].includes(resume.view)) st.view = resume.view; if (['fc','obs'].includes(resume.tab)) st.tab = resume.tab; }
 render();

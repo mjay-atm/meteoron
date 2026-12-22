@@ -1,4 +1,4 @@
-// GitHub Pages 頁面產生器的測試
+// Tests for the GitHub Pages build script
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFileSync, spawnSync } from "node:child_process";

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-// MCP 連接器的測試（從原本單一檔案版搬過來，確認拆檔後行為不變）
+// MCP connector tests (ported from the single-file version to confirm behaviour is unchanged after the split)
 const mod = await import("../src/index.js");
 const worker = mod.default;
 const SECRET = "test-secret-abcdefghijklmnopqrstuvwxyz";
@@ -54,17 +54,17 @@ async function call(name, args) {
   return { isError: !!c.isError, data: c.isError ? c.content[0].text : JSON.parse(c.content[0].text) };
 }
 
-// 1. 網址保護
+// 1. URL protection
 assert.equal((await rpc("ping", {}, 1, "/mcp/wrong-secret-xxxxxxxxxxxxxxxxxxxx")).status, 404);
 assert.equal((await rpc("ping", {}, 1, "/mcp")).status, 404);
-// 首頁現在是天氣頁面，由靜態資源（ASSETS）提供
+// The root is now the weather page, served by static assets (ASSETS)
 const assetsEnv = { ...env, ASSETS: { fetch: async () => new Response("<!doctype html>page", { headers: { "content-type": "text/html" } }) } };
 assert.match(await (await worker.fetch(new Request(base + "/"), assetsEnv, ctx)).text(), /page/);
 assert.equal((await worker.fetch(new Request(base + "/"), env, ctx)).status, 404);
 const noSecret = await worker.fetch(new Request(base + "/mcp/anything", { method: "POST", body: "{}" }), { CWA_API_KEY: "x" }, ctx);
 assert.equal(noSecret.status, 503);
 
-// 2. MCP 協定
+// 2. MCP protocol
 const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
 assert.equal(init.body.result.protocolVersion, "2025-06-18");
 assert.ok(init.body.result.capabilities.tools);
@@ -77,7 +77,7 @@ assert.deepEqual(list.body.result.tools.map((t) => t.name), ["township_forecast"
 assert.ok(list.body.result.tools.every((t) => t.inputSchema && !t.handler));
 assert.equal((await rpc("nope", {})).body.error.code, -32601);
 
-// 3. 鄉鎮預報
+// 3. Township forecast
 let r = await call("township_forecast", { county: "台北市".replace("台北", "桃園"), township: "桃園區" });
 assert.equal(r.isError, false);
 assert.equal(r.data.county, "桃園市");
@@ -101,12 +101,12 @@ assert.equal(r.isError, true);
 r = await call("township_forecast", { county: "火星市" });
 assert.equal(r.isError, true);
 
-// 4. 縣市36小時
+// 4. County 36-hour forecast
 r = await call("county_forecast_36h", { county: "桃園市" });
 assert.equal(r.data.counties[0].elements.Wx[0].name, "多雲");
 assert.equal(new URL(calls.at(-1).url).searchParams.get("locationName"), "桃園市");
 
-// 5. 觀測
+// 5. Observations
 r = await call("current_observation", { lat: 24.99, lon: 121.3, limit: 2 });
 assert.equal(r.data.stations[0].station_name, "桃園");
 assert.ok(r.data.stations[0].distance_km < 1);
@@ -118,7 +118,7 @@ r = await call("current_observation", { county: "台北市" });
 assert.equal(r.data.stations.length, 1);
 assert.equal(r.data.stations[0].station_id, "466920");
 
-// 6. 警特報
+// 6. Warnings and advisories
 r = await call("weather_warnings", { details: true });
 assert.equal(r.data.active.length, 1);
 assert.equal(r.data.active[0].hazards[0].phenomena, "低溫");
@@ -128,7 +128,7 @@ assert.match(r.data.details[0].text, /冷氣團/);
 r = await call("weather_warnings", { county: "苗栗縣", details: true });
 assert.equal(r.data.details.length, 1);
 
-// 7. 原始查詢與錯誤
+// 7. Raw query and errors
 r = await call("cwa_raw_query", { dataset_id: "F-C0032-001", params: { locationName: ["桃園市", "臺北市"], Authorization: "evil" } });
 last = new URL(calls.at(-1).url);
 assert.equal(last.searchParams.get("locationName"), "桃園市,臺北市");

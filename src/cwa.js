@@ -1,6 +1,6 @@
 /**
- * 氣象署開放資料 API 用戶端與資料整理（給 MCP 連接器和儀表板 API 共用）。
- * 授權碼 CWA_API_KEY 只放在 HTTP 標頭 Authorization，不寫進網址，也不會出現在回傳或錯誤訊息裡。
+ * CWA open-data API client and response parsing, shared by the MCP connector and the page API.
+ * CWA_API_KEY is sent only in the Authorization header: never in the URL, responses or error messages.
  */
 
 export const CWA_BASE = "https://opendata.cwa.gov.tw/api/v1/rest/datastore/";
@@ -8,7 +8,7 @@ export const SERVER_INFO = { name: "cwa-opendata", version: "1.1.0" };
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 export const MAX_TEXT = 60000;
 
-// 鄉鎮天氣預報資料代碼：[未來3天(逐3小時), 未來1週]（依氣象署 API 線上說明文件核對）
+// Township forecast dataset IDs: [3-day (3-hourly), 1-week], checked against the CWA API docs
 export const TOWNSHIP_DATASETS = {
   宜蘭縣: ["F-D0047-001", "F-D0047-003"], 桃園市: ["F-D0047-005", "F-D0047-007"],
   新竹縣: ["F-D0047-009", "F-D0047-011"], 苗栗縣: ["F-D0047-013", "F-D0047-015"],
@@ -26,8 +26,8 @@ export const COUNTIES = Object.keys(TOWNSHIP_DATASETS);
 
 export class UserError extends Error {}
 
-// ===================== 氣象署 API 用戶端 =====================
-// 授權碼只放在 HTTP 標頭 Authorization（官方文件允許的方式），不寫進網址，也不會出現在回傳或錯誤訊息裡。
+// ===================== CWA API client =====================
+// The key goes only in the Authorization header (a documented option): never in the URL, responses or error messages.
 
 export async function cwaFetch(env, ctx, datasetId, params, cacheSeconds) {
   const apiKey = env.CWA_API_KEY;
@@ -38,11 +38,11 @@ export async function cwaFetch(env, ctx, datasetId, params, cacheSeconds) {
   url.searchParams.set("format", "JSON");
   for (const [k, v] of Object.entries(params || {})) {
     if (v === undefined || v === null || v === "") continue;
-    if (k.toLowerCase() === "authorization") continue; // 不接受從參數帶授權碼
+    if (k.toLowerCase() === "authorization") continue; // Never accept the key via params
     url.searchParams.set(k, Array.isArray(v) ? v.join(",") : String(v));
   }
 
-  // 快取鍵是「不含授權碼」的網址，可以安全共用，也能省氣象署的額度。
+  // The cache key is the URL without the key, so it is safe to share and saves CWA quota.
   const cache = typeof caches !== "undefined" && caches.default ? caches.default : null;
   const cacheKey = new Request(url.toString(), { method: "GET" });
   if (cache && cacheSeconds > 0) {
@@ -80,9 +80,9 @@ export async function cwaFetch(env, ctx, datasetId, params, cacheSeconds) {
   return data;
 }
 
-// ===================== 回應整理 =====================
+// ===================== Response parsing =====================
 
-/** 不分大小寫取欄位：get(obj, "records", "Locations") */
+/** Case-insensitive field lookup: get(obj, "records", "Locations") */
 export function get(obj, ...path) {
   let cur = obj;
   for (const key of path) {
@@ -97,7 +97,7 @@ export function get(obj, ...path) {
 export function arr(x) { return x == null ? [] : Array.isArray(x) ? x : [x]; }
 
 export const MISSING = new Set(["-99", "-99.0", "-99.00", "-990", "-990.0", "-999", "-999.0", "-9999", "-9999.0", "X", "x", ""]);
-/** 把氣象署的缺值代碼（-99、-990 等）轉成 null */
+/** Turn CWA missing-value codes (-99, -990, etc.) into null */
 export function clean(v) {
   if (v == null) return null;
   if (typeof v === "number" || typeof v === "string") return MISSING.has(String(v).trim()) ? null : v;
@@ -140,8 +140,8 @@ export function parseTownshipForecast(data, opts) {
           const start = get(t, "StartTime"), end = get(t, "EndTime"), time = get(t, "DataTime");
           const startMs = Date.parse(start || time || "");
           const endMs = end ? Date.parse(end) : startMs + 3600000;
-          if (!Number.isNaN(endMs) && endMs <= now.getTime()) continue; // 已過去的時段
-          if (until && !Number.isNaN(startMs) && startMs > until) continue; // 超出時間窗
+          if (!Number.isNaN(endMs) && endMs <= now.getTime()) continue; // period already over
+          if (until && !Number.isNaN(startMs) && startMs > until) continue; // beyond the time window
           const values = {};
           for (const ev of arr(get(t, "ElementValue"))) Object.assign(values, clean(ev));
           const slot = {};

@@ -1,7 +1,7 @@
 /**
- * 氣象署開放資料 MCP 連接器（Streamable HTTP，無狀態、JSON 回應）。
- * 網址：/mcp/<MCP_SECRET>（由 src/index.js 檢查密碼後才會進到這裡）。
- * 這部分的行為和原本單一檔案版的 worker.js 相同，Claude 的「CWA-MCP」連接器不用改設定。
+ * CWA open-data MCP connector (Streamable HTTP, stateless, JSON responses).
+ * URL: /mcp/<MCP_SECRET>; src/index.js checks the secret before routing here.
+ * Behaves the same as the original single-file worker.js, so the CWA-MCP connector needs no changes.
  */
 import {
   SERVER_INFO, PROTOCOL_VERSIONS, MAX_TEXT, TOWNSHIP_DATASETS, COUNTIES, UserError,
@@ -9,7 +9,7 @@ import {
   parseStations, distanceKm, round, parseCountyHazards, parseHazardDetails,
 } from "./cwa.js";
 
-// ===================== MCP（Streamable HTTP，無狀態、JSON 回應） =====================
+// ===================== MCP (Streamable HTTP, stateless, JSON responses) =====================
 
 export async function handleMcp(request, env, ctx) {
   if (request.method === "GET" || request.method === "DELETE") {
@@ -44,7 +44,7 @@ async function handleRpc(msg, env, ctx) {
   if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return rpcError(msg?.id ?? null, -32600, "Invalid Request");
   const { id, method, params } = msg;
   const isNotification = id === undefined || id === null;
-  if (isNotification) return null; // notifications/initialized 等通知不需回覆
+  if (isNotification) return null; // Notifications such as notifications/initialized get no response
 
   switch (method) {
     case "initialize": {
@@ -88,7 +88,7 @@ async function handleRpc(msg, env, ctx) {
 }
 
 
-// ===================== 工具定義 =====================
+// ===================== Tool definitions =====================
 
 const TOOLS = [
   {

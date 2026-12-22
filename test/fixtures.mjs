@@ -1,5 +1,5 @@
-// 模擬的氣象署回應（欄位格式照 2026-12-22 實際從氣象署抓到的資料）
-// 以台灣時間的整點 3 小時為單位產生時間
+// Mocked CWA responses (field layout matches real CWA data fetched 2026-12-22)
+// Times are generated on 3-hour boundaries in Taiwan time
 export const H = 3600e3;
 export const start3h = (() => { const tw = Date.now() + 8 * H; return tw - (tw % (3 * H)) - 8 * H; })();
 export const tIso = (ms) => new Date(ms + 8 * H).toISOString().replace(/\.\d+Z$/, "+08:00");

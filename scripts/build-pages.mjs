@@ -1,6 +1,6 @@
-// 產生 GitHub Pages 用的頁面：把 public/index.html 複製到 _site/，
-// 加上資料 API 的網址（Worker）和對應的安全設定。
-// 用法：node scripts/build-pages.mjs https://cwa-mcp.你的名稱.workers.dev [輸出資料夾]
+// Build the GitHub Pages site: copy public/index.html to _site/ and add
+// the data API (Worker) URL plus a matching security policy.
+// Usage: node scripts/build-pages.mjs https://cwa-mcp.<your-subdomain>.workers.dev [out-dir]
 import { readFileSync, writeFileSync, mkdirSync, cpSync } from "node:fs";
 
 const raw = process.argv.length > 2 ? process.argv[2] : (process.env.WORKER_URL || "");
@@ -26,8 +26,8 @@ const csp = [
   "form-action 'none'",
 ].join("; ");
 
-// 版本號：每次發佈自動產生（commit 前 8 碼＋發佈時間），寫進頁面和 version.json。
-// 頁面打開或切回時會讀 version.json，發現有新版就帶新的 ?v= 重新載入，不用手動清快取。
+// Version: generated on each publish (first 8 chars of the commit + publish time), written to the page and version.json.
+// The page reads version.json on open or when shown again, and reloads with the new ?v= if it differs, so no manual cache clearing.
 const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 12);
 const sha = (process.env.GITHUB_SHA || "").slice(0, 8);
 const version = process.env.APP_VERSION || (sha ? `${sha}-${stamp}` : `dev-${stamp}`);
@@ -41,6 +41,6 @@ html = html.replace(anchor,
 mkdirSync(out, { recursive: true });
 writeFileSync(`${out}/index.html`, html);
 writeFileSync(`${out}/.nojekyll`, "");
-cpSync("public/geo", `${out}/geo`, { recursive: true });   // 各縣市鄉鎮界線（地圖用）
+cpSync("public/geo", `${out}/geo`, { recursive: true });   // Township boundaries per county (for the map)
 writeFileSync(`${out}/version.json`, JSON.stringify({ v: version }));
 console.log(`已產生 ${out}/index.html，資料來源：${api}，版本：${version}`);

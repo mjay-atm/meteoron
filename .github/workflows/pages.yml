@@ -1,6 +1,6 @@
-# 每次 main 有新的 commit 改到頁面，就把頁面發佈到 GitHub Pages：
+# Publish the page to GitHub Pages whenever a commit on main touches it:
 # https://mjay-atm.github.io/meteoron/
-# 資料一樣向 Cloudflare Worker 拿（Worker 由 Cloudflare 自己從這個 repo 部署）。
+# Data still comes from the Cloudflare Worker (Cloudflare deploys it from this repo).
 name: 發佈 GitHub Pages
 
 on:
@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Worker 首頁網址（只到網域，不含 /mcp/ 那段）。這個網址本來就會出現在頁面上，不是祕密。
+  # Worker base URL (origin only, without the /mcp/ path). It is visible in the page anyway, so not a secret.
   WORKER_URL: "https://cwa-mcp.9zscstyjnt.workers.dev"
 
 jobs:
@@ -32,7 +32,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      # 這個 repo 是 SHA-256 格式，actions/checkout 還不支援，所以自己用 git 取得程式碼。
+      # This repo uses the SHA-256 object format, which actions/checkout does not support yet, so fetch with git.
       - name: 取得程式碼
         run: |
           git init -q --object-format=sha256 .

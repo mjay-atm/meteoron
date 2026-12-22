@@ -1,7 +1,7 @@
-// 由內政部鄉鎮市區界線（經 taiwan-atlas 轉成的 TopoJSON）產生每個縣市的小地圖檔。
-// 用法：node scripts/build-geo.mjs <towns-10t.json 路徑> [輸出資料夾，預設 public/geo]
-// 需要 topojson-client、topojson-simplify、polylabel@1（只在產生地圖檔時用，網頁和 Worker 不需要）。
-// 產生的檔案已經放在 repo 裡，平常不用重跑；界線資料更新時才需要。
+// Build a small map file per county from the MOI township boundaries (TopoJSON via taiwan-atlas).
+// Usage: node scripts/build-geo.mjs <path to towns-10t.json> [out-dir, default public/geo]
+// Needs topojson-client, topojson-simplify and polylabel@1 (only for this script; not the page or Worker).
+// The output is committed, so rerun only when the boundary data changes.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -18,12 +18,12 @@ if (!src) { console.error("用法：node scripts/build-geo.mjs <towns-10t.json> 
 const topo = JSON.parse(readFileSync(src, "utf8"));
 const fix = (s) => String(s).replace(/台/g, "臺");
 
-const W = 1000;            // 地圖寬度（座標單位）
-const MAX_H = 1300;        // 地圖最大高度
-const NEAR_KM = 150;       // 離縣市主體超過這個距離的島嶼不畫（例如東沙、南沙、釣魚臺）
-const ISLAND_KM = 15;      // 鄉鎮的附屬小島，離本島超過這個距離不畫
-const INSET_KM = 40;       // 整個鄉鎮離其他鄉鎮超過這個距離，改放在角落的小框
-const IN_PLACE = new Set(["蘭嶼鄉"]); // 放在原位比較好看的離島（小框會蓋到臺東海岸）
+const W = 1000;            // map width (coordinate units)
+const MAX_H = 1300;        // max map height
+const NEAR_KM = 150;       // drop islands farther than this from the county mainland (e.g. Dongsha, Nansha, Diaoyutai)
+const ISLAND_KM = 15;      // drop a township's outlying islets farther than this from its main part
+const INSET_KM = 40;       // a township farther than this from all others goes in a corner inset
+const IN_PLACE = new Set(["蘭嶼鄉"]); // islands kept in place (an inset would cover the Taitung coast)
 
 const geoms = topo.objects.towns.geometries;
 const byCounty = new Map();
@@ -42,7 +42,7 @@ const km = (a, b) => {
 const ringArea = (r) => { let s = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) s += (r[j][0] + r[i][0]) * (r[j][1] - r[i][1]); return Math.abs(s / 2); };
 const bbox = (pts) => { let a = [Infinity, Infinity, -Infinity, -Infinity]; for (const [x, y] of pts) { a[0] = Math.min(a[0], x); a[1] = Math.min(a[1], y); a[2] = Math.max(a[2], x); a[3] = Math.max(a[3], y); } return a; };
 const center = (b) => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
-// 兩個外框之間的最短距離（公里，近似）
+// Shortest distance between two outlines (km, approximate)
 const boxKm = (a, b) => {
   const lon = Math.max(0, a[0] - b[2], b[0] - a[2]), lat = Math.max(0, a[1] - b[3], b[1] - a[3]);
   const mid = (a[1] + a[3] + b[1] + b[3]) / 4;
@@ -52,7 +52,7 @@ const boxKm = (a, b) => {
 mkdirSync(outDir, { recursive: true });
 const index = {};
 for (const [county, { id, list }] of byCounty) {
-  // 只留這個縣市的鄉鎮，再依縣市大小簡化（共用邊界一起簡化，鄰接處不會裂開）
+  // Keep this county's townships, then simplify by county size (shared borders simplify together, so no gaps)
   const sub = { ...topo, objects: { towns: { type: "GeometryCollection", geometries: list } } };
   const pre = simplify.presimplify(sub);
   const fc0 = topojson.feature(pre, pre.objects.towns);
@@ -73,7 +73,7 @@ for (const [county, { id, list }] of byCounty) {
     const keep = polys.filter((p) => p === main || boxKm(bbox(p[0]), mb) < ISLAND_KM);
     return { f, main, mb, keep };
   });
-  // 遠離其他鄉鎮的鄉鎮（例如金門的烏坵）放到角落小框
+  // Townships far from the rest (e.g. Wuqiu in Kinmen) go in a corner inset
   for (const t of towns) {
     const others = towns.filter((o) => o !== t);
     t.inset = !IN_PLACE.has(fix(t.f.properties.TOWNNAME)) && others.length > 0 && Math.min(...others.map((o) => boxKm(o.mb, t.mb))) > INSET_KM;

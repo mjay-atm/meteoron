@@ -1,4 +1,4 @@
-// 天氣頁面資料 API 的測試：用模擬的氣象署回應（欄位格式照 2026-12-22 實際抓到的資料）
+// Tests for the page data API, using mocked CWA responses (field layout matches real data fetched 2026-12-22)
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import worker from "../src/index.js";
@@ -124,7 +124,7 @@ test("次數限制", async () => {
   assert.equal(r.status, 429);
   assert.equal(r.headers.get("Retry-After"), "60");
   assert.equal((await get("/api/overview", undefined, e, "8.8.8.8")).status, 200, "別的 IP 不受影響");
-  // 有 Cloudflare 綁定時用綁定
+  // Use the Cloudflare rate-limit binding when present
   const limited = { ...env, API_LIMITER: { limit: async () => ({ success: false }) } };
   assert.equal((await get("/api/overview", undefined, limited, "7.7.7.7")).status, 429);
 });

@@ -1,12 +1,13 @@
 /**
- * 天氣頁面用的資料 API（/api/overview、/api/town）。
+ * Data API for the weather page (/api/overview, /api/town, /api/towns).
  *
- * 保護方式：
- *  1. 來源檢查：只接受本站頁面（或 ALLOWED_ORIGINS 列出的網域）發出的請求。
- *  2. 次數限制：每個 IP 每分鐘最多 RATE_LIMIT_PER_MIN 次（預設 60）。
- *     有設定 API_LIMITER（Cloudflare Rate Limiting 綁定）就用它，否則用 Worker 記憶體計數。
- *  3. 快取：整理好的結果先放記憶體與 Cloudflare 快取幾分鐘，氣象署原始資料也有快取。
- *     查詢參數只接受固定的縣市與鄉鎮名稱，所以不管多少人打開，打到氣象署的次數都有上限。
+ * Protection:
+ *  1. Origin check: only requests from this site's page (or origins in ALLOWED_ORIGINS).
+ *  2. Rate limit: at most RATE_LIMIT_PER_MIN requests per IP per minute (default 60).
+ *     Uses the API_LIMITER binding (Cloudflare Rate Limiting) if set, else an in-memory counter.
+ *  3. Cache: parsed results are cached in memory and the Cloudflare cache for a few minutes, and raw
+ *     CWA responses are cached too. Params accept only known county and township names, so CWA
+ *     traffic stays bounded no matter how many people open the page.
  */
 import {
   TOWNSHIP_DATASETS, COUNTIES, UserError, cwaFetch, get, arr, num, numClean,
@@ -14,7 +15,7 @@ import {
   parseCounty36h, distanceKm, round,
 } from "./cwa.js";
 
-const RESULT_TTL = 300; // 秒：整理好的 API 結果
+const RESULT_TTL = 300; // seconds: parsed API results
 const OBS_PARAMS = {
   WeatherElement: ["Weather", "Now", "WindDirection", "WindSpeed", "AirTemperature", "RelativeHumidity", "AirPressure", "DailyHigh", "DailyLow", "GustInfo", "Max10MinAverage", "UVIndex", "VisibilityDescription", "SunshineDuration"],
   GeoInfo: ["Coordinates", "CountyName", "TownName"],
@@ -75,9 +76,9 @@ function jsonRes(obj, status = 200, headers = {}) {
   });
 }
 
-// ===================== 來源檢查 =====================
+// ===================== Origin check =====================
 
-/** 本站網址 + ALLOWED_ORIGINS（以逗號或空白分隔，例如 "https://weather.example.com"） */
+/** This site's origin + ALLOWED_ORIGINS (comma- or space-separated, e.g. "https://weather.example.com") */
 export function allowedOrigins(env, url) {
   const extra = String(env.ALLOWED_ORIGINS || "")
     .split(/[\s,]+/).map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean);
@@ -85,11 +86,12 @@ export function allowedOrigins(env, url) {
 }
 
 /**
- * 瀏覽器發出的請求會帶 Origin、Sec-Fetch-Site 或 Referer。
- * - 帶了 Origin 就必須在允許清單裡。
- * - Sec-Fetch-Site 是 cross-site／same-site 時，Origin 必須在清單裡。
- * - 至少要有一個訊號證明來自允許的頁面；完全沒有的（例如別人寫的程式直接呼叫）拒絕。
- * 程式可以偽造標頭，所以這只擋掉其他網站直接嵌用；真正的上限靠次數限制與快取。
+ * Browser requests carry Origin, Sec-Fetch-Site or Referer.
+ * - If Origin is present it must be allowed.
+ * - If Sec-Fetch-Site is cross-site or same-site, Origin must be allowed.
+ * - At least one signal must show an allowed page; requests with none (e.g. scripts) are rejected.
+ * Scripts can forge headers, so this only stops other sites embedding the API; the real cap is
+ * the rate limit plus caching.
  */
 export function isAllowedRequest(request, allowed) {
   const origin = request.headers.get("Origin");
@@ -105,7 +107,7 @@ export function isAllowedRequest(request, allowed) {
   return false;
 }
 
-// ===================== 次數限制 =====================
+// ===================== Rate limit =====================
 
 const hits = new Map(); // ip -> { count, reset }
 
@@ -115,7 +117,7 @@ async function underLimit(request, env) {
     try {
       const { success } = await env.API_LIMITER.limit({ key: ip });
       return success;
-    } catch { /* 綁定出錯時改用記憶體計數 */ }
+    } catch { /* fall back to the in-memory counter if the binding fails */ }
   }
   const limit = Number(env.RATE_LIMIT_PER_MIN) > 0 ? Number(env.RATE_LIMIT_PER_MIN) : 60;
   const now = Date.now();
@@ -129,7 +131,7 @@ async function underLimit(request, env) {
   return h.count <= limit;
 }
 
-// ===================== 快取（記憶體 + Cloudflare 快取） =====================
+// ===================== Cache (memory + Cloudflare cache) =====================
 
 const memory = new Map(); // key -> { expires, body }
 const inflight = new Map();
@@ -149,10 +151,10 @@ async function cached(key, build, ctx) {
         remember(key, body, now + 60000);
         return body;
       }
-    } catch { /* 快取不可用時直接重算 */ }
+    } catch { /* recompute when the cache is unavailable */ }
   }
 
-  // 同一時間同一份資料只算一次
+  // Compute each key only once at a time
   if (inflight.has(key)) return inflight.get(key);
   const p = (async () => {
     const body = JSON.stringify(await build());
@@ -174,10 +176,10 @@ function remember(key, body, expires) {
   if (memory.size > 300) memory.delete(memory.keys().next().value);
 }
 
-/** 測試用：清掉記憶體裡的快取與計數 */
+/** For tests: clear the in-memory cache and counters */
 export function _resetForTests() { memory.clear(); hits.clear(); inflight.clear(); }
 
-// ===================== 全台總覽 =====================
+// ===================== Nationwide overview =====================
 
 export async function buildOverview(env, ctx) {
   const [week, p36, warn, warnDetail, obs] = await Promise.allSettled([
@@ -240,7 +242,7 @@ function firstStart(weekByCounty) {
   return null;
 }
 
-/** F-D0047-091：每個縣市的逐12小時預報 */
+/** F-D0047-091: 12-hourly forecast per county */
 export function parseWeek(data, now = new Date()) {
   const out = {};
   for (const g of arr(get(data, "records", "Locations"))) {
@@ -286,7 +288,7 @@ export function toIso(s) {
   return str.replace(" ", "T") + "+08:00";
 }
 
-/** 特報全文只取「概述」那段 */
+/** From the advisory text, keep only the summary section (概述) */
 export function summarizeWarning(text) {
   if (!text) return null;
   let t = String(text).trim();
@@ -294,7 +296,7 @@ export function summarizeWarning(text) {
   return first.replace(/^一、\s*概述[：:]\s*/, "").replace(/\s+/g, " ").slice(0, 300) || null;
 }
 
-/** 自動站（O-A0001-001）加上有人站（O-A0003-001，有最大十分鐘平均風與陣風）；有人站失敗時只用自動站 */
+/** Automatic stations (O-A0001-001) plus staffed stations (O-A0003-001, which add max 10-min mean wind and gust); automatic only if the staffed request fails */
 async function fetchStations(env, ctx) {
   const [auto, manned] = await Promise.allSettled([
     cwaFetch(env, ctx, "O-A0001-001", OBS_PARAMS, 300),
@@ -330,13 +332,13 @@ function nearestStations(stations, lat, lon, n) {
       ws: s.wind_speed_ms, wd: s.wind_direction_deg, p: s.air_pressure_hpa,
       rain: s.precipitation_today_mm, hi: s.daily_high_c, lo: s.daily_low_c,
       hiT: s.daily_high_time, loT: s.daily_low_time,
-      gust: windOf(s, "gust"), m10: windOf(s, "m10"),   // 只用這個測站自己的資料，沒有就是 null
+      gust: windOf(s, "gust"), m10: windOf(s, "m10"),   // this station's own data only; null when missing
       uv: s.uv_index, vis: s.visibility, sun: s.sunshine_hours,
       km: round(d, 1), time: s.obs_time,
     }));
 }
 
-// ===================== 縣市內各鄉鎮（逐 12 小時，畫地圖用） =====================
+// ===================== All townships in a county (12-hourly, for the map) =====================
 
 export async function buildTowns(env, ctx, county) {
   const ds = TOWNSHIP_DATASETS[county][1];
@@ -350,7 +352,7 @@ export async function buildTowns(env, ctx, county) {
   return { fetched: new Date().toISOString(), county, dataset: ds, towns };
 }
 
-// ===================== 鄉鎮逐三小時 =====================
+// ===================== Township 3-hourly =====================
 
 export async function buildTown(env, ctx, county, town) {
   const ds = TOWNSHIP_DATASETS[county][0];
@@ -366,12 +368,12 @@ export async function buildTown(env, ctx, county, town) {
   let pick = town ? towns.find((t) => t.n === town) : null;
   if (town && !pick) { const e = new UserError(`在${county}找不到「${town}」。`); e.status = 404; throw e; }
   if (!pick) {
-    // 沒指定鄉鎮：用縣市預報點最近的鄉鎮（通常是縣市政府所在地）
+    // No township given: use the one nearest the county forecast point (usually the county seat)
     let point = null;
     try {
       const w = parseWeek(await cwaFetch(env, ctx, "F-D0047-091", { LocationName: county, ElementName: ["天氣現象"] }, 3600));
       point = w[county];
-    } catch { /* 拿不到就用第一個 */ }
+    } catch { /* fall back to the first one */ }
     pick = point && point.lat != null
       ? towns.reduce((best, t) => (distanceKm(point.lat, point.lon, t.lat, t.lon) < distanceKm(point.lat, point.lon, best.lat, best.lon) ? t : best), towns[0])
       : towns[0];
@@ -401,7 +403,7 @@ export function taipeiDate(now = new Date()) {
   return new Date(now.getTime() + 8 * 3600000).toISOString().slice(0, 10);
 }
 
-/** F-D0047-0xx（3天）：逐小時溫度 + 每三小時一格 */
+/** F-D0047-0xx (3-day): hourly temperature + 3-hourly slots */
 export function parseTownDetail(data, townName, now = new Date()) {
   let loc = null;
   for (const g of arr(get(data, "records", "Locations"))) {
@@ -436,7 +438,7 @@ export function parseTownDetail(data, townName, now = new Date()) {
   };
 
   const slots = (ranges["天氣現象"] || [])
-    // 今天已經過去的時段也保留（頁面用半透明顯示當時最後一版預報），昨天以前的拿掉
+    // Keep today's past slots (the page dims them, showing the last forecast issued); drop anything before today
     .filter((r) => Date.parse(r.e) > todayStartMs)
     .sort((a, b) => a.ms - b.ms)
     .map((r) => {
