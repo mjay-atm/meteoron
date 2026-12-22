@@ -76,7 +76,7 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .tbl td.na{color:var(--soft);opacity:.5}
 .tbl td.cur{background:var(--card2);border-radius:10px;color:var(--ink)}
 .tbl .noon{border-left:1px solid var(--line)}
-.q{font-size:30px;font-weight:700;fill:var(--soft)}
+.q{font-size:44px;font-weight:700;fill:var(--soft)}
 .toggle.wide{position:relative;margin:10px 0 14px}
 .toggle.wide::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px solid var(--line)}
 .toggle.wide button{position:relative;background:var(--bg)}
@@ -503,7 +503,7 @@ function summary(t){
 
 /* ---------- 每三小時格子 ---------- */
 const COLS = ['00-03','03-06','06-09','09-12','12-15','15-18','18-21','21-24'];
-const QICON = '<text x="32" y="44" text-anchor="middle" class="q">?</text>';
+const QICON = '<text x="32" y="48" text-anchor="middle" class="q">?</text>';
 function gridDays(t){
   const today = dkey(nowIso()), days = [];
   for (let i = 0; i < 4; i++) {
@@ -525,8 +525,8 @@ function drawGrid(t){
       const x = by.get(s), hx = hist[s];
       let cls = k === 4 ? 'noon ' : '', body;
       if (x) { body = `<svg viewBox="0 0 64 64" aria-label="${esc(x.wx || '')}">${icon(x.wx, night)}</svg>${nv(x.pop,'%')}`; if (past) cls += 'past'; }
-      else if (past && hx) { body = `<svg viewBox="0 0 64 64" aria-label="${esc(hx[0] || '')}">${icon(hx[0], night)}</svg>${nv(hx[1],'%')}`; cls += 'past'; }
-      else if (past) { body = `<svg viewBox="0 0 64 64" aria-label="沒有預報資料">${QICON}</svg>—`; cls += 'na'; }
+      else if (s <= now && hx) { body = `<svg viewBox="0 0 64 64" aria-label="${esc(hx[0] || '')}">${icon(hx[0], night)}</svg>${nv(hx[1],'%')}`; cls += 'past'; }
+      else if (s <= now) { body = `<svg viewBox="0 0 64 64" aria-label="沒有預報資料">${QICON}</svg>—`; cls += 'na'; }
       else { body = '—'; cls += 'na'; }
       if (cur) cls += ' cur';
       h += `<td class="${cls.trim()}">${body}</td>`;
