@@ -63,6 +63,8 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 
 部署不會動到 Secrets，原本設定的 `CWA_API_KEY` 和 `MCP_SECRET` 會保留，連接器網址也不用改。程式一律改 repo，不要在 Cloudflare 的網頁編輯器改，否則下次部署會被蓋掉。
 
+對外只有目前部署的版本，個別版本沒有自己的網址（`wrangler.toml` 的 `preview_urls = false`）。
+
 > `wrangler.toml` 裡的 `name = "cwa-mcp"` 必須和 Cloudflare 上的 Worker 名稱一樣，不然部署會失敗。
 
 #### 確認部署成功
@@ -193,6 +195,8 @@ Cloudflare's UI changes now and then, so button names may differ slightly. Use S
 Every commit pushed to main then deploys automatically; the Worker's "Deployments" or "Builds" page shows which commit each deploy came from.
 
 Deploys leave secrets alone, so `CWA_API_KEY` and `MCP_SECRET` are kept and the connector URL does not change. Always change code in the repo, not in Cloudflare's web editor, or the next deploy will overwrite it.
+
+Only the current deployment is served; individual versions have no URL of their own (`preview_urls = false` in `wrangler.toml`).
 
 > `name = "cwa-mcp"` in `wrangler.toml` must match the Worker's name in Cloudflare, or the deploy fails.
 
