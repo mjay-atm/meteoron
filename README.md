@@ -131,8 +131,6 @@ npm test                 # 用模擬的氣象署資料測試 API、連接器、P
 npx wrangler dev         # 本機執行；需要 .dev.vars 裡放 CWA_API_KEY（.dev.vars 不會進 git）
 ```
 
-程式碼註解和 commit 訊息用英文，commit 遵循 [Conventional Commits 1.0.0](https://www.conventionalcommits.org/zh-hant/v1.0.0/)。這份 README 的中文和英文要同步更新。
-
 資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天與一週預報、F-C0032-001、O-A0001-001、O-A0003-001、W-C0033-001/002、A-B0062-001）。
 
 ---
@@ -263,7 +261,5 @@ npm install              # installs jsdom for the tests (tests only; not needed 
 npm test                 # tests the API, connector, Pages build and page start-up with mocked CWA data
 npx wrangler dev         # local run; needs CWA_API_KEY in .dev.vars (.dev.vars is not committed)
 ```
-
-Code comments and commit messages are in English; commits follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/). Keep the Chinese and English parts of this README in sync.
 
 Data source: CWA Open Data Platform (F-D0047-091, F-D0047 township 3-day and week forecasts, F-C0032-001, O-A0001-001, O-A0003-001, W-C0033-001/002, A-B0062-001).
