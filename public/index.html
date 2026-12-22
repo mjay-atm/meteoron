@@ -332,7 +332,12 @@ async function choose(c, town, how){
   loadingTown = st.town;
   if (how) $('stat').textContent = how;
   render();
-  if (town === '') { store.set({c, town:''}); return; }   // county only
+  if (town === '') {   // county only
+    store.set({c, town:''});
+    // Load the township list too, so the township menu is complete (it comes with /api/town)
+    if (!TOWNS.has(c)) loadTown(c, '').then(() => { if (seq === pickSeq) render(); }, () => {});
+    return;
+  }
   try {
     const d = await loadTown(c, town || '');
     if (seq === pickSeq) loadingTown = '';
@@ -903,8 +908,8 @@ ovReady = loadOverview();
 ovReady.then(() => {
   showErr('');
   render();
-  if (saved && saved.town === '') return;
-  return choose(st.c, st.town || undefined);
+  // A saved county-only pick stays county-only; choose() still loads the township list
+  return choose(st.c, saved && saved.town === '' ? '' : (st.town || undefined));
 }).then(() => { if (resume && resume.y) requestAnimationFrame(() => window.scrollTo(0, resume.y)); })
   .catch(e => { showErr(`資料載入失敗：${e.message}。請稍後按右上的 ↻ 再試一次。`); $('place').textContent = placeName(); });
 if (resume && saved) $('stat').textContent = '已更新到新版 · 沿用你選的地點';
