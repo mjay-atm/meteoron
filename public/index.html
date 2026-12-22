@@ -118,8 +118,8 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #tmap.wait{opacity:.45}
 .mapbox{border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.015);padding:10px;position:relative}
 #tmap{display:block;width:100%;height:auto;max-height:72vh;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-#tmap path{stroke:#0e1a26;stroke-width:1.6;stroke-linejoin:round;cursor:pointer;vector-effect:non-scaling-stroke;transition:fill .2s}
-#tmap path.on{stroke:#fff;stroke-width:2.4}
+#tmap>path{stroke:#0e1a26;stroke-width:1.6;stroke-linejoin:round;cursor:pointer;vector-effect:non-scaling-stroke;transition:fill .2s}
+#tmap>path.on{stroke:#fff;stroke-width:2.4}
 #tmap .frame{fill:none;stroke:var(--line);stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
 #tmap text{fill:#fff;font-weight:600;pointer-events:none;paint-order:stroke;stroke:rgba(10,20,30,.75);stroke-linejoin:round}
 #tmap .lab{pointer-events:none}
@@ -513,8 +513,8 @@ function drawMap(){
     if (t.f) frames += `<rect class="frame" x="${t.f[0]}" y="${t.f[1]}" width="${t.f[2]}" height="${t.f[3]}" rx="${u(6)}"/>`;
     specs.push({ t, v, on, r: t.r * px });     // r：這塊地方能放多大的標籤（像素）
   }
-  /* 標籤：每個鄉鎮都要有名稱。從選取的、面積大的開始放；擠的時候先換位置，
-     再改用短名（去掉鄉鎮市區）和小一點的字，最後還是放在原處，不會整個不見。 */
+  /* 標籤：每個鄉鎮都要有名稱（不寫鄉鎮市區字尾）。從選取的、面積大的開始放；擠的時候改用小一點的字，
+     再稍微移開，最後還是放在原處，不會整個不見。 */
   specs.sort((a, b) => (b.on - a.on) || (b.r - a.r));
   const boxes = [];
   const hit = (x0, y0, x1, y1) => boxes.some(q => x0 < q[2] - 2 && x1 > q[0] + 2 && y0 < q[3] - 2 && y1 > q[1] + 2);
@@ -523,7 +523,7 @@ function drawMap(){
     const cx = t.x * px, cy = t.y * px;      // 以螢幕像素計算
     const opt = [];
     for (const tight of [false, true]) {
-      const name = tight && t.n.length > 2 ? t.n.replace(/[鄉鎮市區]$/, '') : t.n;
+      const name = t.n.length > 2 ? t.n.replace(/[鄉鎮市區]$/, '') : t.n;   // 地圖上一律不寫鄉鎮市區字尾
       const nf = tight ? 10.5 : 12.5;
       let mw = 0, mh = 0, mtxt = '';
       if (st.mvar === 'wx') { mw = mh = tight ? 15 : 20; }
@@ -532,7 +532,7 @@ function drawMap(){
       opt.push({ name, nf, mw, mh, mtxt, w, h });
     }
     const [F, T] = opt, at = (o, dx, dy) => ({ ...o, x: cx + dx * o.w, y: cy + dy * o.h });
-    // 先原位、再原位短名，然後上下、左右稍微移開
+    // 先原位、再原位小字，然後上下、左右稍微移開
     const tries = [at(F,0,0), at(T,0,0), at(F,0,-.45), at(F,0,.45), at(T,0,-.5), at(T,0,.5), at(T,.6,0), at(T,-.6,0)];
     const pick = (on ? tries[0] : tries.find(c => !hit(c.x - c.w/2, c.y - c.h/2, c.x + c.w/2, c.y + c.h/2))) || tries[1];
     const { name, nf, mw, mh, mtxt, w, h, x, y } = pick;
