@@ -60,7 +60,8 @@ h2{font-size:20px;font-weight:900;margin:22px 0 10px;display:flex;justify-conten
 h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #chart{width:100%;height:230px;display:block}
 #chart text{font-size:11px;fill:var(--soft)}
-.tbl{margin-top:8px}
+.tbl{margin-top:8px;overflow:hidden}
+.tbl.anim{transition:height .45s cubic-bezier(.65,0,.35,1)}
 .tbl table{border-collapse:collapse;width:100%;table-layout:fixed;text-align:center}
 .tbl col.dc{width:48px}
 .tbl th{font-weight:500;color:var(--soft);padding:2px 0;font-size:11px;letter-spacing:-.2px;white-space:nowrap}
@@ -75,6 +76,13 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .tbl td.past{opacity:.42}
 .tbl td.na{color:var(--soft);opacity:.5}
 .tbl td.cur{background:var(--card2);border-radius:10px;color:var(--ink)}
+.tbl td[data-s]{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.tbl td.sel{box-shadow:inset 0 0 0 2px var(--acc);border-radius:10px;opacity:1}
+#chart .pick{transform-box:fill-box;transform-origin:center;animation:pop .28s ease-out}
+#chart .jump{animation:jump .32s cubic-bezier(.3,1.6,.5,1)}
+@keyframes pop{0%{transform:scale(.5)}70%{transform:scale(1.25)}100%{transform:scale(1)}}
+@keyframes jump{0%{opacity:0;transform:translateY(8px)}100%{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.tbl.anim{transition:none}#chart .pick,#chart .jump{animation:none}}
 .tbl .noon{border-left:1px solid var(--line)}
 .q{font-size:44px;font-weight:700;fill:var(--soft)}
 .toggle.wide{position:relative;margin:10px 0 14px}
@@ -234,7 +242,7 @@ const nv = (v, unit='') => v == null ? '—' : `${v}${unit}`;
 function dist(a,b){ const R=6371, r=x=>x*Math.PI/180, dLa=r(b[0]-a[0]), dLo=r(b[1]-a[1]); const h=Math.sin(dLa/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(h)); }
 
 /* ---------- 狀態 ---------- */
-const st = { c:'桃園市', town:'', view:'home', tab:'fc', nOpen:false, gOpen:false, slotS:null, mvar:'wx' };
+const st = { c:'桃園市', town:'', view:'home', tab:'fc', nOpen:false, gOpen:false, slotS:null, mvar:'wx', sel:null };
 let OV = null;               // /api/overview
 const TOWN = new Map();      // "縣市|鄉鎮" -> /api/town 結果
 const TOWNS = new Map();     // 縣市 -> [{n,lat,lon}]
@@ -284,6 +292,7 @@ const MANUAL = () => `手動選定 · 資料更新於 ${OV ? hm(OV.fetched) : '�
 let pickSeq = 0;
 async function choose(c, town, how){
   const seq = ++pickSeq;
+  st.sel = null;
   showErr('');
   st.c = c;
   st.town = town === undefined ? '' : town;
@@ -367,7 +376,14 @@ $('toHome').addEventListener('click', () => go('home'));
 $('tabFc').addEventListener('click', () => go('detail','fc'));
 $('tabObs').addEventListener('click', () => go('detail','obs'));
 $('nTog').addEventListener('click', () => { st.nOpen = !st.nOpen; render(); });
-$('gTog').addEventListener('click', () => { st.gOpen = !st.gOpen; render(); });
+$('gTog').addEventListener('click', toggleGrid);
+$('grid3').addEventListener('click', e => {
+  const td = e.target.closest('td[data-s]'); if (!td) return;
+  const v = +td.dataset.s; st.sel = st.sel === v ? null : v;
+  $('grid3').querySelectorAll('td.sel').forEach(x => x.classList.remove('sel'));
+  if (st.sel) td.classList.add('sel');
+  const t = TD(); if (t) drawChart(t, chartProg, true);
+});
 
 /* 全台時段：用所選縣市的逐 12 小時時段 */
 const slotList = () => (OV && OV.counties[st.c] ? OV.counties[st.c].periods : []);
@@ -447,7 +463,7 @@ function render(){
   $('noThree').textContent = st.town && !t ? '鄉鎮預報載入中…' : '選一個鄉鎮市區就能看每三小時預報。這裡顯示縣市預報。';
   if (t && st.tab==='fc' && st.view!=='home') {
     $('thPlace').textContent = t.town;
-    drawGrid(t); drawChart(t);
+    drawGrid(t); chartProg = st.gOpen ? 1 : 0; drawChart(t, chartProg);
     $('sumTxt').textContent = summary(t);
   }
 
@@ -515,7 +531,7 @@ function gridDays(t){
 function drawGrid(t){
   const days = gridDays(t), now = Date.now(), hist = loadHist(st.c, t.town);
   const by = new Map(t.slots.map(x => [Date.parse(x.s), x]));
-  const show = st.gOpen ? days.length : Math.min(2, days.length);
+  const show = days.length;
   let h = `<colgroup><col class="dc">${COLS.map(()=>'<col>').join('')}</colgroup><thead><tr><th></th><th colspan="4">上午</th><th colspan="4" class="noon">下午</th></tr><tr><th></th>${COLS.map((c,k)=>`<th${k===4?' class="noon"':''}>${c}</th>`).join('')}</tr></thead><tbody>`;
   for (let d = 0; d < show; d++) {
     const d0 = Date.parse(days[d] + 'T00:00:00+08:00'), iso0 = new Date(d0).toISOString();
@@ -529,64 +545,118 @@ function drawGrid(t){
       else if (s <= now) { body = `<svg viewBox="0 0 64 64" aria-label="沒有預報資料">${QICON}</svg>—`; cls += 'na'; }
       else { body = '—'; cls += 'na'; }
       if (cur) cls += ' cur';
-      h += `<td class="${cls.trim()}">${body}</td>`;
+      const tap = x || (s <= now && hx);
+      if (tap && st.sel === s) cls += ' sel';
+      h += `<td class="${cls.trim()}"${tap ? ` data-s="${s}"` : ''}>${body}</td>`;
     }
     h += '</tr>';
   }
   $('grid3').innerHTML = h + '</tbody>';
   $('gTog').hidden = days.length <= 2;
-  $('gTog').textContent = st.gOpen ? '收合 ⌃' : '展開 ⌄';
-  $('gTog').setAttribute('aria-expanded', String(st.gOpen));
+  setToggleText();
+  setGridHeight(false);
 }
+function setToggleText(){ $('gTog').textContent = st.gOpen ? '收合 ⌃' : '展開 ⌄'; $('gTog').setAttribute('aria-expanded', String(st.gOpen)); }
+/* 格子外框的高度：收合時只露出前兩天 */
+function gridHeight(open){
+  const tb = $('grid3'), rows = tb.querySelectorAll('tbody tr');
+  if (open || rows.length <= 2) return tb.offsetHeight;
+  const r = rows[1]; return r.offsetTop + r.offsetHeight + (tb.tHead ? 0 : 0);
+}
+function setGridHeight(animate){
+  const box = $('grid3').parentElement;
+  if (!animate) { box.classList.remove('anim'); box.style.height = gridHeight(st.gOpen) + 'px'; return; }
+  box.style.height = box.offsetHeight + 'px';
+  void box.offsetHeight;
+  box.classList.add('anim');
+  box.style.height = gridHeight(st.gOpen) + 'px';
+}
+/* 展開／收合：格子高度和折線圖時間軸一起漸進變化 */
+let chartProg = 0, chartAnim = 0;
+const ease = p => p < .5 ? 4*p*p*p : 1 - Math.pow(-2*p + 2, 3)/2;
+function toggleGrid(){
+  const t = TD(); st.gOpen = !st.gOpen; setToggleText();
+  if (!t) return render();
+  if (!st.gOpen && st.sel && dayIndex(new Date(st.sel).toISOString()) >= 2) {
+    st.sel = null; $('grid3').querySelectorAll('td.sel').forEach(x => x.classList.remove('sel'));
+  }
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  setGridHeight(!reduce);
+  const from = chartProg, to = st.gOpen ? 1 : 0, dur = reduce ? 0 : 450, t0 = performance.now(), id = ++chartAnim;
+  const step = now => {
+    if (id !== chartAnim) return;
+    const p = dur ? Math.min(1, (now - t0)/dur) : 1;
+    chartProg = from + (to - from)*ease(p);
+    drawChart(t, chartProg);
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+const dayIndex = iso => Math.round((Date.parse(dkey(iso)) - Date.parse(dkey(nowIso())))/864e5);
 
 /* ---------- 溫度折線圖：預設今明兩天，展開後到格子顯示的最後一天 ---------- */
-function chartSlots(t){
+function chartSlots(t, open){
   const F = FUT(t); if (!F.length) return [];
   const days = gridDays(t).filter(k => F.some(x => dkey(x.s) === k));
-  const last = st.gOpen ? days[days.length-1] : days[Math.min(1, days.length-1)];
+  const last = open ? days[days.length-1] : days[Math.min(1, days.length-1)];
   const end = Date.parse(last + 'T00:00:00+08:00') + 864e5;
   return F.filter(x => Date.parse(x.s) < end);
 }
 const svg = $('chart');
-function drawChart(t){
+/* prog：0 = 收合（今明兩天），1 = 展開；中間值用在動畫 */
+function drawChart(t, prog = 0, picked = false){
   const Wd = svg.clientWidth;
   const tm = new Map(t.temps.map(p => [Date.parse(p[0]), p[1]]));
-  const P = chartSlots(t).map(x => { const ms = Date.parse(x.s); let v = tm.get(ms); if (v == null && x.t) v = parseFloat(x.t); return { ms, v, pop: x.pop || 0, iso: x.s }; }).filter(p => p.v != null && !isNaN(p.v));
-  if (!Wd || P.length < 2) { svg.innerHTML = ''; return; }
-  const H = 230, L = 38, R = 16, tTop = 44, tBot = 116, bTop = 146, bBot = 196, n = P.length, step = (Wd-L-R)/(n-1);
-  const x = i => L + i*step;
-  const vals = P.map(p => p.v), lo = Math.min(...vals), hi = Math.max(...vals);
+  const toP = x => { const ms = Date.parse(x.s); let v = tm.get(ms); if (v == null && x.t) v = parseFloat(x.t); return { ms, v, pop: x.pop || 0, iso: x.s }; };
+  const P = chartSlots(t, true).map(toP).filter(p => p.v != null && !isNaN(p.v));
+  const nC = Math.min(P.length, chartSlots(t, false).map(toP).filter(p => p.v != null && !isNaN(p.v)).length);
+  if (!Wd || P.length < 2 || nC < 2) { svg.innerHTML = ''; return; }
+  const H = 230, L = 38, R = 16, tTop = 44, tBot = 116, bTop = 146, bBot = 196;
+  const span = (nC - 1) + (P.length - nC)*prog, step = (Wd-L-R)/span, right = Wd - R + 1;
+  const x = i => L + i*step, vis = i => x(i) <= right;
+  const range = n => { const v = P.slice(0, n).map(p => p.v); return [Math.min(...v), Math.max(...v)]; };
+  const [lc, hc] = range(nC), [le, he] = range(P.length);
+  const lo = lc + (le - lc)*prog, hi = hc + (he - hc)*prog;
   const y = v => tBot - (v-lo)/((hi-lo)||1)*(tBot-tTop);
-  let g = '';
+  const si = st.sel ? P.findIndex(p => p.ms === st.sel) : -1, sel = si >= 0 && vis(si) ? si : -1;
+  let g = `<defs><clipPath id="cv"><rect x="0" y="0" width="${right + 6}" height="${H}"/></clipPath></defs><g clip-path="url(#cv)">`;
   /* 日期分隔 */
   g += `<text x="${x(0)}" y="12" text-anchor="middle">${dayName(P[0].iso)}</text>`;
-  P.forEach((p,i) => { if (i && hr(p.iso) === 0) g += `<line x1="${x(i)}" x2="${x(i)}" y1="18" y2="${bBot}" stroke="#4a6077" stroke-dasharray="3 3"/><text x="${x(i)}" y="12" text-anchor="middle">${dayName(p.iso)}</text>`; });
-  /* 降雨機率底線 */
+  P.forEach((p,i) => { if (i && hr(p.iso) === 0 && vis(i)) g += `<line x1="${x(i)}" x2="${x(i)}" y1="18" y2="${bBot}" stroke="#4a6077" stroke-dasharray="3 3"/><text x="${x(i)}" y="12" text-anchor="middle">${dayName(p.iso)}</text>`; });
+  /* 降雨機率刻度 */
   [[100,bTop],[50,(bTop+bBot)/2],[0,bBot]].forEach(([v,yy]) => { g += `<line x1="${L-6}" x2="${Wd-R+6}" y1="${yy}" y2="${yy}" stroke="#263848" stroke-dasharray="2 3"/><text x="${L-10}" y="${yy+4}" text-anchor="end" style="font-size:10px">${v}%</text>`; });
+  /* 選取的時段：直線 */
+  if (sel >= 0) g += `<line x1="${x(sel)}" x2="${x(sel)}" y1="${y(P[sel].v)+8}" y2="${bBot}" stroke="#5aaee8" stroke-opacity=".55" stroke-width="1.5"/>`;
   /* 溫度 */
   const line = P.map((p,i) => (i?'L':'M') + x(i).toFixed(1) + ' ' + y(p.v).toFixed(1)).join(' ');
-  g += `<path d="${line} L${x(n-1)} ${tBot+14} L${x(0)} ${tBot+14} Z" fill="#5aaee8" opacity=".14"/><path d="${line}" fill="none" stroke="#5aaee8" stroke-width="2.2" stroke-linejoin="round"/>`;
+  g += `<path d="${line} L${x(P.length-1)} ${tBot+14} L${x(0)} ${tBot+14} Z" fill="#5aaee8" opacity=".14"/><path d="${line}" fill="none" stroke="#5aaee8" stroke-width="2.2" stroke-linejoin="round"/>`;
   const tEvery = Math.max(1, Math.ceil(28/step));
   P.forEach((p,i) => {
-    g += `<circle cx="${x(i)}" cy="${y(p.v)}" r="${i===0?4:3}" fill="#0f1a24" stroke="#5aaee8" stroke-width="2"/>`;
-    if (i % tEvery === 0) g += `<text x="${x(i)}" y="${y(p.v)-9}" text-anchor="middle" style="fill:#e6eef5;font-weight:500">${p.v}°</text>`;
+    if (!vis(i)) return;
+    if (i === sel) g += `<circle class="${picked ? 'pick' : ''}" cx="${x(i)}" cy="${y(p.v)}" r="6.5" fill="#0f1a24" stroke="#e6eef5" stroke-width="2.5"/>`;
+    else g += `<circle cx="${x(i)}" cy="${y(p.v)}" r="3.5" fill="#5aaee8"/>`;
+    if (i === sel || (i % tEvery === 0 && Math.abs(i - sel) >= tEvery)) g += `<text x="${x(i)}" y="${y(p.v)-(i===sel?13:9)}" text-anchor="middle" style="fill:#e6eef5;font-weight:${i===sel?700:500}">${p.v}°</text>`;
   });
-  /* 降雨機率長條，數字只在不會和旁邊重疊時顯示 */
+  /* 降雨機率：選取的時段一定顯示，其他只在不重疊時顯示 */
   const bw = Math.max(4, Math.min(14, step*.5));
-  let lastLabel = -1e9;
+  const shown = sel >= 0 ? [x(sel)] : [];
+  if (sel >= 0) g += `<text class="${picked ? 'jump' : ''}" x="${x(sel)}" y="${bTop-5}" text-anchor="middle" style="fill:#e6eef5;font-weight:700">${P[sel].pop}%</text>`;
   P.forEach((p,i) => {
-    const hgt = (bBot-bTop)*p.pop/100;
-    g += `<rect x="${x(i)-bw/2}" y="${bTop}" width="${bw}" height="${bBot-bTop}" fill="#1d2e3d" rx="2"/><rect x="${x(i)-bw/2}" y="${bBot-Math.max(2,hgt)}" width="${bw}" height="${Math.max(2,hgt)}" fill="#6fb7ef" opacity="${p.pop>=50?1:.65}" rx="2"/>`;
-    if (p.pop >= 30 && x(i) - lastLabel >= 34) { g += `<text x="${x(i)}" y="${bTop-5}" text-anchor="middle" style="fill:#6fb7ef;font-weight:700">${p.pop}%</text>`; lastLabel = x(i); }
+    if (!vis(i)) return;
+    const hgt = Math.max(2, (bBot-bTop)*p.pop/100);
+    g += `<rect x="${x(i)-bw/2}" y="${bTop}" width="${bw}" height="${bBot-bTop}" fill="#1d2e3d" rx="2"/><rect x="${x(i)-bw/2}" y="${bBot-hgt}" width="${bw}" height="${hgt}" fill="${i===sel?'#e6eef5':'#6fb7ef'}" opacity="${i===sel||p.pop>=50?1:.65}" rx="2"/>`;
+    if (i !== sel && p.pop >= 30 && shown.every(sx => Math.abs(x(i) - sx) >= 34)) { g += `<text x="${x(i)}" y="${bTop-5}" text-anchor="middle" style="fill:#6fb7ef;font-weight:700">${p.pop}%</text>`; shown.push(x(i)); }
   });
   /* 時間 */
   const xEvery = Math.max(1, Math.ceil(36/step));
-  P.forEach((p,i) => { if (i % xEvery === 0) g += `<text x="${x(i)}" y="${bBot+18}" text-anchor="middle">${String(hr(p.iso)).padStart(2,'0')}時</text>`; });
+  P.forEach((p,i) => { if (vis(i) && (i % xEvery === 0 || i === sel)) g += `<text x="${x(i)}" y="${bBot+18}" text-anchor="middle" style="${i===sel?'fill:#e6eef5;font-weight:700':''}">${String(hr(p.iso)).padStart(2,'0')}時</text>`; });
+  g += '</g>';
+  const lastVis = P.reduce((a, p, i) => vis(i) ? i : a, 0);
   svg.setAttribute('viewBox', `0 0 ${Wd} ${H}`);
-  svg.setAttribute('aria-label', `${t.town}從${dayName(P[0].iso)}${hr(P[0].iso)}時到${dayName(P[n-1].iso)}${hr(P[n-1].iso)}時的溫度曲線與每三小時降雨機率`);
+  svg.setAttribute('aria-label', `${t.town}從${dayName(P[0].iso)}${hr(P[0].iso)}時到${dayName(P[lastVis].iso)}${hr(P[lastVis].iso)}時的溫度曲線與每三小時降雨機率` + (sel >= 0 ? `，選取${dayName(P[sel].iso)}${hr(P[sel].iso)}時：${P[sel].v}度、降雨機率${P[sel].pop}%` : ''));
   svg.innerHTML = g;
 }
-const ro = new ResizeObserver(() => { const t = TD(); if (t && !$('threeH').hidden && !$('vDetail').hidden && st.tab==='fc') drawChart(t); }); ro.observe(svg);
+const ro = new ResizeObserver(() => { const t = TD(); if (t && !$('threeH').hidden && !$('vDetail').hidden && st.tab==='fc') { drawChart(t, chartProg); setGridHeight(false); } }); ro.observe(svg);
 
 /* ---------- 開始 ---------- */
 const saved = store.get();
