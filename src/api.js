@@ -11,7 +11,7 @@
  *     county and township names reach CWA, so its traffic stays bounded per Worker instance.
  */
 import {
-  TOWNSHIP_DATASETS, COUNTIES, UserError, cwaFetch, get, arr, num, numClean,
+  TOWNSHIP_DATASETS, COUNTIES, UserError, cwaFetch, get, arr, num, clean, numClean,
   normalizeCounty, normalizeName, parseStations, parseCountyHazards, parseHazardDetails,
   parseCounty36h, distanceKm, round,
 } from "./cwa.js";
@@ -27,6 +27,7 @@ const OBS_PARAMS = {
   GeoInfo: ["Coordinates", "CountyName", "TownName"],
 };
 const WEEK_ELEMENTS = ["天氣現象", "最高溫度", "最低溫度", "12小時降雨機率"];
+const TOWN_WEEK_ELEMENTS = [...WEEK_ELEMENTS, "風向", "風速"];
 const TOWN_ELEMENTS = ["溫度", "天氣現象", "3小時降雨機率", "風向", "風速", "相對濕度"];
 
 export async function handleApi(request, env, ctx, url) {
@@ -206,7 +207,7 @@ async function once(key, ttl, build, ctx) {
 async function cached(key, build, ctx) {
   const m = memory.get(key);
   const cache = typeof caches !== "undefined" && caches.default ? caches.default : null;
-  const cacheKey = new Request(`https://meteoron.internal/api-cache/${encodeURIComponent(key)}?v=1`);
+  const cacheKey = new Request(`https://meteoron.internal/api-cache/${encodeURIComponent(key)}?v=2`); // raise v when a result gains or loses fields
   if (cache && !(m && m.expires > Date.now())) {
     try {
       const hit = await cache.match(cacheKey);
@@ -301,7 +302,13 @@ function firstStart(weekByCounty) {
   return null;
 }
 
-/** F-D0047-091: 12-hourly forecast per county */
+/** CWA's own words for a wind value, without spaces ("3", ">=11", "<=1", "東北風"); null when missing */
+function windText(v) {
+  const s = String(clean(v) ?? "").replace(/\s+/g, "");
+  return s && s !== "-" ? s : null;
+}
+
+/** Week forecast, 12-hourly, per county (F-D0047-091) or township; ws (m/s), bf (Beaufort) and wd are set only when wind was asked for */
 export function parseWeek(data, now = new Date()) {
   const out = {};
   for (const g of arr(get(data, "records", "Locations"))) {
@@ -320,6 +327,8 @@ export function parseWeek(data, now = new Date()) {
           else if (elName === "最高溫度") p.hi = numClean(get(ev, "MaxTemperature"));
           else if (elName === "最低溫度") p.lo = numClean(get(ev, "MinTemperature"));
           else if (elName === "12小時降雨機率") p.pop = numClean(get(ev, "ProbabilityOfPrecipitation"));
+          else if (elName === "風速") { p.ws = windText(get(ev, "WindSpeed")); p.bf = windText(get(ev, "BeaufortScale")); }
+          else if (elName === "風向") p.wd = windText(get(ev, "WindDirection"));
           byStart.set(s, p);
         }
       }
@@ -421,11 +430,11 @@ export async function buildStations(env, ctx, county) {
 
 export async function buildTowns(env, ctx, county) {
   const ds = TOWNSHIP_DATASETS[county][1];
-  const data = await cwaFetch(env, ctx, ds, { ElementName: WEEK_ELEMENTS }, 600);
+  const data = await cwaFetch(env, ctx, ds, { ElementName: TOWN_WEEK_ELEMENTS }, 600);
   const byTown = parseWeek(data);
   const towns = {};
   for (const [n, t] of Object.entries(byTown)) {
-    towns[n] = { code: t.code, periods: t.periods.map(({ s, e, wx, hi, lo, pop }) => ({ s, e, wx, hi, lo, pop })) };
+    towns[n] = { code: t.code, periods: t.periods.map(({ s, e, wx, hi, lo, pop, ws = null, bf = null, wd = null }) => ({ s, e, wx, hi, lo, pop, ws, bf, wd })) };
   }
   if (Object.keys(towns).length === 0) throw new UserError("氣象署沒有回傳這個縣市的鄉鎮預報。");
   return { fetched: new Date().toISOString(), county, dataset: ds, towns };

@@ -180,6 +180,9 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #hNote{margin:6px 0 0;min-height:3.1em}
 .legend{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--soft);margin:8px 2px 0}
 .legend i{flex:1;height:8px;border-radius:4px}
+.legend.steps{display:grid;grid-template-columns:auto repeat(6,minmax(0,1fr));gap:3px 2px;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
+.legend.steps .k{text-align:left;margin-right:6px}
+.legend.steps .all{grid-column:1/-1;text-align:left;margin-top:3px;white-space:normal}
 .pick{font-size:14px;margin-top:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .pick svg{width:22px;height:22px}
 .pick b{margin-right:6px}
@@ -245,7 +248,7 @@ footer p{margin:0 0 6px}
       <h2><span id="mTitle">各行政區</span> <small>點鄉鎮切換</small></h2>
       <div class="ctl two">
         <select id="mTime" aria-label="預報時段"></select>
-        <select id="mVar" aria-label="顯示項目"><option value="wx">天氣狀況</option><option value="t">溫度</option><option value="pop">降雨機率</option></select>
+        <select id="mVar" aria-label="顯示項目"><option value="wx">天氣狀況</option><option value="t">溫度</option><option value="pop">降雨機率</option><option value="ws">風勢（m/s）</option></select>
       </div>
       <div class="mhd"><p class="cap" id="mCap"></p>
         <button class="btn" id="mPrev" type="button" aria-label="上一個時段">‹</button>
@@ -619,7 +622,7 @@ $('tmap').addEventListener('click', e => { const g = e.target.closest('[data-n]'
 let mapW = 0;
 window.addEventListener('resize', () => { const w = $('tmap').clientWidth; if (w && Math.abs(w - mapW) > 24 && st.view !== 'home' && st.tab === 'fc') drawMap(); });
 
-/* Colour ramps for temperature and rain chance (readable on the dark background) */
+/* Colour ramps for temperature and rain chance, colour steps for wind (readable on the dark background) */
 const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
 const ramp = (stops, v) => { if (v <= stops[0][0]) return stops[0][1]; for (let i = 1; i < stops.length; i++) if (v <= stops[i][0]) return mix(stops[i-1][1], stops[i][1], (v - stops[i-1][0]) / (stops[i][0] - stops[i-1][0])); return stops[stops.length-1][1]; };
 const TSTOPS = [[6,[52,86,160]],[12,[47,126,173]],[17,[46,150,140]],[22,[150,160,70]],[27,[210,140,60]],[32,[200,70,60]]];
@@ -635,6 +638,18 @@ function tempBar(lo, hi, min, max){
 }
 const PSTOPS = [[0,[44,64,86]],[30,[44,96,140]],[60,[52,130,200]],[100,[96,170,240]]];
 const rgb = c => `rgb(${c.join(',')})`;
+/* Forecast wind. CWA gives whole m/s up to ">=11", with the Beaufort number "<=1" to ">=6", so the map has six steps: [Beaufort, m/s, colour] */
+const WSTEPS = [['≤1','0–1',[43,86,78]],['2','2–3',[36,110,98]],['3','4–5',[38,134,118]],['4','6–7',[40,159,141]],['5','8–10',[56,186,166]],['≥6','≥11',[82,215,193]]];
+const NOWIND = '#33414f';
+const sign = s => String(s).replace('>=', '≥').replace('<=', '≤');
+/* The step of a speed; undefined without one */
+const windStep = ws => { const ms = parseFloat(String(ws).replace(/^[<>=]+/, '')); return isNaN(ms) ? undefined : WSTEPS[Math.min(Math.max(bft(ms), 1), 6) - 1]; };
+/* Direction the wind blows to, in degrees, from CWA's words such as 東北風 and 偏東風; null for any other wording */
+const windTo = wd => { const i = DIRS.indexOf(String(wd ?? '').replace(/^偏|風$/g, '')); return i < 0 ? null : (i * 45 + 180) % 360; };
+/* "東北風 5 m/s（3 級）"; empty when the response has no wind fields (an older API result) */
+const windTxt = v => v.ws === undefined ? '' : v.ws == null && !v.wd ? '風 —' : `${v.wd || '風'} ${v.ws == null ? '—' : sign(v.ws) + ' m/s'}${v.bf ? `（${sign(v.bf)} 級）` : ''}`;
+/* Arrow 16 units long at scale k, centred on the origin, pointing to the given bearing */
+const dart = (to, k, fill) => `<path transform="rotate(${to}) scale(${k})" d="M0 -8L5 6L0 3L-5 6Z" fill="${fill}" stroke="#0f1a24" stroke-width="1.5" stroke-linejoin="round"/>`;
 const BASE = '#3d5f85', BASE_ON = '#6fa8dc';
 
 function drawMap(){
@@ -649,20 +664,30 @@ function drawMap(){
   const u = v => v / px;                                                // screen pixels to coordinate units
   let paths = '', top = '', labs = '', frames = '';
   const specs = [];
+  const wind = st.mvar === 'ws';
+  let old = false, noWs = 0, noWd = 0, noNum = 0;   // wind only: response without wind fields; townships without a speed, without a direction, and with the speed left out
   for (const t of G.towns) {
     const f = mapTown(m, t.n), v = f && cur ? f.periods.find(p => p.s === cur.s) : null;
     const on = t.n === st.town;
     let fill = on ? BASE_ON : BASE;
     if (v && st.mvar === 't' && v.hi != null) fill = rgb(ramp(TSTOPS, (v.hi + (v.lo ?? v.hi)) / 2));
     if (v && st.mvar === 'pop' && v.pop != null) fill = rgb(ramp(PSTOPS, v.pop));
-    if (v && st.mvar !== 'wx' && on) fill = rgb(mix(fill.match(/\d+/g).map(Number), [255,255,255], .18));
-    const el = `<path d="${t.d}" fill="${fill}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on ? 'on' : ''}"><title>${esc(t.n)}${v ? ` ${esc(v.wx || '')} ${nv(v.lo)}–${nv(v.hi)}°C 降雨 ${nv(v.pop,'%')}` : ''}</title></path>`;
+    if (wind) {
+      const step = v && windStep(v.ws);
+      fill = step ? rgb(step[2]) : NOWIND;
+      if (v && v.ws === undefined) old = true;
+      else if (v) { noWs += v.ws == null; noWd += windTo(v.wd) == null; }
+    }
+    // Wind colours are read against the legend's steps, so the selected township keeps its own and relies on the outline
+    if (v && st.mvar !== 'wx' && !wind && on) fill = rgb(mix(fill.match(/\d+/g).map(Number), [255,255,255], .18));
+    const el = `<path d="${t.d}" fill="${fill}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on ? 'on' : ''}"><title>${esc(t.n)}${v ? ` ${esc(v.wx || '')} ${nv(v.lo)}–${nv(v.hi)}°C 降雨 ${nv(v.pop,'%')} ${esc(windTxt(v))}`.trimEnd() : ''}</title></path>`;
     if (on) top = el; else paths += el;   // draw the selected township last so neighbours do not cover its white outline
     if (t.f) frames += `<rect class="frame" x="${t.f[0]}" y="${t.f[1]}" width="${t.f[2]}" height="${t.f[3]}" rx="${u(6)}"/>`;
     specs.push({ t, v, on, r: t.r * px });     // r: room for a label in this area (pixels)
   }
   /* Labels: every township gets its name (without the 鄉/鎮/市/區 suffix). Place the selected and larger ones first;
-     when crowded, try a smaller font, then a small offset, and finally keep it in place so no name disappears. */
+     when crowded, try a smaller font, then a small offset, and finally keep it in place so no name disappears.
+     Wind has one more step before that: the arrow and the name on one line, without the speed. */
   specs.sort((a, b) => (b.on - a.on) || (b.r - a.r));
   const boxes = [];
   const hit = (x0, y0, x1, y1) => boxes.some(q => x0 < q[2] - 2 && x1 > q[0] + 2 && y0 < q[3] - 2 && y1 > q[1] + 2);
@@ -673,31 +698,53 @@ function drawMap(){
     for (const tight of [false, true]) {
       const name = t.n.length > 2 ? t.n.replace(/[鄉鎮市區]$/, '') : t.n;   // always drop the 鄉/鎮/市/區 suffix on the map
       const nf = tight ? 10.5 : 12.5;
-      let mw = 0, mh = 0, mtxt = '';
+      let mw = 0, mh = 0, mtxt = '', mf = 0;     // mark: width, height, text and its font size
       if (st.mvar === 'wx') { mw = mh = tight ? 15 : 20; }
+      else if (wind) { if (v && v.ws !== undefined) { mtxt = v.ws == null ? '—' : sign(v.ws); mf = tight ? 11 : 13.5; mh = tight ? 15 : 20; mw = mh + 2 + tw(mtxt, mf); } }
       else if (v) { mtxt = st.mvar === 't' ? (tight ? `${nv(v.hi)}°` : `${nv(v.lo)}–${nv(v.hi)}°`) : nv(v.pop, '%'); mh = tight ? 11 : 13.5; mw = tw(mtxt, mh); }
       const w = Math.max(mw, tw(name, nf)), h = mh + nf + 2;
-      opt.push({ name, nf, mw, mh, mtxt, w, h });
+      opt.push({ name, nf, mw, mh, mtxt, mf, w, h });
     }
     const [F, T] = opt, at = (o, dx, dy) => ({ ...o, x: cx + dx * o.w, y: cy + dy * o.h });
     // Try in place, then smaller in place, then small vertical and horizontal offsets
     const tries = [at(F,0,0), at(T,0,0), at(F,0,-.45), at(F,0,.45), at(T,0,-.5), at(T,0,.5), at(T,.6,0), at(T,-.6,0)];
-    const pick = (on ? tries[0] : tries.find(c => !hit(c.x - c.w/2, c.y - c.h/2, c.x + c.w/2, c.y + c.h/2))) || tries[1];
-    const { name, nf, mw, mh, mtxt, w, h, x, y } = pick;
+    let last = tries[1];
+    if (wind && T.mtxt) {
+      const S = { ...T, line: true, w: 14 + tw(T.name, T.nf), h: 13 };
+      tries.splice(6, 2, at(S,0,0), at(S,0,-.6), at(S,0,.6), at(S,.4,0), at(S,-.4,0));
+      last = at(S,0,0);
+    }
+    const pick = (on ? tries[0] : tries.find(c => !hit(c.x - c.w/2, c.y - c.h/2, c.x + c.w/2, c.y + c.h/2))) || last;
+    const { name, nf, mw, mh, mtxt, mf, w, h, x, y, line } = pick;
     boxes.push([x - w/2, y - h/2, x + w/2, y + h/2]);
     const top0 = y - h/2;
+    // Wind mark at (cx, cy), size d: an arrow, or a dot without a direction
+    const to = wind && v ? windTo(v.wd) : null;
+    const arrow = (cx, cy, d) => `<g transform="translate(${u(cx)} ${u(cy)})">${to == null ? `<circle r="${u(d * .22)}" fill="#fff" stroke="#0f1a24" stroke-width="${u(d * .1)}"/>` : dart(to, u(d / 16), '#fff')}</g>`;
+    if (line) {
+      noNum++;
+      labs += `<g class="lab">${arrow(x - w/2 + 6, y, 12)}<text x="${u(x - w/2 + 14)}" y="${u(y + nf * .36)}" font-size="${u(nf)}" stroke-width="${u(3)}">${esc(name)}</text></g>`;
+      continue;
+    }
     let mark = '';
     if (st.mvar === 'wx') mark = `<svg x="${u(x - mw/2)}" y="${u(top0)}" width="${u(mw)}" height="${u(mh)}" viewBox="0 0 64 64">${icon(v && v.wx, night)}</svg>`;
+    else if (wind && mtxt) mark = arrow(x - mw/2 + mh/2, top0 + mh/2, mh) + `<text x="${u(x - mw/2 + mh + 2)}" y="${u(top0 + mh/2 + mf * .36)}" font-size="${u(mf)}" stroke-width="${u(3)}">${esc(mtxt)}</text>`;
     else if (mtxt) mark = `<text x="${u(x)}" y="${u(top0 + mh * .85)}" font-size="${u(mh)}" text-anchor="middle" stroke-width="${u(3)}">${mtxt}</text>`;
     labs += `<g class="lab${on ? ' on' : ''}">${mark}<text x="${u(x)}" y="${u(top0 + mh + nf * .95)}" font-size="${u(nf)}" text-anchor="middle" stroke-width="${u(3)}">${esc(name)}</text></g>`;
   }
   svg.innerHTML = paths + top + frames + labs;
   svg.setAttribute('aria-label', `${st.c}各鄉鎮市區${cur ? periodName(cur) : ''}預報地圖`);
   const missing = G.towns.filter(t => !mapTown(m, t.n)).length;
-  $('mMsg').textContent = !m.fc ? (m.err || '鄉鎮預報載入中…') : missing ? `有 ${missing} 個鄉鎮沒有對到預報資料。` : '';
+  $('mMsg').textContent = !m.fc ? (m.err || '鄉鎮預報載入中…') : old ? '風的預報還沒準備好，請過幾分鐘按右上的 ↻ 再看。'
+    : (missing ? `有 ${missing} 個鄉鎮沒有對到預報資料。` : '') + (noWs ? `有 ${noWs} 個鄉鎮沒有風速預報（灰色）。` : '');
   $('mMsg').hidden = !$('mMsg').textContent;
   const leg = $('mLeg');
-  if (st.mvar === 't') { leg.hidden = false; leg.innerHTML = `<span>6°</span><i style="background:linear-gradient(90deg,${TSTOPS.map(s => rgb(s[1])).join(',')})"></i><span>32°</span>`; }
+  leg.classList.toggle('steps', wind);
+  if (wind) {
+    leg.hidden = !m.fc || old;
+    leg.innerHTML = `<span class="k"></span>${WSTEPS.map(s => `<i style="background:${rgb(s[2])}"></i>`).join('')}<span class="k">級</span>${WSTEPS.map(s => `<span>${s[0]}</span>`).join('')}<span class="k">m/s</span>${WSTEPS.map(s => `<span>${s[1]}</span>`).join('')}<span class="all">箭頭＝風吹去的方向${noWd ? '，圓點＝沒有風向' : ''}${noNum ? '。太擠的地方不標風速，看顏色或點一下' : ''}</span>`;
+  }
+  else if (st.mvar === 't') { leg.hidden = false; leg.innerHTML = `<span>6°</span><i style="background:linear-gradient(90deg,${TSTOPS.map(s => rgb(s[1])).join(',')})"></i><span>32°</span>`; }
   else if (st.mvar === 'pop') { leg.hidden = false; leg.innerHTML = `<span>0%</span><i style="background:linear-gradient(90deg,${PSTOPS.map(s => rgb(s[1])).join(',')})"></i><span>100%</span>`; }
   else leg.hidden = true;
 }
@@ -809,7 +856,7 @@ function drawStations(cur){
     const c = p.v == null ? null : rgb(ramp(V.stops, p.v)), at = `translate(${u(p.x)} ${u(p.y)})`;
     let g = p.sel ? `<circle r="${u(R + 4)}" fill="none" stroke="#fff" stroke-width="${u(2)}"/>` : '';
     if (!c) g += `<circle r="${u(R - 1)}" fill="#0f1a24" stroke="${rgb(GREY)}" stroke-width="${u(1.5)}"/>`;
-    else if (st.ovar === 'ws' && p.v >= 0.3 && p.s.wd != null) g += `<path transform="rotate(${(p.s.wd + 180) % 360}) scale(${u(1)})" d="M0 -8L5 6L0 3L-5 6Z" fill="${c}" stroke="#0f1a24" stroke-width="1.5" stroke-linejoin="round"/>`;
+    else if (st.ovar === 'ws' && p.v >= 0.3 && p.s.wd != null) g += dart((p.s.wd + 180) % 360, u(1), c);
     else g += `<circle r="${u(R)}" fill="${c}" stroke="#0f1a24" stroke-width="${u(1.8)}"/>`;
     dots += `<g transform="${at}">${g}</g>`;
   }
@@ -1179,7 +1226,7 @@ function render(){
     drawMap();
     const f = m && m.fc && st.town ? mapTown(m, st.town) : null, v = f && cur ? f.periods.find(p => p.s === cur.s) : null;
     $('mPick').innerHTML = v
-      ? `<b>${esc(st.town)}</b><svg viewBox="0 0 64 64" aria-hidden="true">${icon(v.wx, isNight(cur.s))}</svg><span>${md(cur.s)}(${wk(cur.s)}) ${dayPart(cur.s)} ${esc(v.wx || '')} ${nv(v.lo)}～${nv(v.hi)}°C · 降雨 <b style="color:var(--rain);margin:0">${nv(v.pop,'%')}</b></span>`
+      ? `<b>${esc(st.town)}</b><svg viewBox="0 0 64 64" aria-hidden="true">${icon(v.wx, isNight(cur.s))}</svg><span>${md(cur.s)}(${wk(cur.s)}) ${dayPart(cur.s)} ${esc(v.wx || '')} ${nv(v.lo)}～${nv(v.hi)}°C · 降雨 <b style="color:var(--rain);margin:0">${nv(v.pop,'%')}</b>${v.ws === undefined ? '' : `<br>${esc(windTxt(v))}`}</span>`
       : (m && m.fc ? '<span class="cap" style="margin:0">點地圖上的鄉鎮看它的預報。</span>' : '');
   }
 

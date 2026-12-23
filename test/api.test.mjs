@@ -57,9 +57,14 @@ test("towns：縣市內各鄉鎮的逐 12 小時預報（畫地圖用）", async
   assert.deepEqual(Object.keys(d.towns), ["桃園區", "中壢區", "大溪區"]);
   const p = d.towns["中壢區"].periods;
   assert.equal(p.length, 6);
-  assert.deepEqual(Object.keys(p[0]).sort(), ["e", "hi", "lo", "pop", "s", "wx"]);
+  assert.deepEqual(Object.keys(p[0]).sort(), ["bf", "e", "hi", "lo", "pop", "s", "wd", "ws", "wx"]);
   assert.equal(p[0].hi, 20); assert.equal(p[0].lo, 14); assert.equal(p[0].pop, 10);
   assert.equal(p[4].pop, null);
+  // Wind stays as CWA words it, so the strongest class (">= 11") is not lost; "-" and -99 become null
+  assert.deepEqual(p.map(({ ws, bf, wd }) => [ws, bf, wd]), [
+    ["4", "3", "東北風"], [">=11", ">=6", "偏北風"], ["1", "<=1", "西南風"], ["6", "4", "偏東風"], [null, null, null], ["2", "2", null],
+  ]);
+  assert.deepEqual(new URL(calls[0].url).searchParams.get("ElementName").split(",").slice(-2), ["風向", "風速"]);
   assert.equal(calls.length, 1);
   assert.ok(calls[0].url.includes("ElementName=") && calls[0].auth === KEY && !calls[0].url.includes(KEY));
   assert.equal((await get("/api/towns?county=火星")).status, 400);
