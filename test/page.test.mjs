@@ -19,8 +19,9 @@ const TAOYUAN = ["桃園區", "中壢區", "大溪區"];
  * pos: [lat, lon] to grant, or null to deny. version: { page, served } to test the update check.
  * periods: 12-hourly forecast periods that replace the mocked ones for every county and township.
  * now: () => ms, the page's clock.
+ * history: what /api/history returns, by station ID.
  */
-function openPage({ local = {}, session = {}, pos = null, version = null, periods = null, now = null } = {}) {
+function openPage({ local = {}, session = {}, pos = null, version = null, periods = null, now = null, history = null } = {}) {
   _resetForTests();
   const errors = [], navigations = [];
   const vc = new VirtualConsole();
@@ -39,6 +40,7 @@ function openPage({ local = {}, session = {}, pos = null, version = null, period
         if (u.pathname.startsWith("/geo/")) {
           try { return new Response(readFileSync(new URL("." + u.pathname, geoDir))); } catch { return new Response("nf", { status: 404 }); }
         }
+        if (history && u.pathname === "/api/history") return Response.json(history[u.searchParams.get("station")] || { error: "找不到這個測站。" }, { status: history[u.searchParams.get("station")] ? 200 : 404 });
         const res = await worker.fetch(new Request(u, { headers: { "Sec-Fetch-Site": "same-origin", "CF-Connecting-IP": "9.9.9.9" } }), env, { waitUntil() {} });
         if (!periods || !res.ok || !["/api/overview", "/api/towns"].includes(u.pathname)) return res;
         const data = await res.json();
@@ -245,6 +247,93 @@ test("頁面：午夜前打開、過了午夜切回來，日期名稱會更新",
   clock = tpe("2026-12-23T00:01");   // 6 minutes later, under the 10-minute refresh limit
   p.w.document.dispatchEvent(new p.w.Event("visibilitychange"));
   await p.until(() => labels(p).rows[0] === "今天凌晨 00:00–06:00");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+/** /api/history of one station: hourly columns that end at the last full hour. Columns not given stay empty. */
+function series(cols, ago = 0) {
+  const n = Object.values(cols)[0].length, end = Math.floor(Date.now() / 3600e3) - ago;
+  const at = (h) => new Date((h + 8) * 3600e3).toISOString().replace(/\.\d+Z$/, "+08:00");
+  const v = Object.fromEntries(["t", "rh", "ws", "wd", "p", "rain", "uv", "sun"].map((k) => [k, cols[k] || Array(n).fill(null)]));
+  return { since: at(end - n + 1), from: at(end - n + 1), hours: n, v };
+}
+/** Open the observation page for 中壢區, with 新屋 (467050) as the picked station */
+async function openObs(history) {
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, history: { 467050: history } });
+  await p.until(() => p.$("obT").textContent !== "—" && p.towns().length);
+  p.$("goObs").click();
+  await p.until(() => p.$("oSta").options.length === 4);
+  p.first = p.$("oName").textContent;
+  p.$("oSta").value = "467050";
+  p.$("oSta").dispatchEvent(new p.w.Event("change"));
+  await p.until(() => /新屋/.test(p.$("oName").textContent) && !p.$("hBox").classList.contains("stale"));
+  p.tap = (id, sel) => p.$(id).querySelector(sel).click();
+  p.stats = () => [...p.$("hStat").querySelectorAll("b")].map((b) => b.textContent);
+  return p;
+}
+
+test("observation page: stations on the map, the nearest one first, always 11 readings", async () => {
+  const p = await openObs(series({ t: [18, 19, 20] }));
+  assert.equal(p.first, "中壢測站", "the station nearest the township's forecast point");
+  assert.deepEqual([...p.$("oSta").querySelectorAll("optgroup")].map((g) => g.label).sort(), ["中壢區", "新屋區", "桃園區"].sort());
+  const map = p.$("omap");
+  assert.equal(map.querySelectorAll("path[data-n]").length, 13);
+  assert.equal(map.querySelectorAll(".lab > g").length, 4, "one mark per station");
+  assert.equal(map.querySelector("text.on").textContent, "新屋 18.5°", "the picked station is always labelled");
+  assert.ok([...map.querySelectorAll("text.tn")].every((t) => !/[鄉鎮市區]$/.test(t.textContent) || t.textContent.length === 2));
+  assert.equal(p.$("oKv").children.length, 11);
+  assert.equal(p.$("tmap").childElementCount, 0, "the forecast map is not loaded for this page");
+  p.$("oVar").value = "ws"; p.$("oVar").dispatchEvent(new p.w.Event("change"));
+  assert.equal(map.querySelector("text.on").textContent, "新屋 1.5");
+  assert.match(map.querySelector(".lab > g path").getAttribute("transform"), /^rotate\(300\)/, "a wind from 120° blows towards 300°");
+  // Tapping a township moves to it and to its own station
+  [...map.querySelectorAll("path[data-n]")].find((x) => x.dataset.n === "桃園區").dispatchEvent(new p.w.MouseEvent("click", { bubbles: true, clientX: -5000, clientY: -5000 }));
+  await p.until(() => p.$("town").value === "桃園區" && p.$("oName").textContent !== "新屋測站");
+  assert.match(p.$("oSub").textContent, /^桃園市桃園區/);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("observation history: the line breaks at missing hours and nothing is filled in", async () => {
+  const p = await openObs(series({ t: [18, 19, null, 21, 22, null, 17.4], ws: [1, 1, 1, 0, 1, null, 2], wd: [10, 350, 20, 0, 30, null, 200] }));
+  const line = p.$("hist").querySelector("path").getAttribute("d");
+  assert.equal(line.match(/M/g).length, 3);
+  assert.deepEqual(p.stats(), ["22.0°C", "17.4°C", "19.5°C"], "the mean uses the five known hours only");
+  assert.match(p.$("hStat").textContent, /缺測 2 小時/);
+  assert.match(p.$("hRead").textContent, /^最新 .* 17\.4°C$/);
+  p.$("hist").dispatchEvent(new p.w.KeyboardEvent("keydown", { key: "ArrowLeft" }));
+  p.$("hist").dispatchEvent(new p.w.KeyboardEvent("keydown", { key: "ArrowLeft" }));
+  assert.match(p.$("hRead").textContent, /缺測$/);
+  assert.deepEqual([...p.$("hRange").querySelectorAll("button")].map((b) => b.disabled), [false, true, true, true], "longer ranges wait for enough history");
+  p.tap("hEl", '[data-k="ws"]');
+  assert.equal(p.$("hist").querySelectorAll('circle[fill="#8fc4ea"]').length + p.$("hist").querySelectorAll('circle[fill="#e6eef5"]').length, 5, "a dot per hour with wind; none when calm or missing");
+  assert.equal(p.stats()[2], "北風", "directions either side of north count together");
+  p.tap("hEl", '[data-k="uv"]');
+  assert.match(p.$("hist").textContent, /沒有紫外線存檔/);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("observation history: rain is added up per period, with trace and missing hours named", async () => {
+  const n = 720, rain = Array(n).fill(0);
+  rain[n - 1] = 2.5; rain[n - 2] = "T"; rain[n - 30] = 7; rain[n - 40] = null;
+  const p = await openObs(series({ rain, t: Array(n).fill(20) }));
+  p.tap("hEl", '[data-k="rain"]');
+  assert.deepEqual(p.stats(), ["2.5 mm", "2.5 mm", "2 小時"]);
+  p.tap("hRange", '[data-i="3"]');
+  assert.deepEqual(p.stats(), ["9.5 mm", "7.0 mm", "3 小時"]);
+  assert.match(p.$("hStat").textContent, /缺測 1 小時/);
+  assert.match(p.$("hist").textContent, /每日合計/);
+  assert.ok(p.$("hist").querySelectorAll('path[fill="#6fb7ef"]').length <= 3, "days without rain have no bar");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("observation history: a failed request is reported and the readings stay", async () => {
+  const p = await openObs(undefined);
+  assert.match(p.$("hist").textContent, /歷史觀測暫時抓不到/);
+  assert.equal(p.$("oT").textContent, "18.5°C");
   assert.deepEqual(p.errors, []);
   p.close();
 });

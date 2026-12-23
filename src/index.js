@@ -5,6 +5,7 @@
  *   /api/overview     Nationwide county forecasts, observations and warnings (for the page)
  *   /api/town         3-hourly forecast and nearby stations for one township (for the page)
  *   /api/towns        Week forecast for every township in a county (for the page's map)
+ *   /api/stations     Current observations of every station in a county (for the page's map)
  *   /api/history      Saved hourly observations of one station (for the page)
  *   /mcp/<MCP_SECRET> Claude's CWA-MCP connector (behaviour unchanged)
  *

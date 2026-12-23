@@ -214,3 +214,23 @@ test("次數限制：IPv6 以 /64 網段計算", async () => {
 test("縣市名稱不接受物件內建屬性名", async () => {
   for (const c of ["constructor", "__proto__", "toString"]) assert.equal((await get(`/api/towns?county=${c}`)).status, 400, c);
 });
+
+test("stations: every station of the county with its own readings and position", async () => {
+  _resetForTests(); calls.length = 0;
+  const res = await get(`/api/stations?county=${encodeURIComponent("桃園市")}`);
+  assert.equal(res.status, 200);
+  const d = await res.json();
+  assert.deepEqual(d.stations.map((s) => s.st).sort(), ["中壢", "中德", "桃園", "新屋"].sort());
+  const xinwu = d.stations.find((s) => s.id === "467050");
+  assert.deepEqual([xinwu.lat, xinwu.lon, xinwu.tw, xinwu.t], [24.98, 121.12, "新屋區", 18.5]);
+  assert.equal(xinwu.gust.ms, 9.1);
+  assert.equal(d.stations.find((s) => s.st === "中壢").gust, null, "nothing is taken from another station");
+  assert.equal(d.sun.rise, "06:37");
+  const taipei = await (await get(`/api/stations?county=${encodeURIComponent("臺北市")}`)).json();
+  assert.equal(taipei.stations.find((s) => s.st === "壞站").t, null, "a station without readings stays on the list");
+  const n = calls.length;
+  await get(`/api/stations?county=${encodeURIComponent("桃園市")}`);
+  assert.equal(calls.length, n, "a repeated request comes from the cache");
+  assert.equal((await get("/api/stations?county=x")).status, 400);
+  assert.equal((await get(`/api/stations?county=${encodeURIComponent("桃園市")}`, {})).status, 403);
+});
