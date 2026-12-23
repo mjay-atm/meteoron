@@ -3,6 +3,8 @@
 // Skipped in Workers Builds, so a problem starting the runtime there cannot block a deploy; GitHub's test always runs it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const miniflare = process.env.WORKERS_CI ? null : await import("miniflare").catch(() => null);
@@ -18,11 +20,11 @@ test("workerd: cron saves observations and /api/history returns them", { skip: m
     "O-A0002-001": { Station: [{ StationName: "中壢", StationId: "C0C700", ObsTime: { DateTime: tw(hour) }, RainfallElement: { Past1hr: { Precipitation: "1.5" } } }] },
     "C-B0024-001": { location: [] },
   };
-  const mf = new miniflare.Miniflare({
-    modules: true,
-    modulesRules: [{ type: "ESModule", include: ["**/*.js"] }],
-    scriptPath: fileURLToPath(new URL("../src/index.js", import.meta.url)),
-    modulesRoot: fileURLToPath(new URL("..", import.meta.url)),
+  const src = fileURLToPath(new URL("../src/", import.meta.url));
+  const files = ["index.js", ...readdirSync(src).filter((f) => f !== "index.js")]; // the entry module comes first
+  const mf = new miniflare.Miniflare(miniflare.convertV4MiniflareOptions({
+    modules: files.map((f) => ({ type: "ESModule", path: join(src, f) })),
+    modulesRoot: src,
     compatibilityDate: "2026-12-01",
     bindings: { CWA_API_KEY: "FAKE" },
     durableObjects: { ARCHIVE: { className: "ObservationArchive", useSQLite: true } },
@@ -30,7 +32,7 @@ test("workerd: cron saves observations and /api/history returns them", { skip: m
       const records = samples[new URL(request.url).pathname.split("/").pop()];
       return new miniflare.Response(JSON.stringify({ success: "true", records }));
     },
-  });
+  }));
   try {
     const worker = await mf.getWorker();
     const run = await worker.scheduled({ cron: "5-40/5 * * * *" });
