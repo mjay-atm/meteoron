@@ -350,6 +350,7 @@ test("observation history: rain is added up per period, with trace and missing h
 test("observation history: a failed request is reported and the readings stay", async () => {
   const p = await openObs(undefined);
   assert.match(p.$("hist").textContent, /歷史觀測暫時抓不到/);
+  assert.match(p.$("hist").getAttribute("aria-label"), /歷史觀測暫時抓不到/, "screen readers get the message, not the last chart's label");
   assert.equal(p.$("oT").textContent, "18.5°C");
   assert.deepEqual(p.errors, []);
   p.close();

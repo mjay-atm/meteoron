@@ -922,7 +922,7 @@ function drawHistory(){
   const ri = open.reduce((a, ok, i) => (ok && i <= st.hr ? i : a), 0), N = RANGES[ri][0];
   $('hRange').querySelectorAll('button').forEach((b, i) => { b.disabled = !open[i]; b.classList.toggle('on', i === ri); b.setAttribute('aria-pressed', i === ri); });
   const blank = text => {
-    hGeom = null; st.hs = null;
+    hGeom = null; st.hs = null; svg.setAttribute('aria-label', `歷史觀測圖：${text}`);
     svg.innerHTML = `<text x="50%" y="${HH/2}" text-anchor="middle" style="font-size:14px">${esc(text)}</text>`;
     $('hStat').innerHTML = [0,1,2].map(() => '<div>&nbsp;<b class="na">-</b><small>&nbsp;</small></div>').join(''); $('hRead').innerHTML = '&nbsp;';
   };
