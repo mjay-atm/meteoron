@@ -1,5 +1,5 @@
 // Runs the Worker in Cloudflare's own runtime (workerd, installed with wrangler) to check what Node cannot:
-// the Durable Object binding, its SQLite storage and the cron handler.
+// the Durable Object binding, its SQLite storage, the cron handler and the redirect of a history file.
 // Skipped in Workers Builds, so a problem starting the runtime there cannot block a deploy; GitHub's test always runs it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -29,7 +29,18 @@ test("workerd: cron saves observations and /api/history returns them", { skip: m
     bindings: { CWA_API_KEY: "FAKE" },
     durableObjects: { ARCHIVE: { className: "ObservationArchive", useSQLite: true } },
     outboundService: (request) => {
-      const records = samples[new URL(request.url).pathname.split("/").pop()];
+      const url = new URL(request.url);
+      if (url.host === "storage.example") {
+        assert.ok(!url.search && !request.headers.has("Authorization"), "the key stays with CWA");
+        return new miniflare.Response(`<?xml version="1.0"?><cwaopendata xmlns="urn:cwa:gov:tw:cwacommon:0.1"><dataset><Station><StationId>C0C700</StationId><ObsTime><DateTime>${tw(hour - HOUR)}</DateTime></ObsTime><WeatherElement><AirTemperature>20.4</AirTemperature></WeatherElement></Station></dataset></cwaopendata>`);
+      }
+      if (url.pathname.includes("/getMetadata/")) {
+        return new miniflare.Response(JSON.stringify({ dataset: { resources: { resource: { data: { time: [{ DateTime: tw(hour - HOUR) }] } } } } }));
+      }
+      if (url.pathname.includes("/getData/")) {
+        return new miniflare.Response(null, { status: 302, headers: { Location: "https://storage.example/hour.xml" } });
+      }
+      const records = samples[url.pathname.split("/").pop()];
       return new miniflare.Response(JSON.stringify({ success: "true", records }));
     },
   }));
@@ -40,9 +51,9 @@ test("workerd: cron saves observations and /api/history returns them", { skip: m
     const res = await mf.dispatchFetch("http://localhost/api/history?station=C0C700", { headers: { "Sec-Fetch-Site": "same-origin" } });
     assert.equal(res.status, 200);
     const d = await res.json();
-    assert.equal(d.since, tw(hour));
-    assert.equal(d.v.t[0], 21.6);
-    assert.equal(d.v.rain[0], 1.5);
+    assert.equal(d.since, tw(hour - HOUR), "the previous hour comes from CWA's past file");
+    assert.deepEqual(d.v.t, [20.4, 21.6]);
+    assert.equal(d.v.rain[1], 1.5);
   } finally {
     await mf.dispose();
   }

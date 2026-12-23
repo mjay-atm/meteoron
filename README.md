@@ -81,9 +81,10 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 
 ### 逐時觀測存檔
 
-氣象署開放資料只提供有人氣象站的過去 30 天逐時資料，其他測站沒有歷史資料，所以由 Worker 自己存：
+氣象署開放資料只有有人氣象站提供過去 30 天的逐時資料，其他測站只有短期的過去檔案，所以由 Worker 自己存：
 
 - **排程**：每小時第 5 到 40 分，每 5 分鐘向氣象署查一次，存下全台每個測站的整點觀測（溫度、濕度、風、氣壓、雨量、紫外線、日照）。多數測站都過了整點後，那個小時就不再查。
+- **過去檔案**：每小時再從[短期過去資料下載 API](https://opendata.cwa.gov.tw/dist/opendata-history-swagger.html) 取全測站的整點檔（O-A0001-001），只補存檔裡缺的溫度、濕度、風、氣壓和雨量，例如開始存檔之前或排程漏掉的小時。檔案裡沒有日照和紫外線。氣象署的文件沒寫檔案保留多久，所以先補最近 24 小時，清單裡更早的檔案再每小時補一個。
 - **有人氣象站**：另外從 C-B0024-001 補過去 30 天。氣象署隔一兩天才公布，公布後以公布的數值為準；它的風向只有 16 方位，已存的度數會保留。
 - **缺測**：每一筆都是該測站自己的資料。沒有觀測就留空，不補值，也不取用其他測站。
 - **每小時雨量**：用測站的「過去 1 小時雨量」；沒有這項的測站，用它自己的當日累積雨量相減，前一小時缺資料時留空。
@@ -238,9 +239,10 @@ Only the current deployment is served; individual versions have no URL of their 
 
 ### Hourly observation archive
 
-CWA's open data has 30 days of hourly history for staffed stations only and none for the others, so the Worker keeps its own:
+CWA's open data has 30 days of hourly history for staffed stations only and just short-term past files for the others, so the Worker keeps its own:
 
 - **Schedule**: every 5 minutes from minute 5 to 40 of each hour, it asks CWA for the reading each station took on the hour (temperature, humidity, wind, pressure, rain, UV, sunshine). Once most stations have moved past the hour, it stops asking for that hour.
+- **Past files**: once an hour it also takes the hourly file of all stations (O-A0001-001) from CWA's [short-term history API](https://opendata.cwa.gov.tw/dist/opendata-history-swagger.html), only to fill in temperature, humidity, wind, pressure and rain missing from the archive, such as hours before it started or missed by the schedule. The files have no sunshine or UV. CWA's documentation does not say how long it keeps them, so the last 24 hours come first and any older file it lists follows at one an hour.
 - **Staffed stations**: the past 30 days are also copied from C-B0024-001. CWA publishes these a day or two later, and the published values then take precedence; its wind directions have only 16 points, so directions already saved in degrees are kept.
 - **Missing values**: every reading is the station's own. Where there is none, the hour stays empty: nothing is estimated or taken from another station.
 - **Hourly rain**: the station's own past-hour rainfall. Stations without it use the rise of their own total for the day, left empty when the previous hour is missing.
