@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { JSDOM, VirtualConsole } from "jsdom";
 import worker from "../src/index.js";
-import { installMockCwa } from "./fixtures.mjs";
+import { installMockCwa, samples } from "./fixtures.mjs";
 import { _resetForTests } from "../src/api.js";
 
 installMockCwa();
@@ -293,6 +293,23 @@ test("observation page: stations on the map, the nearest one first, always 11 re
   assert.match(p.$("oSub").textContent, /^桃園市桃園區/);
   assert.deepEqual(p.errors, []);
   p.close();
+});
+
+test("observation page: the caption says when station times differ and counts gaps in the shown element", async () => {
+  const s = samples["O-A0003-001"].records.Station[0], { ObsTime, WeatherElement } = s;
+  const show = (p, k) => { p.$("oVar").value = k; p.$("oVar").dispatchEvent(new p.w.Event("change")); return p.$("oCap").textContent; };
+  let p = await openObs(series({ t: [18, 19, 20] }));
+  assert.match(show(p, "t"), /^觀測：.+ · 4 個測站。/);
+  p.close();
+  try {
+    s.ObsTime = { DateTime: new Date(Date.parse(ObsTime.DateTime) + 28800e3 + 1200e3).toISOString().replace(/\.\d+Z$/, "+08:00") };
+    s.WeatherElement = { ...WeatherElement, RelativeHumidity: "-99" };
+    p = await openObs(series({ t: [18, 19, 20] }));
+    assert.match(show(p, "t"), /^各站觀測時間不同，最新 .+:20 · 4 個測站。/);
+    assert.match(show(p, "rh"), / · 4 個測站，1 個沒有溼度。/);
+    assert.deepEqual(p.errors, []);
+    p.close();
+  } finally { Object.assign(s, { ObsTime, WeatherElement }); }
 });
 
 test("observation history: the line breaks at missing hours and nothing is filled in", async () => {

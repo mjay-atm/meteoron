@@ -743,10 +743,10 @@ function tapTown(n){
 /* Map variables. Stops are [value, colour]; the legend uses the same stops */
 const GREY = [128,146,163];
 const OVARS = {
-  t:    { val: s => s.t, txt: v => `${fx(v)}°`, stops: TSTOPS.map(([v, c]) => [v, mix(c, [255,255,255], .22)]), leg: ['6°', '32°'] },
-  rh:   { val: s => s.rh, txt: v => `${v}%`, stops: [[40,[96,116,136]],[70,[92,152,200]],[100,[150,214,255]]], leg: ['40%', '100%'] },
-  ws:   { val: s => s.ws, txt: v => fx(v), stops: [[0,[120,142,162]],[5,[111,183,239]],[12,[224,241,255]]], leg: ['0', '12 m/s　箭頭＝吹向'] },
-  rain: { val: s => s.rain, txt: v => fx(v), stops: [[0,[120,142,162]],[10,[84,146,205]],[50,[111,190,250]],[200,[224,241,255]]], leg: ['0', '10', '50', '200 mm'] },
+  t:    { n: '氣溫', val: s => s.t, txt: v => `${fx(v)}°`, stops: TSTOPS.map(([v, c]) => [v, mix(c, [255,255,255], .22)]), leg: ['6°', '32°'] },
+  rh:   { n: '溼度', val: s => s.rh, txt: v => `${v}%`, stops: [[40,[96,116,136]],[70,[92,152,200]],[100,[150,214,255]]], leg: ['40%', '100%'] },
+  ws:   { n: '風速', val: s => s.ws, txt: v => fx(v), stops: [[0,[120,142,162]],[5,[111,183,239]],[12,[224,241,255]]], leg: ['0', '12 m/s　箭頭＝吹向'] },
+  rain: { n: '雨量', val: s => s.rain, txt: v => fx(v), stops: [[0,[120,142,162]],[10,[84,146,205]],[50,[111,190,250]],[200,[224,241,255]]], leg: ['0', '10', '50', '200 mm'] },
 };
 /* Legend: one gradient per pair of labels, so uneven stops still line up with their values */
 function legendHtml(v){
@@ -865,8 +865,9 @@ function drawObs(){
   drawStations(cur);
   $('oCard').classList.toggle('stale', !cur);
   if (!cur) return;
-  const times = list.map(x => x.time).filter(Boolean).sort(), latest = times[times.length - 1], none = list.filter(x => x.t == null).length;
-  $('oCap').textContent = `觀測：${stamp(latest)} · ${list.length} 個測站` + (none ? `，${none} 個沒有氣溫` : '') + '。測站重疊時，再點一次換下一個。';
+  const times = list.map(x => x.time).filter(Boolean).sort(), latest = times[times.length - 1];
+  const V = OVARS[st.ovar], none = list.filter(x => V.val(x) == null).length;
+  $('oCap').textContent = (times[0] === latest ? '觀測：' : '各站觀測時間不同，最新 ') + `${stamp(latest)} · ${list.length} 個測站` + (none ? `，${none} 個沒有${V.n}` : '') + '。測站重疊時，再點一次換下一個。';
   const byTown = new Map(); list.forEach(x => { if (!byTown.has(x.tw)) byTown.set(x.tw, []); byTown.get(x.tw).push(x); });
   $('oSta').innerHTML = [...byTown].map(([t, L]) => `<optgroup label="${esc(t)}">${L.map(x => `<option value="${esc(x.id)}">${esc(x.st)}</option>`).join('')}</optgroup>`).join('');
   $('oSta').value = cur.id; $('oVar').value = st.ovar;

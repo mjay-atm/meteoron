@@ -43,7 +43,7 @@ const station = (name, county, town, lat, lon, t) => ({
 });
 
 export const TOWNS = [["桃園區", 24.99572, 121.293452], ["中壢區", 24.965, 121.225], ["大溪區", 24.88, 121.29]];
-const samples = {
+export const samples = {
   "F-D0047-091": week([["桃園市", 24.99572, 121.293452], ["臺北市", 25.038, 121.564], ["屏東縣", 22.669, 120.488]]),
   "F-D0047-007": week(TOWNS),
   "F-C0032-001": { success: "true", records: { location: [{ locationName: "桃園市", weatherElement: [
