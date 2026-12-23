@@ -1049,7 +1049,7 @@ function drawHistory(){
   } else if (E.k === 'ws') {
     const blow = known.filter(p => p.wd != null && p.v >= 0.3), n = Array(8).fill(0); blow.forEach(p => n[Math.round(p.wd / 45) % 8]++);
     const k = n.indexOf(Math.max(...n));
-    $('hStat').innerHTML = tile('最大風速', val(max.v), `${wdTxt(max.wd, max.v)} ${when(max)}`) + tile('平均風速', val(mean), lack) + tile('最常吹', blow.length ? `${DIRS[k]}風` : '-', blow.length ? `占 ${Math.round(n[k] / blow.length * 100)}%` : '');
+    $('hStat').innerHTML = tile('最大風速', val(max.v), `${wdTxt(max.wd, max.v)} ${when(max)}`) + tile('平均風速', val(mean), lack) + tile('最常吹', blow.length ? `${DIRS[k]}風` : '-', !blow.length ? '' : blow.length < known.length / 2 ? `只有 ${blow.length} 小時有風向` : `占 ${Math.round(n[k] / blow.length * 100)}%`);
   } else $('hStat').innerHTML = tile('最高', val(max.v), when(max)) + tile('最低', val(min.v), when(min)) + tile('平均', val(mean), lack);
   const p = sel || newest;
   const reading = p.v == null ? '缺測'
