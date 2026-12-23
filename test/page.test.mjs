@@ -18,10 +18,11 @@ const TAOYUAN = ["桃園區", "中壢區", "大溪區"];
  * Open the page with optional saved storage and geolocation.
  * pos: [lat, lon] to grant, or null to deny. version: { page, served } to test the update check.
  * periods: 12-hourly forecast periods that replace the mocked ones for every county and township.
+ * towns: what /api/towns returns, by township name.
  * now: () => ms, the page's clock.
  * history: what /api/history returns, by station ID.
  */
-function openPage({ local = {}, session = {}, pos = null, version = null, periods = null, now = null, history = null } = {}) {
+function openPage({ local = {}, session = {}, pos = null, version = null, periods = null, towns: week = null, now = null, history = null } = {}) {
   _resetForTests();
   const errors = [], navigations = [];
   const vc = new VirtualConsole();
@@ -41,6 +42,7 @@ function openPage({ local = {}, session = {}, pos = null, version = null, period
           try { return new Response(readFileSync(new URL("." + u.pathname, geoDir))); } catch { return new Response("nf", { status: 404 }); }
         }
         if (history && u.pathname === "/api/history") return Response.json(history[u.searchParams.get("station")] || { error: "找不到這個測站。" }, { status: history[u.searchParams.get("station")] ? 200 : 404 });
+        if (week && u.pathname === "/api/towns") return Response.json({ towns: week });
         const res = await worker.fetch(new Request(u, { headers: { "Sec-Fetch-Site": "same-origin", "CF-Connecting-IP": "9.9.9.9" } }), env, { waitUntil() {} });
         if (!periods || !res.ok || !["/api/overview", "/api/towns"].includes(u.pathname)) return res;
         const data = await res.json();
@@ -247,6 +249,89 @@ test("頁面：午夜前打開、過了午夜切回來，日期名稱會更新",
   clock = tpe("2026-12-23T00:01");   // 6 minutes later, under the 10-minute refresh limit
   p.w.document.dispatchEvent(new p.w.Event("visibilitychange"));
   await p.until(() => labels(p).rows[0] === "今天凌晨 00:00–06:00");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+/** The forecast map in wind mode: per township its fill, arrow bearing (null for a dot, undefined without a mark) and texts */
+function windMap(p) {
+  p.$("mVar").value = "ws"; p.$("mVar").dispatchEvent(new p.w.Event("change"));
+  const fill = Object.fromEntries([...p.$("tmap").querySelectorAll("path[data-n]")].map((x) => [x.dataset.n.slice(0, 2), x.getAttribute("fill").replace(/\s/g, "")]));
+  return Object.fromEntries([...p.$("tmap").querySelectorAll("g.lab")].map((g) => {
+    const texts = [...g.querySelectorAll("text")].map((x) => x.textContent), dart = g.querySelector("path");
+    return [texts.at(-1), { fill: fill[texts.at(-1)], to: dart ? Number(/rotate\(([\d.]+)\)/.exec(dart.getAttribute("transform"))[1]) : g.querySelector("circle") ? null : undefined, speed: texts.length > 1 ? texts[0] : undefined }];
+  }));
+}
+const legendColors = (p) => [...p.$("mLeg").querySelectorAll("i")].map((i) => i.getAttribute("style").replace(/^background:|\s/g, ""));
+
+test("forecast map: wind shows each township's direction, speed and strength for the chosen period", async () => {
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } } });
+  await p.until(() => p.$("town").value === "中壢區");
+  p.$("goFc").click();
+  await p.until(() => p.$("mPick").textContent.includes("中壢區"));
+  let m = windMap(p);
+  const steps = legendColors(p);
+  assert.equal(new Set(steps).size, 6);
+  assert.deepEqual(m["中壢"], { fill: steps[2], to: 225, speed: "4" }, "a north-easterly blows towards 225°");
+  assert.equal(Object.keys(m).length, 13, "every township keeps its name");
+  assert.deepEqual([m["新屋"].to, m["新屋"].speed], [undefined, undefined], "no mark without a forecast");
+  assert.notEqual(m["新屋"].fill, steps[0]);
+  assert.match(p.$("mPick").textContent, /降雨 10%東北風 4 m\/s（3 級）$/);
+  assert.match(p.$("tmap").querySelector('[data-n="大溪區"] title').textContent, /東北風 4 m\/s（3 級）$/);
+
+  p.$("mNext").click(); m = windMap(p);
+  assert.deepEqual(m["中壢"], { fill: steps[5], to: 180, speed: "≥11" }, "CWA's open-ended top class is not a missing value");
+  assert.match(p.$("mPick").textContent, /偏北風 ≥11 m\/s（≥6 級）$/);
+  p.$("mNext").click(); m = windMap(p);
+  assert.deepEqual(m["中壢"], { fill: steps[0], to: 45, speed: "1" });
+  assert.match(p.$("mPick").textContent, /西南風 1 m\/s（≤1 級）$/);
+  assert.ok(!p.$("mLeg").textContent.includes("圓點"));
+
+  // Missing values are shown as missing
+  p.$("mNext").click(); p.$("mNext").click(); m = windMap(p);
+  assert.deepEqual([m["中壢"].to, m["中壢"].speed], [null, "—"]);
+  assert.ok(!steps.includes(m["中壢"].fill));
+  assert.match(p.$("mMsg").textContent, /有 3 個鄉鎮沒有風速預報/);
+  assert.match(p.$("mLeg").textContent, /圓點＝沒有風向/);
+  assert.match(p.$("mPick").textContent, /風 —$/);
+  p.$("mNext").click(); m = windMap(p);
+  assert.deepEqual(m["中壢"], { fill: steps[1], to: null, speed: "2" });
+  assert.match(p.$("mPick").textContent, /風 2 m\/s（2 級）$/);
+
+  // The other items keep their own legend
+  p.$("mVar").value = "t"; p.$("mVar").dispatchEvent(new p.w.Event("change"));
+  assert.equal(p.$("mLeg").textContent, "6°32°");
+  assert.ok(!p.$("mLeg").classList.contains("steps"));
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("forecast map: a response without wind fields (older API result) is explained, not drawn as missing wind", async () => {
+  const p = await openForecast(() => tpe("2026-12-22T23:10"), NIGHT_ISSUE);
+  const m = windMap(p);
+  assert.ok(Object.values(m).every((x) => x.to === undefined && x.speed === undefined));
+  assert.equal(p.$("tmap").querySelectorAll("circle").length, 0);
+  assert.match(p.$("mMsg").textContent, /風的預報還沒準備好/);
+  assert.ok(p.$("mLeg").hidden);
+  assert.match(p.$("mPick").textContent, /降雨 10%$/);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("forecast map: where townships are crowded, the wind label drops the speed but keeps the arrow and the name", async () => {
+  const names = JSON.parse(readFileSync(new URL("geo/H.json", geoDir))).towns.map((t) => t.n);
+  const period = { s: "2026-12-23T06:00:00+08:00", e: "2026-12-23T18:00:00+08:00", wx: "晴", hi: 20, lo: 15, pop: 0, ws: "9", bf: "5", wd: "偏東風" };
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, towns: Object.fromEntries(names.map((n) => [n, { code: "1", periods: [period] }])) });
+  Object.defineProperty(p.$("tmap"), "clientWidth", { value: 130 });
+  await p.until(() => p.$("town").value === "中壢區");
+  p.$("goFc").click();
+  await p.until(() => p.$("mPick").textContent.includes("中壢區"));
+  const m = Object.values(windMap(p));
+  assert.equal(m.length, names.length);
+  assert.ok(m.every((x) => x.to === 270));
+  const bare = m.filter((x) => x.speed === undefined).length;
+  assert.ok(bare > 0 && bare < m.length);
+  assert.match(p.$("mLeg").textContent, /不標風速/);
   assert.deepEqual(p.errors, []);
   p.close();
 });

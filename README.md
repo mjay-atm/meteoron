@@ -9,6 +9,7 @@
 用中央氣象署開放資料做的天氣頁面，和 Claude 的「CWA-MCP」連接器放在同一個 Cloudflare Worker 裡。
 
 - 打開頁面會詢問你的位置，挑最近的縣市和鄉鎮；不允許定位時可以用選單選。選過的地點記在這台裝置上。
+- 預報頁的各行政區地圖可切換天氣狀況、溫度、降雨機率和風勢。風勢的箭頭指向風吹去的方向，數字是風速（m/s），底色依風級分六階；氣象署的一週預報最強只寫到 ≥11 m/s（≥6 級）。
 - 觀測頁把縣市裡的每個測站畫在鄉鎮地圖上，點測站看它的讀數和歷史（溫度、溼度、風、雨量、氣壓、日照、紫外線；24 小時到 30 天）。
 - 每次打開都向氣象署抓最新資料：縣市一週與今明 36 小時預報、鄉鎮逐三小時與一週預報、最近測站的觀測、天氣警特報、日出日沒。
 - 氣象署授權碼只存在 Cloudflare 的 Secret 裡，不在這個 repo、不在頁面，也不會出現在任何回應裡。
@@ -167,6 +168,7 @@ npx wrangler dev         # 先跑測試再於本機執行；需要 .dev.vars 裡
 A weather page built on the Central Weather Administration (CWA) open data, served from the same Cloudflare Worker as Claude's CWA-MCP connector.
 
 - On open, the page asks for your location and picks the nearest county and township; without location access, pick from the menus. Your pick is remembered on this device.
+- The forecast page's township map switches between weather, temperature, rain chance and wind. Wind arrows point where the wind blows to, the number is the speed in m/s, and the colour has six steps by Beaufort number; CWA's week forecast goes no higher than ≥11 m/s (Beaufort ≥6).
 - The observation page puts every station of the county on a township map; tap one for its readings and history (temperature, humidity, wind, rain, pressure, sunshine, UV; 24 hours to 30 days).
 - Every visit fetches fresh CWA data: county week and 36-hour forecasts, township 3-hourly and week forecasts, the nearest station's observations, weather warnings, and sunrise/sunset.
 - The CWA key lives only in a Cloudflare secret: never in this repo, the page, or any response.

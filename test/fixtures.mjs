@@ -6,6 +6,7 @@ export const tIso = (ms) => new Date(ms + 8 * H).toISOString().replace(/\.\d+Z$/
 export const start12h = (() => { const tw = Date.now() + 8 * H; const d = tw - (tw % (24 * H)); const six = d + 6 * H, eighteen = d + 18 * H; const s = tw >= eighteen ? eighteen : tw >= six ? six : d - 6 * H; return s - 8 * H; })();
 const space = (ms) => tIso(ms).replace("T", " ").replace("+08:00", "");
 
+export const WIND = [["4", "3", "東北風"], [">= 11", ">= 6", "偏北風"], ["1", "<= 1", "西南風"], ["6", "4", "偏東風"], ["-", "-", "-"], ["2", "2", "-99"]];
 export function week(locations) {
   return { success: "true", records: { Locations: [{ DatasetDescription: "臺灣各縣市鄉鎮未來1週逐12小時天氣預報", LocationsName: "台灣", Location: locations.map(([name, lat, lon]) => ({
     LocationName: name, Geocode: "1", Latitude: String(lat), Longitude: String(lon),
@@ -14,6 +15,9 @@ export function week(locations) {
       { ElementName: "最低溫度", Time: [0, 1, 2, 3, 4, 5].map((i) => ({ StartTime: tIso(start12h + i * 12 * H), EndTime: tIso(start12h + (i + 1) * 12 * H), ElementValue: [{ MinTemperature: String(14 + i) }] })) },
       { ElementName: "12小時降雨機率", Time: [0, 1, 2, 3, 4, 5].map((i) => ({ StartTime: tIso(start12h + i * 12 * H), EndTime: tIso(start12h + (i + 1) * 12 * H), ElementValue: [{ ProbabilityOfPrecipitation: i < 3 ? "10" : "-" }] })) },
       { ElementName: "天氣現象", Time: [0, 1, 2, 3, 4, 5].map((i) => ({ StartTime: tIso(start12h + i * 12 * H), EndTime: tIso(start12h + (i + 1) * 12 * H), ElementValue: [{ Weather: i === 3 ? "多雲短暫雨" : "晴時多雲", WeatherCode: "02" }] })) },
+      // As CWA writes them: light, moderate, capped at both ends, and missing
+      { ElementName: "風速", Time: WIND.map(([ws, bf], i) => ({ StartTime: tIso(start12h + i * 12 * H), EndTime: tIso(start12h + (i + 1) * 12 * H), ElementValue: [{ WindSpeed: ws, BeaufortScale: bf }] })) },
+      { ElementName: "風向", Time: WIND.map(([, , wd], i) => ({ StartTime: tIso(start12h + i * 12 * H), EndTime: tIso(start12h + (i + 1) * 12 * H), ElementValue: [{ WindDirection: wd }] })) },
     ],
   })) }] } };
 }
