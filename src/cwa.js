@@ -1,9 +1,10 @@
 /**
  * CWA open-data API client and response parsing, shared by the MCP connector and the page API.
- * CWA_API_KEY is sent only in the Authorization header: never in the URL, responses or error messages.
+ * CWA_API_KEY is sent only to CWA, and never appears in responses, logs or error messages.
  */
 
 export const CWA_BASE = "https://opendata.cwa.gov.tw/api/v1/rest/datastore/";
+const HISTORY_BASE = "https://opendata.cwa.gov.tw/historyapi/v1/";
 export const SERVER_INFO = { name: "cwa-opendata", version: "1.1.0" };
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 export const MAX_TEXT = 60000;
@@ -27,11 +28,15 @@ export const COUNTIES = Object.keys(TOWNSHIP_DATASETS);
 export class UserError extends Error {}
 
 // ===================== CWA API client =====================
-// The key goes only in the Authorization header (a documented option): never in the URL, responses or error messages.
 
+function requireKey(env) {
+  if (!env.CWA_API_KEY) throw new UserError("伺服器還沒設定氣象署授權碼。請在 Cloudflare 的 Worker 設定 Secret「CWA_API_KEY」。");
+  return env.CWA_API_KEY;
+}
+
+/** Query one dataset. The key goes in the Authorization header (a documented option), never in the URL. */
 export async function cwaFetch(env, ctx, datasetId, params, cacheSeconds) {
-  const apiKey = env.CWA_API_KEY;
-  if (!apiKey) throw new UserError("伺服器還沒設定氣象署授權碼。請在 Cloudflare 的 Worker 設定 Secret「CWA_API_KEY」。");
+  const apiKey = requireKey(env);
   if (!/^[A-Z]-[A-Z]\d{4}-\d{3}$/.test(datasetId)) throw new UserError(`資料代碼格式不正確：${datasetId}`);
 
   const url = new URL(CWA_BASE + datasetId);
@@ -83,7 +88,73 @@ export async function cwaFetch(env, ctx, datasetId, params, cacheSeconds) {
   return data;
 }
 
+/**
+ * GET from the short-term history API; returns the body text, or null when there is no such file.
+ * This API documents the key only as a URL parameter, so the URL must never reach a log or an error message.
+ * A file is a redirect to CWA's public storage, followed here by hand so that the key stays with CWA.
+ */
+async function historyGet(env, path) {
+  const url = new URL(HISTORY_BASE + path);
+  url.searchParams.set("Authorization", requireKey(env));
+  let res, stored = false;
+  try {
+    res = await fetch(url.toString(), { redirect: "manual" });
+    const location = res.status >= 300 && res.status < 400 ? res.headers.get("Location") : null;
+    if (location) {
+      stored = true;
+      res = await fetch(new URL(location, HISTORY_BASE).toString());
+    }
+  } catch {
+    throw new UserError("連不上氣象署歷史 API。");
+  }
+  // The storage answers 403 for a file that is gone
+  if (res.status === 404 || (stored && res.status === 403)) return null;
+  if (!res.ok) throw new UserError(`氣象署歷史 API 回應錯誤：HTTP ${res.status}`);
+  return res.text();
+}
+
+/** Times of a dataset's past files, as CWA writes them ("2026-12-23T10:00:00+08:00") */
+export async function cwaHistoryTimes(env, datasetId) {
+  const body = await historyGet(env, `getMetadata/${datasetId}`);
+  let list;
+  try {
+    list = arr(get(JSON.parse(body), "dataset", "resources", "resource", "data", "time"));
+  } catch {
+    throw new UserError("氣象署歷史 API 的檔案清單不是 JSON。"); // no detail: the list can hold URLs with the key
+  }
+  return list.map((t) => get(t, "DateTime"));
+}
+
+/** The past file of one time ("yyyy-MM-ddTHH:mm:ss", Taiwan time), always XML; null when CWA no longer has it */
+export async function cwaHistoryFile(env, datasetId, time) {
+  const xml = await historyGet(env, `getData/${datasetId}/${time.replace(/[-T:]/g, "/")}`);
+  return xml == null ? null : parseXml(xml);
+}
+
 // ===================== Response parsing =====================
+
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+/** CWA's XML files -> the same shape as its JSON: text stays a string, repeated tags become an array, attributes are dropped */
+export function parseXml(xml) {
+  const root = {}, stack = [{ node: root }];
+  let text = "";
+  for (const [, comment, close, name, empty, chars] of xml.matchAll(/(<!--[^]*?-->|<[?!][^>]*>)|<(\/?)([\w:.-]+)[^>]*?(\/?)>|([^<]+)/g)) {
+    if (comment) continue;
+    if (chars !== undefined) { text += chars; continue; }
+    if (!close) { stack.push({ name, node: {} }); text = ""; }
+    if (!close && !empty) continue;
+    const { name: tag, node } = stack.pop();
+    if (tag !== name || !stack.length) throw new UserError("氣象署回傳的內容不是完整的 XML。");
+    const value = Object.keys(node).length ? node : text.trim().replace(/&(\w+);/g, (m, e) => ENTITIES[e] ?? m);
+    const parent = stack[stack.length - 1].node;
+    if (!Object.hasOwn(parent, tag)) parent[tag] = value;
+    else if (Array.isArray(parent[tag])) parent[tag].push(value);
+    else parent[tag] = [parent[tag], value];
+    text = "";
+  }
+  if (stack.length !== 1) throw new UserError("氣象署回傳的內容不是完整的 XML。");
+  return root;
+}
 
 /** Case-insensitive field lookup: get(obj, "records", "Locations") */
 export function get(obj, ...path) {

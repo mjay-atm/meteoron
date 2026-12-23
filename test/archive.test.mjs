@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { ObservationArchive, importRows, rainRows, toColumns, weatherRows } from "../src/archive.js";
 import worker from "../src/index.js";
 import { _resetForTests } from "../src/api.js";
+import { parseXml } from "../src/cwa.js";
 import { installMockCwa } from "./fixtures.mjs";
 
 const HOUR = 3600e3;
@@ -37,11 +38,34 @@ const gauge = (id, ms, mm) => ({ StationName: id, StationId: id, ObsTime: { Date
 const staffedDay = (id, times) => ({ station: { StationID: id }, stationObsTimes: { stationObsTime: times.map(([ms, v]) => ({
   DateTime: tw(ms), weatherElements: { AirPressure: "1020.0", AirTemperature: "15.5", RelativeHumidity: "72", WindSpeed: "1.9", WindDirection: "X,X", Precipitation: "0.0", SunshineDuration: "0.0", ...v } })) } });
 
-/** Mock CWA: handlers by dataset ID; everything else is empty */
-function mockCwa(handlers) {
+const xmlOf = (v) => (typeof v !== "object" ? String(v) : Object.entries(v).map(([k, x]) => [x].flat().map((y) => `<${k}>${xmlOf(y)}</${k}>`).join("\n")).join(""));
+const hourFile = (stations) => `<?xml version="1.0" encoding="UTF-8"?>\n<cwaopendata xmlns="urn:cwa:gov:tw:cwacommon:0.1">${xmlOf({ identifier: "x", dataset: { Station: stations } })}</cwaopendata>\n`;
+
+/**
+ * Mock CWA: handlers by dataset ID; everything else is empty. `files` is the history API: hour (ms) -> its XML,
+ * or null for a listed file that is gone. As at CWA, a file is a redirect to another host.
+ */
+function mockCwa(handlers, files = new Map()) {
   const calls = [];
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, init) => {
     const u = new URL(url), id = u.pathname.split("/").pop();
+    if (u.host === "storage.example") {
+      calls.push({ id: "storage", url: u.href, headers: init?.headers });
+      const xml = files.get(Number(id));
+      return new Response(xml ?? "", { status: xml == null ? 403 : 200 });
+    }
+    if (u.pathname.startsWith("/historyapi/")) {
+      if (u.pathname === "/historyapi/v1/getMetadata/O-A0001-001") {
+        calls.push({ id: "files" });
+        const time = [...files.keys()].map((ms) => ({ DateTime: tw(ms), ProductURL: "" }));
+        return new Response(JSON.stringify({ dataset: { resources: { resource: { data: { time } } } } }));
+      }
+      const [, dataset, y, mo, d, h, mi, sec] = u.pathname.match(/^\/historyapi\/v1\/getData\/([^/]+)\/(\d+)\/(\d+)\/(\d+)\/(\d+)\/(\d+)\/(\d+)$/);
+      assert.equal(dataset, "O-A0001-001"); assert.equal(init.redirect, "manual"); assert.equal(u.searchParams.get("Authorization"), "FAKE");
+      const time = `${y}-${mo}-${d}T${h}:${mi}:${sec}+08:00`;
+      calls.push({ id: "file", time });
+      return new Response(null, { status: 302, headers: { Location: `https://storage.example/${Date.parse(time)}` } });
+    }
     calls.push({ id, params: Object.fromEntries(u.searchParams) });
     const records = handlers[id] ? handlers[id](u.searchParams) : {};
     if (records instanceof Response) return records;
@@ -83,9 +107,9 @@ test("collect: saves only on-the-hour readings, then stops asking for that hour"
   assert.deepEqual([got.v.t[0], got.v.rh[0], got.v.ws[0], got.v.wd[0], got.v.p[0], got.v.rain[0]], [21.6, 70, 0.5, 259, 1005.4, 2.5]);
   shown = T10 + 10 * 60e3;
   await a.collect(T10 + 25 * 60e3); // most stations have moved on: the hour is finished
-  const n = calls.filter((c) => c.id !== "C-B0024-001").length;
+  const live = () => calls.filter((c) => c.id.startsWith("O-")).length, n = live();
   await a.collect(T10 + 30 * 60e3);
-  assert.equal(calls.filter((c) => c.id !== "C-B0024-001").length, n, "no more requests for this hour");
+  assert.equal(live(), n, "no more requests for this hour");
   assert.equal(a.history("C0C700", T10).hours, 1, "10:10 is not saved");
 });
 
@@ -108,6 +132,74 @@ test("collect: one failing dataset does not stop the others", needsSqlite, async
   const r = await quiet(() => a.collect(T10 + 10 * 60e3));
   assert.equal(r.weather, "failed");
   assert.equal(a.history("C0C700", T10).v.rain[0], 1);
+});
+
+test("XML files read into the same shape as the JSON API", () => {
+  const s = station("C0C700", T10, -1.5);
+  const got = parseXml(hourFile([s, station("C0C480", T10, 21)])).cwaopendata.dataset.Station;
+  assert.equal(got.length, 2);
+  assert.deepEqual(weatherRows({ records: { Station: got } })[0], weatherRows({ records: { Station: [s] } })[0]);
+  assert.deepEqual(parseXml("<a><!-- <b> --><b x='1'/><c>1 &lt; 2 &amp; 3</c></a>"), { a: { b: "", c: "1 < 2 & 3" } });
+  assert.throws(() => parseXml("<a><b>1</b>"));
+  assert.throws(() => parseXml("<a></b>"));
+});
+
+test("files: past hours of every station are copied once, oldest first, and only fill gaps", needsSqlite, async () => {
+  const { a } = make();
+  const files = new Map();
+  for (let i = 24; i >= 0; i--) files.set(T10 - i * HOUR, hourFile([station("C0C700", T10 - i * HOUR, 10 + i / 10), station("C0C480", T10 - (i + 1) * HOUR, 5)]));
+  files.set(T10 - 20 * HOUR, null); // listed, but gone
+  a.save([{ sid: "C0C700", time: tw(T10 - 2 * HOUR), ta: 300, r1: 15 }], a.constructor.UPSERT); // collected live
+  const calls = mockCwa({}, files);
+  const fetched = () => calls.filter((c) => c.id === "file").map((c) => c.time);
+  await a.collect(T10 + 5 * 60e3);
+  assert.deepEqual(fetched(), [24, 23, 22, 21].map((i) => tw(T10 - i * HOUR)));
+  for (let m = 10; m <= 40; m += 5) await a.collect(T10 + m * 60e3);
+  assert.equal(fetched().length, 24, "24 past hours, each asked for once; the current hour is left to the live collection");
+  assert.equal(new Set(fetched()).size, 24);
+  const h = a.history("C0C700", T10);
+  assert.equal(h.since, tw(T10 - 24 * HOUR));
+  assert.equal(h.hours, 24);
+  assert.equal(h.v.t[0], 12.4);
+  assert.equal(h.v.t[4], null, "the hour whose file is gone stays empty");
+  assert.deepEqual([h.v.t[22], h.v.rain[22], h.v.rh[22]], [30, 1.5, 70], "live values stay, missing ones are filled");
+  assert.equal(a.history("C0C480", T10).since, null, "a reading from another hour is not saved");
+  assert.ok(calls.filter((c) => c.id === "storage").every((c) => !JSON.stringify(c).includes("FAKE")), "the key stays with CWA");
+  const lists = calls.filter((c) => c.id === "files").length;
+  await a.collect(T10 + 45 * 60e3);
+  assert.equal(calls.filter((c) => c.id === "files").length, lists, "nothing is missing: CWA is not asked again this hour");
+});
+
+test("files: anything older than a day follows at one file an hour", needsSqlite, async () => {
+  const { a } = make();
+  const files = new Map();
+  for (let i = 30; i >= 1; i--) files.set(T10 - i * HOUR, hourFile([station("C0C700", T10 - i * HOUR, 20)]));
+  const calls = mockCwa({}, files);
+  for (let m = 5; m <= 40; m += 5) await a.collect(T10 + m * 60e3);
+  const fetched = () => calls.filter((c) => c.id === "file").map((c) => c.time);
+  assert.equal(fetched().length, 24);
+  files.set(T10, hourFile([station("C0C700", T10, 20)]));
+  for (const m of [5, 6, 10, 15]) await a.collect(T10 + HOUR + m * 60e3);
+  assert.deepEqual(fetched().slice(24), [T10, T10 - 25 * HOUR].map(tw));
+});
+
+test("files: a failure is reported without the key and tried again", needsSqlite, async () => {
+  const { a } = make();
+  const files = new Map([[T10 - HOUR, "<html>busy</html>"]]);
+  mockCwa({}, files);
+  const errors = [], e = console.error; console.error = (x) => errors.push(JSON.stringify(x));
+  try {
+    assert.equal((await a.collect(T10 + 5 * 60e3)).files, "failed");
+    globalThis.fetch = async (url) => { throw new Error(`cannot reach ${url}`); };
+    assert.equal((await a.collect(T10 + 10 * 60e3)).files, "failed");
+    globalThis.fetch = async (url) => new Response(`not JSON ${url}`);
+    assert.equal((await a.collect(T10 + 15 * 60e3)).files, "failed");
+  } finally { console.error = e; }
+  assert.ok(errors.length >= 3 && !errors.join().includes("FAKE"), errors.join("\n"));
+  files.set(T10 - HOUR, hourFile([station("C0C700", T10 - HOUR, 20)])); // a file with a single station is not an array
+  mockCwa({}, files);
+  assert.equal((await a.collect(T10 + 20 * 60e3)).files, 1);
+  assert.equal(a.history("C0C700", T10).v.t[0], 20);
 });
 
 test("import: staffed history arrives in batches, keeps saved wind degrees, and is not fetched twice", needsSqlite, async () => {
@@ -187,5 +279,5 @@ test("the cron run reaches the archive", needsSqlite, async () => {
   const calls = mockCwa({});
   const env = { ARCHIVE: { idFromName: (n) => n, get: () => ({ fetch: (url, init) => a.fetch(new Request(url, init)) }) } };
   await worker.scheduled({}, env, {});
-  assert.deepEqual([...new Set(calls.map((c) => c.id))].sort(), ["C-B0024-001", "O-A0001-001", "O-A0002-001", "O-A0003-001"]);
+  assert.deepEqual([...new Set(calls.map((c) => c.id))].sort(), ["C-B0024-001", "O-A0001-001", "O-A0002-001", "O-A0003-001", "files"]);
 });

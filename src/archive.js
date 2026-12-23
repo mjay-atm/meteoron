@@ -1,17 +1,18 @@
 /**
  * Hourly observation archive for every CWA weather station, kept in one Durable Object (SQLite).
  *
- * CWA's open data has 30 days of hourly history for staffed stations only, so the hourly
- * readings of all other stations are saved here as they are published.
+ * CWA's open data has 30 days of hourly history for staffed stations only and just short-term past
+ * files for all others, so their readings are saved here as they are published.
  *
  *  - collect: run by the cron trigger (wrangler.toml). Saves the on-the-hour reading of each station.
+ *  - files:   copies CWA's past hourly files of all stations (history API, O-A0001-001) into the gaps.
  *  - import:  copies CWA's 30-day hourly history of staffed stations (C-B0024-001), one day at a time.
  *  - history: returns one station's saved hours.
  *
  * A row holds one station's own readings for one hour. A missing value stays NULL: it is never
  * estimated or taken from another station.
  */
-import { UserError, arr, cwaFetch, get, numClean, parseStations } from "./cwa.js";
+import { UserError, arr, cwaFetch, cwaHistoryFile, cwaHistoryTimes, get, numClean, parseStations } from "./cwa.js";
 
 const HOUR_MS = 3600000;
 const TAIPEI_H = 8; // Taiwan is UTC+8 all year
@@ -20,6 +21,9 @@ const HISTORY_H = 31 * 24; // longest span returned
 const IMPORT_DAYS = 30; // days CWA keeps in C-B0024-001
 const IMPORT_BATCH = 10; // days per request while catching up
 const IMPORT_SETTLED = 3; // a day this old is not asked for again, even if CWA had no data for it
+const FILE_DATASET = "O-A0001-001"; // the history API has no other dataset with temperature, humidity, wind and pressure
+const FILE_RECENT_H = 24; // other users saw CWA list about this many hourly files (2026-09); its documentation gives no number
+const FILE_BATCH = 4; // files per run while recent hours are missing; one file holds every station
 const TRACE = -1; // rain below 0.1 mm
 
 const WEATHER_PARAMS = {
@@ -45,12 +49,15 @@ const upsertSql = (keep = []) => {
 const UPSERT = upsertSql();
 // Imported wind directions are 16-point names, so a saved direction in degrees is kept
 const UPSERT_IMPORT = upsertSql(["wd"]);
+// A file only fills gaps: values collected live or published as staffed history are kept
+const UPSERT_FILE = upsertSql(COLS);
 
 const tenths = (v) => (v == null ? null : Math.round(v * 10));
 const positive = (v) => (v == null || v < 0 ? null : v); // negative rain and sunshine are CWA codes, not readings
 const hourOf = (iso) => { const ms = Date.parse(iso); return ms % HOUR_MS === 0 ? ms / HOUR_MS : null; };
 /** Taiwan calendar day, as days since the Unix epoch */
 const dayOf = (h) => Math.floor((h + TAIPEI_H) / 24);
+/** Hour -> "yyyy-MM-ddTHH:00:00" in Taiwan time */
 const isoHour = (h) => new Date((h + TAIPEI_H) * HOUR_MS).toISOString().slice(0, 13) + ":00:00";
 
 // ===================== CWA response -> rows =====================
@@ -139,6 +146,7 @@ export function toColumns(rows, from, to) {
 export class ObservationArchive {
   static UPSERT = UPSERT;
   static UPSERT_IMPORT = UPSERT_IMPORT;
+  static UPSERT_FILE = UPSERT_FILE;
 
   constructor(state, env) {
     this.env = env;
@@ -169,6 +177,7 @@ export class ObservationArchive {
         return [...weatherRows(all), ...weatherRows(staffed)];
       }),
       rain: () => this.collectHour("rain", h, async () => rainRows(await cwaFetch(this.env, null, "O-A0002-001", RAIN_PARAMS, 0))),
+      files: () => this.importFiles(h, new Date(now).getUTCMinutes()),
       import: () => this.importStaffed(h, new Date(now).getUTCMinutes()),
     };
     for (const [name, job] of Object.entries(jobs)) {
@@ -193,6 +202,33 @@ export class ObservationArchive {
       this.setDone(job, h);
       this.sql.exec("DELETE FROM done WHERE job = ? AND at < ?", job, h);
     }
+    return saved;
+  }
+
+  /**
+   * Copy past hourly files not copied yet, each one once. This fills the hours before the archive started and
+   * any the live collection missed. The last day goes first, oldest hour first, before CWA drops it. If CWA
+   * lists older files too, they follow at one an hour, to stay within the daily write limit of the free plan.
+   */
+  async importFiles(h, minute) {
+    const recent = Array.from({ length: FILE_RECENT_H }, (_, i) => h - FILE_RECENT_H + i).filter((t) => !this.isDone("file", t));
+    if (!recent.length && minute >= 10) return 0;
+    const listed = new Set((await cwaHistoryTimes(this.env, FILE_DATASET)).map(hourOf));
+    let batch = recent.filter((t) => listed.has(t)).slice(0, FILE_BATCH);
+    if (!batch.length && minute < 10) {
+      batch = [...listed].filter((t) => t != null && t < h - FILE_RECENT_H && !this.isDone("file", t)).sort((a, b) => b - a).slice(0, 1);
+    }
+    let saved = 0;
+    for (const t of batch) {
+      const file = await cwaHistoryFile(this.env, FILE_DATASET, isoHour(t));
+      if (file) {
+        const rows = weatherRows({ records: get(file, "cwaopendata", "dataset") });
+        if (!rows.length) throw new Error("no stations in the hourly file");
+        saved += this.save(rows.filter((r) => hourOf(r.time) === t), UPSERT_FILE);
+      }
+      this.setDone("file", t); // also when the file is gone: it will not come back
+    }
+    this.sql.exec("DELETE FROM done WHERE job = 'file' AND at < ?", h - HISTORY_H);
     return saved;
   }
 
