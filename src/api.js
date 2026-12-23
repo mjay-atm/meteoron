@@ -1,5 +1,5 @@
 /**
- * Data API for the weather page (/api/overview, /api/town, /api/towns).
+ * Data API for the weather page (/api/overview, /api/town, /api/towns, /api/history).
  *
  * Protection:
  *  1. Origin check: only requests from this site's page (or origins in ALLOWED_ORIGINS).
@@ -15,6 +15,7 @@ import {
   normalizeCounty, normalizeName, parseStations, parseCountyHazards, parseHazardDetails,
   parseCounty36h, distanceKm, round,
 } from "./cwa.js";
+import { stationHistory } from "./archive.js";
 
 const RESULT_TTL = 300; // seconds: parsed API results
 const STATIONS_TTL = 120; // seconds: station observations shared by all townships
@@ -65,6 +66,13 @@ export async function handleApi(request, env, ctx, url) {
       if (!county) return jsonRes({ error: "縣市名稱不正確" }, 400, cors);
       key = `towns:${county}`;
       build = () => buildTowns(env, ctx, county);
+    } else if (route === "/api/history") {
+      const id = url.searchParams.get("station") || "";
+      if (!/^[A-Z0-9]{4,8}$/.test(id)) return jsonRes({ error: "測站代碼不正確" }, 400, cors);
+      // Only stations CWA lists now, so made-up IDs neither reach the archive nor fill the cache
+      if (!(await stationList(env, ctx)).some((s) => s.station_id === id)) return jsonRes({ error: "找不到這個測站。" }, 404, cors);
+      key = `history:${id}`;
+      build = () => stationHistory(env, id);
     } else {
       return jsonRes({ error: "not found" }, 404, cors);
     }

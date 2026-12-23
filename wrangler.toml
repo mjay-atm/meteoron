@@ -8,6 +8,19 @@ workers_dev = true
 # Serve only the current deployment; versions get no URL of their own.
 preview_urls = false
 
+# Hourly observation archive (src/archive.js): one Durable Object with SQLite storage, available on the free plan.
+[[durable_objects.bindings]]
+name = "ARCHIVE"
+class_name = "ObservationArchive"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ObservationArchive"]
+
+# The reading taken on the hour appears some 5 to 25 minutes later, so look for it every 5 minutes until minute 40.
+[triggers]
+crons = ["5-40/5 * * * *"]
+
 # Weather page (files in public/). /api/* and /mcp/* have no matching file and fall through to src/index.js.
 [assets]
 directory = "./public"
