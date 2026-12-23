@@ -1,5 +1,5 @@
 /**
- * Data API for the weather page (/api/overview, /api/town, /api/towns).
+ * Data API for the weather page (/api/overview, /api/town, /api/towns, /api/stations, /api/history).
  *
  * Protection:
  *  1. Origin check: only requests from this site's page (or origins in ALLOWED_ORIGINS).
@@ -15,6 +15,7 @@ import {
   normalizeCounty, normalizeName, parseStations, parseCountyHazards, parseHazardDetails,
   parseCounty36h, distanceKm, round,
 } from "./cwa.js";
+import { stationHistory } from "./archive.js";
 
 const RESULT_TTL = 300; // seconds: parsed API results
 const STATIONS_TTL = 120; // seconds: station observations shared by all townships
@@ -65,6 +66,18 @@ export async function handleApi(request, env, ctx, url) {
       if (!county) return jsonRes({ error: "縣市名稱不正確" }, 400, cors);
       key = `towns:${county}`;
       build = () => buildTowns(env, ctx, county);
+    } else if (route === "/api/stations") {
+      const county = normalizeCounty(url.searchParams.get("county") || "");
+      if (!county) return jsonRes({ error: "縣市名稱不正確" }, 400, cors);
+      key = `stations:${county}`;
+      build = () => buildStations(env, ctx, county);
+    } else if (route === "/api/history") {
+      const id = url.searchParams.get("station") || "";
+      if (!/^[A-Z0-9]{4,8}$/.test(id)) return jsonRes({ error: "測站代碼不正確" }, 400, cors);
+      // Only stations CWA lists now, so made-up IDs neither reach the archive nor fill the cache
+      if (!(await stationList(env, ctx)).some((s) => s.station_id === id)) return jsonRes({ error: "找不到這個測站。" }, 404, cors);
+      key = `history:${id}`;
+      build = () => stationHistory(env, id);
     } else {
       return jsonRes({ error: "not found" }, 404, cors);
     }
@@ -353,7 +366,7 @@ async function fetchStations(env, ctx) {
   for (const r of [manned, auto]) {
     if (r.status !== "fulfilled") continue;
     for (const s of parseStations(r.value)) {
-      if (s.air_temperature_c == null || s.lat == null || seen.has(s.station_id)) continue;
+      if (s.lat == null || s.lon == null || seen.has(s.station_id)) continue;
       seen.add(s.station_id); out.push(s);
     }
   }
@@ -368,22 +381,40 @@ function windOf(s, kind) {
     : (s.max10_wind_ms != null ? { ms: s.max10_wind_ms, wd: s.max10_direction_deg, t: s.max10_time } : null);
 }
 
+/** One station's own readings, in the short field names the page uses; null when missing */
+const shapeStation = (s) => ({
+  st: s.station_name, id: s.station_id, county: s.county, tw: s.township,
+  wx: s.weather || null, t: s.air_temperature_c, rh: s.relative_humidity_pct,
+  ws: s.wind_speed_ms, wd: s.wind_direction_deg, p: s.air_pressure_hpa,
+  rain: s.precipitation_today_mm, hi: s.daily_high_c, lo: s.daily_low_c,
+  hiT: s.daily_high_time, loT: s.daily_low_time,
+  gust: windOf(s, "gust"), m10: windOf(s, "m10"),
+  uv: s.uv_index, vis: s.visibility, sun: s.sunshine_hours, time: s.obs_time,
+});
+
+/** The n nearest stations that report a temperature */
 function nearestStations(stations, lat, lon, n) {
   if (lat == null || lon == null) return [];
   return stations
+    .filter((s) => s.air_temperature_c != null)
     .map((s) => ({ s, d: distanceKm(lat, lon, s.lat, s.lon) }))
     .sort((a, b) => a.d - b.d)
     .slice(0, n)
-    .map(({ s, d }) => ({
-      st: s.station_name, id: s.station_id, county: s.county, tw: s.township,
-      wx: s.weather || null, t: s.air_temperature_c, rh: s.relative_humidity_pct,
-      ws: s.wind_speed_ms, wd: s.wind_direction_deg, p: s.air_pressure_hpa,
-      rain: s.precipitation_today_mm, hi: s.daily_high_c, lo: s.daily_low_c,
-      hiT: s.daily_high_time, loT: s.daily_low_time,
-      gust: windOf(s, "gust"), m10: windOf(s, "m10"),   // this station's own data only; null when missing
-      uv: s.uv_index, vis: s.visibility, sun: s.sunshine_hours,
-      km: round(d, 1), time: s.obs_time,
-    }));
+    .map(({ s, d }) => ({ ...shapeStation(s), km: round(d, 1) }));
+}
+
+// ===================== All stations in a county (for the observation map) =====================
+
+/** Stations without any reading are kept, so the map can show that they are missing */
+export async function buildStations(env, ctx, county) {
+  const [obs, sun] = await Promise.allSettled([stationList(env, ctx), sunTimes(env, ctx, county)]);
+  if (obs.status !== "fulfilled") throw obs.reason;
+  return {
+    fetched: new Date().toISOString(), county,
+    stations: obs.value.filter((s) => normalizeName(s.county) === county)
+      .map((s) => ({ ...shapeStation(s), lat: s.lat, lon: s.lon })),
+    sun: sun.status === "fulfilled" ? sun.value : null,
+  };
 }
 
 // ===================== All townships in a county (12-hourly, for the map) =====================

@@ -9,6 +9,7 @@
 用中央氣象署開放資料做的天氣頁面，和 Claude 的「CWA-MCP」連接器放在同一個 Cloudflare Worker 裡。
 
 - 打開頁面會詢問你的位置，挑最近的縣市和鄉鎮；不允許定位時可以用選單選。選過的地點記在這台裝置上。
+- 觀測頁把縣市裡的每個測站畫在鄉鎮地圖上，點測站看它的讀數和歷史（溫度、溼度、風、雨量、氣壓、日照、紫外線；24 小時到 30 天）。
 - 每次打開都向氣象署抓最新資料：縣市一週與今明 36 小時預報、鄉鎮逐三小時與一週預報、最近測站的觀測、天氣警特報、日出日沒。
 - 氣象署授權碼只存在 Cloudflare 的 Secret 裡，不在這個 repo、不在頁面，也不會出現在任何回應裡。
 
@@ -21,6 +22,8 @@
 | `/api/overview` | 全台各縣市預報、觀測、警特報（頁面用） |
 | `/api/town?county=桃園市&town=桃園區` | 鄉鎮逐三小時預報、附近測站、日出日沒（頁面用） |
 | `/api/towns?county=桃園市` | 縣市內各鄉鎮的一週逐 12 小時預報（各行政區地圖用） |
+| `/api/stations?county=桃園市` | 縣市內每個測站的目前觀測（測站地圖用） |
+| `/api/history?station=467050` | 一個測站最近 31 天的逐時觀測（頁面用） |
 | `/mcp/<MCP_SECRET>` | Claude 連接器 |
 
 連接器提供的工具：`township_forecast`（鄉鎮預報）、`county_forecast_36h`（縣市今明 36 小時）、`current_observation`（即時觀測）、`weather_warnings`（警特報）、`cwa_raw_query`（任意資料代碼）。
@@ -33,6 +36,7 @@ public/_headers     頁面的安全標頭
 public/geo/         各縣市鄉鎮界線（地圖用，每個縣市一個小檔）
 src/index.js        Worker 進入點：分流到頁面、資料 API、連接器
 src/api.js          頁面用的資料 API（來源檢查、次數限制、快取）
+src/archive.js      逐時觀測存檔（Durable Object）
 src/mcp.js          Claude 連接器（MCP）
 src/cwa.js          氣象署 API 用戶端與資料整理（兩邊共用）
 test/               用模擬資料的測試（npm test）
@@ -75,13 +79,24 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 - GitHub：commit 旁邊會出現 Cloudflare 的勾勾（失敗是紅叉，點進去看紀錄）。
 - 打開 Worker 網址應該看到天氣頁面；問 Claude 一個天氣問題，確認連接器也正常。
 
+### 逐時觀測存檔
+
+氣象署開放資料只提供有人氣象站的過去 30 天逐時資料，其他測站沒有歷史資料，所以由 Worker 自己存：
+
+- **排程**：每小時第 5 到 40 分，每 5 分鐘向氣象署查一次，存下全台每個測站的整點觀測（溫度、濕度、風、氣壓、雨量、紫外線、日照）。多數測站都過了整點後，那個小時就不再查。
+- **有人氣象站**：另外從 C-B0024-001 補過去 30 天。氣象署隔一兩天才公布，公布後以公布的數值為準；它的風向只有 16 方位，已存的度數會保留。
+- **缺測**：每一筆都是該測站自己的資料。沒有觀測就留空，不補值，也不取用其他測站。
+- **每小時雨量**：用測站的「過去 1 小時雨量」；沒有這項的測站，用它自己的當日累積雨量相減，前一小時缺資料時留空。
+
+資料存在一個 Durable Object 的 SQLite 裡，保留 400 天。綁定、建立和排程都寫在 `wrangler.toml`，部署時自動完成，不用在 Cloudflare 另外設定。以約 900 個測站計，每天約寫入 4 萬多筆，在免費方案的 10 萬筆以內。
+
 ### 保護方式
 
 資料 API 的網址是公開的，所以有三層保護：
 
 1. **來源檢查**：只接受從本站頁面或 `ALLOWED_ORIGINS` 列出的網址發出的請求（看 `Origin`、`Sec-Fetch-Site`、`Referer`）。其他網站不能直接嵌用。
 2. **次數限制**：每個 IP 每分鐘最多 60 次（`wrangler.toml` 的 `RATE_LIMIT_PER_MIN`），IPv6 以 /64 網段計算。
-3. **快取**：整理好的結果快取 5 分鐘，各鄉鎮共用的資料（測站觀測、鄉鎮清單、日出日沒）快取 2 分鐘到 1 小時，抓取失敗也會記住 20 秒。只有存在的縣市與鄉鎮會查詢氣象署，所以每個 Worker 執行個體打到氣象署的次數有上限。
+3. **快取**：整理好的結果快取 5 分鐘，各鄉鎮共用的資料（測站觀測、鄉鎮清單、日出日沒）快取 2 分鐘到 1 小時，抓取失敗也會記住 20 秒。只有存在的縣市、鄉鎮和測站會被查詢，所以每個 Worker 執行個體打到氣象署的次數有上限。
 
 有心人可以用程式偽造標頭，來源檢查只能擋掉一般的盜用，真正的上限靠次數限制和快取。
 
@@ -123,7 +138,7 @@ GitHub Pages 會快取頁面約 10 分鐘，所以 `scripts/build-pages.mjs` 每
 
 ### 鄉鎮界線資料
 
-各行政區地圖的界線來自內政部「鄉鎮市區界線（TWD97經緯度）」（政府資料開放平臺 dataset 7441，依政府資料開放授權條款第 1 版使用），取自 [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)（MIT 授權）轉好的 `towns-10t.json`，再用 `scripts/build-geo.mjs` 依縣市切開、簡化並轉成 SVG 路徑。
+各行政區地圖的界線來自內政部「鄉鎮市區界線（TWD97經緯度）」（政府資料開放平臺 dataset 7441，依政府資料開放授權條款第 1 版使用），取自 [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)（MIT 授權）轉好的 `towns-10t.json`，再用 `scripts/build-geo.mjs` 依縣市切開、簡化並轉成 SVG 路徑。檔案裡的 `p` 是經緯度換算成地圖座標的係數，用來把測站放到地圖上。
 
 東沙、南沙、釣魚臺等離縣市主體太遠的島嶼不畫；金門的烏坵、連江的東引放在右上角的小框；蘭嶼留在原位。
 
@@ -137,12 +152,12 @@ node scripts/build-geo.mjs node_modules/taiwan-atlas/towns-10t.json public/geo
 
 ```sh
 npm ci                   # 安裝鎖定版本的測試和部署工具（jsdom、wrangler），頁面和 Worker 本身不需要
-npm test                 # 用模擬的氣象署資料測試 API、連接器、Pages 產生器和頁面啟動流程
+npm test                 # 用模擬的氣象署資料測試 API、觀測存檔、連接器、Pages 產生器和頁面啟動流程
 npm run csp              # 改過頁面程式後，更新 public/_headers 的安全政策
 npx wrangler dev         # 先跑測試再於本機執行；需要 .dev.vars 裡放 CWA_API_KEY（.dev.vars 不會進 git）
 ```
 
-資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天與一週預報、F-C0032-001、O-A0001-001、O-A0003-001、W-C0033-001/002、A-B0062-001）。
+資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天與一週預報、F-C0032-001、O-A0001-001、O-A0002-001、O-A0003-001、C-B0024-001、W-C0033-001/002、A-B0062-001）。
 
 ---
 
@@ -151,6 +166,7 @@ npx wrangler dev         # 先跑測試再於本機執行；需要 .dev.vars 裡
 A weather page built on the Central Weather Administration (CWA) open data, served from the same Cloudflare Worker as Claude's CWA-MCP connector.
 
 - On open, the page asks for your location and picks the nearest county and township; without location access, pick from the menus. Your pick is remembered on this device.
+- The observation page puts every station of the county on a township map; tap one for its readings and history (temperature, humidity, wind, rain, pressure, sunshine, UV; 24 hours to 30 days).
 - Every visit fetches fresh CWA data: county week and 36-hour forecasts, township 3-hourly and week forecasts, the nearest station's observations, weather warnings, and sunrise/sunset.
 - The CWA key lives only in a Cloudflare secret: never in this repo, the page, or any response.
 
@@ -163,6 +179,8 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 | `/api/overview` | Nationwide county forecasts, observations and warnings (for the page) |
 | `/api/town?county=桃園市&town=桃園區` | Township 3-hourly forecast, nearby stations, sunrise/sunset (for the page) |
 | `/api/towns?county=桃園市` | 12-hourly week forecast for every township in a county (for the map) |
+| `/api/stations?county=桃園市` | Current observations of every station in a county (for the station map) |
+| `/api/history?station=467050` | One station's hourly observations for the last 31 days (for the page) |
 | `/mcp/<MCP_SECRET>` | Claude connector |
 
 Connector tools: `township_forecast`, `county_forecast_36h`, `current_observation`, `weather_warnings`, `cwa_raw_query` (any dataset ID).
@@ -175,6 +193,7 @@ public/_headers     Security headers for the page
 public/geo/         Township boundaries per county (one small file each, for the map)
 src/index.js        Worker entry: routes to the page, data API and connector
 src/api.js          Data API for the page (origin check, rate limit, cache)
+src/archive.js      Hourly observation archive (Durable Object)
 src/mcp.js          Claude connector (MCP)
 src/cwa.js          CWA API client and parsing (shared)
 test/               Tests with mocked data (npm test)
@@ -217,13 +236,24 @@ Only the current deployment is served; individual versions have no URL of their 
 - GitHub: the commit shows Cloudflare's check mark (a red cross means it failed; open it for the log).
 - The Worker URL should show the weather page; ask Claude a weather question to check the connector.
 
+### Hourly observation archive
+
+CWA's open data has 30 days of hourly history for staffed stations only and none for the others, so the Worker keeps its own:
+
+- **Schedule**: every 5 minutes from minute 5 to 40 of each hour, it asks CWA for the reading each station took on the hour (temperature, humidity, wind, pressure, rain, UV, sunshine). Once most stations have moved past the hour, it stops asking for that hour.
+- **Staffed stations**: the past 30 days are also copied from C-B0024-001. CWA publishes these a day or two later, and the published values then take precedence; its wind directions have only 16 points, so directions already saved in degrees are kept.
+- **Missing values**: every reading is the station's own. Where there is none, the hour stays empty: nothing is estimated or taken from another station.
+- **Hourly rain**: the station's own past-hour rainfall. Stations without it use the rise of their own total for the day, left empty when the previous hour is missing.
+
+The data is in the SQLite storage of one Durable Object and is kept for 400 days. The binding, its creation and the schedule are in `wrangler.toml` and take effect on deploy, with nothing to set up in Cloudflare. With about 900 stations it writes some 40,000 rows a day, within the free plan's 100,000.
+
 ### Protection
 
 The data API URL is public, so it has three layers of protection:
 
 1. **Origin check**: only requests from this site's page or origins in `ALLOWED_ORIGINS` are accepted (via `Origin`, `Sec-Fetch-Site`, `Referer`), so other sites cannot embed the API.
 2. **Rate limit**: at most 60 requests per IP per minute (`RATE_LIMIT_PER_MIN` in `wrangler.toml`); IPv6 is counted per /64 network.
-3. **Cache**: parsed results are cached for 5 minutes, data shared between townships (observations, township lists, sunrise/sunset) for 2 minutes to 1 hour, and failed fetches for 20 seconds. Only existing counties and townships are looked up at CWA, so each Worker instance has a ceiling on CWA traffic.
+3. **Cache**: parsed results are cached for 5 minutes, data shared between townships (observations, township lists, sunrise/sunset) for 2 minutes to 1 hour, and failed fetches for 20 seconds. Only existing counties, townships and stations are looked up, so each Worker instance has a ceiling on CWA traffic.
 
 Scripts can forge headers, so the origin check only stops casual reuse; the real cap is the rate limit plus caching.
 
@@ -265,7 +295,7 @@ If you give GitHub Pages a custom domain instead, add that URL to `ALLOWED_ORIGI
 
 ### Township boundary data
 
-The map boundaries come from the Ministry of the Interior's township boundaries (TWD97 lon/lat; Government Open Data Platform dataset 7441, used under the Open Government Data License, version 1.0), via the `towns-10t.json` converted by [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) (MIT). `scripts/build-geo.mjs` splits it by county, simplifies it and converts it to SVG paths.
+The map boundaries come from the Ministry of the Interior's township boundaries (TWD97 lon/lat; Government Open Data Platform dataset 7441, used under the Open Government Data License, version 1.0), via the `towns-10t.json` converted by [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) (MIT). `scripts/build-geo.mjs` splits it by county, simplifies it and converts it to SVG paths. `p` in each file holds the factors that turn longitude and latitude into map coordinates, used to place the stations.
 
 Islands far from their county's mainland (e.g. Dongsha, Nansha, Diaoyutai) are not drawn; Wuqiu (Kinmen) and Dongyin (Lienchiang) go in a top-right inset; Lanyu stays in place.
 
@@ -279,9 +309,9 @@ node scripts/build-geo.mjs node_modules/taiwan-atlas/towns-10t.json public/geo
 
 ```sh
 npm ci                   # installs the locked test and deploy tools (jsdom, wrangler); the page and Worker need neither
-npm test                 # tests the API, connector, Pages build and page start-up with mocked CWA data
+npm test                 # tests the API, observation archive, connector, Pages build and page start-up with mocked CWA data
 npm run csp              # after changing the page script, updates the security policy in public/_headers
 npx wrangler dev         # runs the tests, then a local server; needs CWA_API_KEY in .dev.vars (not committed)
 ```
 
-Data source: CWA Open Data Platform (F-D0047-091, F-D0047 township 3-day and week forecasts, F-C0032-001, O-A0001-001, O-A0003-001, W-C0033-001/002, A-B0062-001).
+Data source: CWA Open Data Platform (F-D0047-091, F-D0047 township 3-day and week forecasts, F-C0032-001, O-A0001-001, O-A0002-001, O-A0003-001, C-B0024-001, W-C0033-001/002, A-B0062-001).

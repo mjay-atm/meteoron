@@ -85,12 +85,14 @@ for (const [county, { id, list }] of byCounty) {
   if ((cb[3] - cb[1]) * scale > MAX_H) scale = MAX_H / (cb[3] - cb[1]);
   const width = Math.round((cb[2] - cb[0]) * kx * scale), height = Math.round((cb[3] - cb[1]) * scale);
   const PAD = 24;
+  // [a, b, c, d]: x = a * lon + b, y = c * lat + d. Saved in the file so the page can place weather stations.
+  const linear = (ox, oy, dx = 0, dy = 0) => [kx * scale, PAD + dx - ox * kx * scale, -scale, PAD + dy + oy * scale].map((v) => Math.round(v * 100) / 100);
   const proj = (ox, oy) => ([lon, lat]) => [Math.round((lon - ox) * kx * scale) + PAD, Math.round((oy - lat) * scale) + PAD];
 
   const out = [];
   let insetY = PAD;
   for (const t of towns) {
-    let P, frame = null;
+    let P, frame = null, own = null;
     if (!t.inset) P = proj(cb[0], cb[3]);
     else {
       const ib = bbox(t.keep.flatMap((p) => p[0]));
@@ -98,6 +100,7 @@ for (const [county, { id, list }] of byCounty) {
       const ox = width + PAD - iw - 16, oy = insetY + 16;
       const base = proj(ib[0], ib[3]);
       P = (pt) => { const [x, y] = base(pt); return [x - PAD + Math.round(ox), y - PAD + Math.round(oy)]; };
+      own = linear(ib[0], ib[3], Math.round(ox) - PAD, Math.round(oy) - PAD);
       frame = [Math.round(ox - 12), Math.round(oy - 12), Math.round(iw + 24), Math.round(ih + 24)];
       insetY += ih + 40;
     }
@@ -120,10 +123,10 @@ for (const [county, { id, list }] of byCounty) {
     const lab = polylabel(t.main.map((r) => r.map(P)), 1);
     const p = t.f.properties;
     const town = { n: fix(p.TOWNNAME), c: p.TOWNCODE, d, x: Math.round(lab[0]), y: Math.round(lab[1]), r: Math.round(lab.distance) };
-    if (frame) town.f = frame;
+    if (frame) { town.f = frame; town.p = own; }
     out.push(town);
   }
-  const doc = { county, w: width + PAD * 2, h: height + PAD * 2, towns: out };
+  const doc = { county, w: width + PAD * 2, h: height + PAD * 2, p: linear(cb[0], cb[3]), towns: out };
   writeFileSync(join(outDir, `${id}.json`), JSON.stringify(doc));
   index[county] = id;
 }

@@ -5,7 +5,11 @@
  *   /api/overview     Nationwide county forecasts, observations and warnings (for the page)
  *   /api/town         3-hourly forecast and nearby stations for one township (for the page)
  *   /api/towns        Week forecast for every township in a county (for the page's map)
+ *   /api/stations     Current observations of every station in a county (for the page's map)
+ *   /api/history      Saved hourly observations of one station (for the page)
  *   /mcp/<MCP_SECRET> Claude's CWA-MCP connector (behaviour unchanged)
+ *
+ * A cron trigger saves every station's hourly observations in a Durable Object (src/archive.js).
  *
  * Secrets (set in Cloudflare, never in the repo):
  *   CWA_API_KEY  CWA authorization key
@@ -13,6 +17,9 @@
  */
 import { handleMcp } from "./mcp.js";
 import { handleApi } from "./api.js";
+import { collectObservations } from "./archive.js";
+
+export { ObservationArchive } from "./archive.js";
 
 export default {
   async fetch(request, env, ctx) {
@@ -31,6 +38,10 @@ export default {
     // Anything else goes to static assets (the page); 404 when no file matches.
     if (env.ASSETS) return env.ASSETS.fetch(request);
     return text("Not found", 404);
+  },
+
+  async scheduled(event, env) {
+    await collectObservations(env);
   },
 };
 

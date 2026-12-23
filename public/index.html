@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0f1a24">
 <title>metéōron</title>
-<meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或依所在地，入口有預報與觀測兩張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和各鄉鎮市區的地圖預報，觀測頁有測站讀數與全台測站格子。像手機天氣 App 的單頁。">
+<meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或依所在地，入口有預報與觀測兩張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和各鄉鎮市區的地圖預報，觀測頁有測站地圖、測站讀數與歷史曲線，以及全台測站格子。像手機天氣 App 的單頁。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -133,6 +133,51 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #tmap text{fill:#fff;font-weight:600;pointer-events:none;paint-order:stroke;stroke:rgba(10,20,30,.75);stroke-linejoin:round}
 #tmap .lab{pointer-events:none}
 #mMsg{margin:6px 2px 0}
+#omap{display:block;width:100%;height:auto;max-height:72vh;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;cursor:pointer}
+#omap.wait{opacity:.45}
+#omap>path{stroke:#0e1a26;stroke-width:1.4;stroke-linejoin:round;vector-effect:non-scaling-stroke;transition:fill .2s}
+#omap>path.on{stroke:#cfe3f3;stroke-width:1.6}
+#omap .frame{fill:none;stroke:var(--line);stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
+#omap .lab{pointer-events:none}
+#omap text{fill:var(--ink);font-weight:500;paint-order:stroke;stroke:rgba(10,20,30,.8);stroke-linejoin:round}
+#omap text.on{fill:#fff;font-weight:700}
+#omap text.na{fill:var(--soft)}
+#omap text.tn{fill:var(--soft);stroke:none;opacity:.75}
+.off{font-size:13px;color:var(--soft);margin:8px 2px 0}
+.off button{border:1px solid var(--line);background:var(--card);border-radius:999px;min-height:36px;padding:0 12px;margin:0 6px 6px 0;font-size:13px;cursor:pointer}
+#oCard{margin-top:14px}
+#oCard .now{margin:4px 0 8px}
+#oCard .now .t{font-size:46px}
+#oCard .now .ic svg{width:48px;height:48px;margin:0 auto}
+#oCard .now .ic{font-size:15px;min-width:56px}
+#oCard .kv{gap:8px 14px}
+#oCard .kv b{font-size:15px}
+#oCard hr{border:0;border-top:1px solid var(--line);margin:14px 0 12px}
+#oCard.stale{opacity:.45}
+.hh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.hh b{font-size:16px;font-weight:900;white-space:nowrap}
+.chips{display:flex;gap:5px}
+.chips button{flex:1 1 auto;border:1px solid var(--line);background:none;border-radius:999px;min-height:36px;padding:0 7px;font-size:13px;color:var(--soft);white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.hh .chips button{padding:0 9px}
+.chips button.on{border-color:var(--acc);color:var(--acc);background:rgba(90,174,232,.14);font-weight:700}
+.chips button:disabled{opacity:.35;cursor:default}
+.chips button:focus-visible,#hist:focus-visible,.off button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.hst{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 8px;font-size:12px;color:var(--soft)}
+.hst b{display:block;font-size:16px;font-weight:700;color:var(--ink);white-space:nowrap}
+.hst b.na{color:var(--soft);font-weight:400}
+.hst small{font-size:11px;white-space:nowrap}
+.hread{margin:0 0 4px;font-size:13px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hread b{color:var(--ink);font-size:15px;margin-left:4px}
+#hist{outline:none;width:100%;height:224px;display:block;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:crosshair}
+#hist text{font-size:11px;fill:var(--soft);font-variant-numeric:tabular-nums}
+#hist text.hi{fill:var(--ink)}
+#hist .gr{stroke:#263848}
+#hist .day{stroke:#3a5066}
+#hist .cross{stroke:var(--acc);stroke-opacity:.6;stroke-width:1.5}
+#hist .band{fill:rgba(255,255,255,.08)}
+#hBox{transition:opacity .15s}
+#hBox.stale{opacity:.45}
+#hNote{margin:6px 0 0;min-height:3.1em}
 .legend{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--soft);margin:8px 2px 0}
 .legend i{flex:1;height:8px;border-radius:4px}
 .pick{font-size:14px;margin-top:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -210,12 +255,35 @@ footer p{margin:0 0 6px}
     </div>
 
     <div id="pObs" hidden>
+      <h2><span id="oTitle">測站觀測</span> <small>點測站看實測 · 點鄉鎮切換</small></h2>
+      <div class="ctl two">
+        <select id="oSta" aria-label="選擇測站"></select>
+        <select id="oVar" aria-label="地圖顯示項目"><option value="t">溫度</option><option value="rh">相對溼度</option><option value="ws">風（m/s）</option><option value="rain">今日雨量（mm）</option></select>
+      </div>
+      <p class="cap" id="oCap">測站載入中…</p>
+      <div class="mapbox"><svg id="omap" role="img" aria-label="測站地圖"></svg><p class="cap" id="oMsg"></p><div class="legend" id="oLeg"></div></div>
+      <p class="off" id="oOff" hidden></p>
+      <div class="card" id="oCard">
+        <div class="hd"><b id="oName" style="font-size:18px">—</b><span id="oTime" style="font-size:13px"></span></div>
+        <p class="cap" id="oSub" style="margin:2px 0 0"></p>
+        <div class="now"><div class="ic"><svg id="oIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><span id="oWx"></span></div><div class="t" id="oT"></div></div>
+        <div class="kv" id="oKv"></div>
+        <hr>
+        <div class="hh"><b>歷史觀測</b><div class="chips" id="hRange" role="group" aria-label="時間範圍"></div></div>
+        <div class="chips" id="hEl" role="group" aria-label="觀測要素"></div>
+        <div id="hBox">
+          <div class="hst" id="hStat"></div>
+          <p class="hread" id="hRead" aria-live="polite">&nbsp;</p>
+          <svg id="hist" role="img" tabindex="0" aria-label="歷史觀測圖"></svg>
+        </div>
+        <p class="cap" id="hNote"></p>
+      </div>
       <div id="obsBody"></div>
     </div>
   </div>
 
   <footer>
-    <p id="srcTxt">資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、氣象站觀測（O-A0001-001、O-A0003-001）、天氣警特報（W-C0033）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。</p>
+    <p id="srcTxt">資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、氣象站觀測（O-A0001-001、O-A0003-001、雨量 O-A0002-001）、有人氣象站過去 30 天觀測（C-B0024-001）、天氣警特報（W-C0033）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。</p>
     <p>你的座標只在瀏覽器裡用來挑最近的縣市和鄉鎮，不會傳出去；挑到或你選的縣市和鄉鎮名稱會送到本站的資料服務取得天氣資料，並記在這台裝置上。</p>
   </footer>
 </div>
@@ -274,7 +342,7 @@ const nv = (v, unit='') => v == null ? '—' : `${v}${unit}`;
 function dist(a,b){ const R=6371, r=x=>x*Math.PI/180, dLa=r(b[0]-a[0]), dLo=r(b[1]-a[1]); const h=Math.sin(dLa/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(h)); }
 
 /* ---------- State ---------- */
-const st = { c:'桃園市', town:'', view:'home', tab:'fc', nOpen:false, gOpen:false, slotS:null, mvar:'wx', sel:null };
+const st = { c:'桃園市', town:'', view:'home', tab:'fc', nOpen:false, gOpen:false, slotS:null, mvar:'wx', sel:null, sta:null, ovar:'t', hr:0, hel:'t', hs:null };
 let OV = null;               // /api/overview
 const TOWN = new Map();      // "county|township" -> /api/town result
 const TOWNS = new Map();     // county -> [{n,lat,lon}]
@@ -329,9 +397,9 @@ function saveHist(c, d){
 /* ---------- Location picker ---------- */
 const MANUAL = () => `手動選定 · 資料更新於 ${OV ? hm(OV.fetched) : '—'}`;
 let pickSeq = 0;
-async function choose(c, town, how){
+async function choose(c, town, how, station = null){
   const seq = ++pickSeq;
-  st.sel = null;
+  st.sel = null; st.sta = station; st.hs = null;
   showErr('');
   st.c = c;
   st.town = town === undefined ? '' : town;
@@ -405,7 +473,7 @@ $('here').addEventListener('click', locate);
 async function refresh(){
   $('stat').textContent = '正在更新資料…';
   TOWN.clear();
-  MAP.clear();
+  MAP.clear(); STN.clear(); SER.clear();
   try {
     ovReady = loadOverview(); await ovReady;
     if (st.town) await loadTown(st.c, st.town).catch(()=>{});
@@ -516,13 +584,20 @@ $('chart').addEventListener('pointerleave', e => {
 
 /* ---------- Township map: boundary files (geo/*.json, simplified MOI township boundaries) + 12-hourly township forecasts ---------- */
 const GEO_ID = {"臺東縣": "V", "屏東縣": "T", "雲林縣": "P", "彰化縣": "N", "苗栗縣": "K", "新竹縣": "J", "嘉義縣": "Q", "高雄市": "E", "宜蘭縣": "G", "連江縣": "Z", "金門縣": "W", "臺中市": "B", "澎湖縣": "X", "南投縣": "M", "花蓮縣": "U", "基隆市": "C", "臺北市": "A", "新北市": "F", "臺南市": "D", "桃園市": "H", "嘉義市": "I", "新竹市": "O"};
+const GEO = new Map();       // county -> promise of its boundary file
+function loadGeo(c){
+  if (!GEO.has(c)) GEO.set(c, fetch(`geo/${GEO_ID[c]}.json` + (APP_V ? `?v=${encodeURIComponent(APP_V)}` : ''), { credentials: 'omit' })
+    .then(r => { if (!r.ok) throw new Error(`地圖檔 ${r.status}`); return r.json(); })
+    .catch(e => { GEO.delete(c); throw e; }));
+  return GEO.get(c);
+}
 const MAP = new Map();       // county -> { geo, fc, err }
 async function loadMap(c){
   if (MAP.has(c)) return MAP.get(c);
   const m = { geo: null, fc: null, err: '' };
   MAP.set(c, m);
   const [g, f] = await Promise.allSettled([
-    fetch(`geo/${GEO_ID[c]}.json` + (APP_V ? `?v=${encodeURIComponent(APP_V)}` : ''), { credentials: 'omit' }).then(r => { if (!r.ok) throw new Error(`地圖檔 ${r.status}`); return r.json(); }),
+    loadGeo(c),
     api(`/api/towns?county=${encodeURIComponent(c)}`),
   ]);
   if (g.status === 'fulfilled') m.geo = g.value; else m.err = '地圖暫時載不到';
@@ -628,16 +703,392 @@ function drawMap(){
 }
 $('obsBody').addEventListener('click', e => { const b = e.target.closest('.tile'); if (b) choose(b.dataset.c, undefined, MANUAL()); });
 
+/* ---------- Observation page: a county's stations on the map, one station's readings and its history ---------- */
+const STN = new Map();       // county -> { d: /api/stations, geo, err }
+async function loadStations(c){
+  if (STN.has(c)) return STN.get(c);
+  const m = { d: null, geo: null, err: '' };
+  STN.set(c, m);
+  const [g, d] = await Promise.allSettled([loadGeo(c), api(`/api/stations?county=${encodeURIComponent(c)}`)]);
+  if (g.status === 'fulfilled') m.geo = g.value; else m.err = '地圖暫時載不到';
+  if (d.status === 'fulfilled') m.d = d.value; else m.err = `測站觀測暫時抓不到：${d.reason.message}`;
+  return m;
+}
+const SER = new Map();       // station ID -> { d: /api/history, err }
+async function loadSeries(id){
+  if (SER.has(id)) return;
+  const s = { d: null, err: '' };
+  SER.set(id, s);
+  try { s.d = await api(`/api/history?station=${encodeURIComponent(id)}`); } catch(e) { s.err = `歷史觀測暫時抓不到：${e.message}`; }
+}
+const stationsOf = c => { const m = STN.get(c); return m && m.d ? m.d.stations : []; };
+/* Of these stations, the one nearest a township's forecast point (the county's when town is empty) that reports a temperature */
+function nearestTo(list, town){
+  const t = (TOWNS.get(st.c) || []).find(x => x.n === town), c = OV.counties[st.c];
+  const at = t && t.lat != null ? [t.lat, t.lon] : [c.lat, c.lon];
+  let best = null, km = Infinity;
+  for (const x of list) { if (x.t == null) continue; const k = dist(at, [x.lat, x.lon]); if (k < km) { km = k; best = x; } }
+  return best && { ...best, km };
+}
+/* The station shown: the one picked, else the nearest one, as on the entry card */
+const curStation = () => stationsOf(st.c).find(x => x.id === st.sta) || nearestTo(stationsOf(st.c), st.town) || stationsOf(st.c)[0] || null;
+function pickStation(id){ st.sta = id; st.hs = null; drawObs(); }
+/* Tapping a township moves to it and to its own nearest station; without a station of its own, the nearest one overall */
+function tapTown(n){
+  const own = nearestTo(stationsOf(st.c).filter(x => x.tw === n), n);
+  if (n === st.town) { if (own) pickStation(own.id); return; }
+  choose(st.c, n, MANUAL(), own ? own.id : null);
+}
+
+/* Map variables. Stops are [value, colour]; the legend uses the same stops */
+const GREY = [128,146,163];
+const OVARS = {
+  t:    { val: s => s.t, txt: v => `${fx(v)}°`, stops: TSTOPS.map(([v, c]) => [v, mix(c, [255,255,255], .22)]), leg: ['6°', '32°'] },
+  rh:   { val: s => s.rh, txt: v => `${v}%`, stops: [[40,[96,116,136]],[70,[92,152,200]],[100,[150,214,255]]], leg: ['40%', '100%'] },
+  ws:   { val: s => s.ws, txt: v => fx(v), stops: [[0,[120,142,162]],[5,[111,183,239]],[12,[224,241,255]]], leg: ['0', '12 m/s　箭頭＝吹向'] },
+  rain: { val: s => s.rain, txt: v => fx(v), stops: [[0,[120,142,162]],[10,[84,146,205]],[50,[111,190,250]],[200,[224,241,255]]], leg: ['0', '10', '50', '200 mm'] },
+};
+/* Legend: one gradient per pair of labels, so uneven stops still line up with their values */
+function legendHtml(v){
+  const all = v.leg.length === v.stops.length, css = a => a.map(s => rgb(s[1])).join(',');
+  return v.leg.map((t, i) => `<span>${t}</span>` + (i < v.leg.length - 1 ? `<i style="background:linear-gradient(90deg,${css(all ? v.stops.slice(i, i + 2) : v.stops)})"></i>` : '')).join('');
+}
+const textW = (txt, f) => [...txt].reduce((w, c) => w + (/[\x00-\xff°]/.test(c) ? f * 0.58 : f), 0);
+let oMap = null;             // what is drawn, in screen pixels: { px, pts: [{ s, x, y, box }] }
+function drawStations(cur){
+  const svg = $('omap'), m = STN.get(st.c), msg = $('oMsg');
+  $('oTitle').textContent = `${st.c}測站觀測`;
+  const ready = m && m.geo && m.d;
+  svg.classList.toggle('wait', !ready);
+  msg.textContent = ready ? '' : m && m.err ? m.err : '測站載入中…'; msg.hidden = !!ready;
+  if (!ready) { if (!svg.firstChild) svg.removeAttribute('viewBox'); return; }   // keep the previous map while loading, so the layout holds
+  const G = m.geo, V = OVARS[st.ovar], list = m.d.stations;
+  svg.setAttribute('viewBox', `0 0 ${G.w} ${G.h}`);
+  oW = svg.clientWidth || 340;
+  const px = Math.min(oW / G.w, (window.innerHeight * 0.72) / G.h), u = v => +(v / px).toFixed(1);
+  const R = list.length > 60 ? 4 : 5, W = G.w * px, H = G.h * px;
+  let paths = '', top = '', frames = '';
+  for (const t of G.towns) {
+    const on = t.n === st.town, el = `<path d="${t.d}" fill="${on ? '#3b7099' : '#263f55'}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on ? 'on' : ''}"><title>${esc(t.n)}</title></path>`;
+    if (on) top = el; else paths += el;
+    if (t.f) frames += `<rect class="frame" x="${t.f[0]}" y="${t.f[1]}" width="${t.f[2]}" height="${t.f[3]}" rx="${u(6)}"/>`;
+  }
+  const pts = [], off = [];
+  for (const s of list) {
+    const own = G.towns.find(t => t.p && t.n === s.tw), p = own ? own.p : G.p;      // a township in the inset has its own projection
+    const x = (p[0] * s.lon + p[1]) * px, y = (p[2] * s.lat + p[3]) * px;
+    if (x < 0 || y < 0 || x > W || y > H) off.push(s); else pts.push({ s, x, y, v: V.val(s), sel: !!cur && s.id === cur.id });
+  }
+  /* Value labels: the selected station first, then the less crowded ones. A label that fits nowhere is left out; its dot can still be tapped. */
+  for (const a of pts) a.near = pts.filter(b => b !== a && Math.abs(a.x - b.x) < 44 && Math.abs(a.y - b.y) < 20).length;
+  const order = [...pts].sort((a, b) => (b.sel - a.sel) || ((b.v != null) - (a.v != null)) || (a.near - b.near));
+  const boxes = pts.map(p => [p.x - R, p.y - R, p.x + R, p.y + R]);
+  const clash = q => boxes.reduce((n, b) => n + (q[0] < b[2] && q[2] > b[0] && q[1] < b[3] && q[3] > b[1] ? 1 : 0), 0) + (q[0] < 1 || q[1] < 1 || q[2] > W - 1 || q[3] > H - 1 ? 100 : 0);
+  let labs = '', dots = '', names = '';
+  for (const p of order) {
+    const val = p.v == null ? '—' : V.txt(p.v), f = p.sel ? 13.5 : 11.5, txt = p.sel ? `${p.s.st} ${val}` : val;
+    const w = textW(txt, f), h = f + 1, g = (p.sel ? R + 4 : R) + 2;
+    const at = (x, y) => [x, y, x + w, y + h];
+    const tries = [at(p.x + g, p.y - h/2), at(p.x - g - w, p.y - h/2), at(p.x - w/2, p.y - g - h), at(p.x - w/2, p.y + g),
+      at(p.x + g * .7, p.y - g - h * .6), at(p.x + g * .7, p.y + g * .6), at(p.x - g * .7 - w, p.y - g - h * .6), at(p.x - g * .7 - w, p.y + g * .6)];
+    let box = tries.find(q => !clash(q));
+    if (!box && p.sel) box = tries.reduce((a, q) => (clash(q) < clash(a) ? q : a));
+    if (!box) continue;
+    boxes.push(box); p.box = box;
+    labs += `<text x="${u(box[0])}" y="${u(box[1] + h * .86)}" font-size="${u(f)}" stroke-width="${u(3)}"${p.sel ? ' class="on"' : p.v == null ? ' class="na"' : ''}>${esc(txt)}</text>`;
+  }
+  /* Township names fill what room is left */
+  for (const t of G.towns) {
+    const n = t.n.length > 2 ? t.n.replace(/[鄉鎮市區]$/, '') : t.n, w = textW(n, 10.5), h = 12;
+    const box = [0, -1, 1, -2, 2].map(k => [t.x * px - w/2, t.y * px - h/2 + k * 9, t.x * px + w/2, t.y * px + h/2 + k * 9]).find(q => !clash(q));
+    if (!box) continue;
+    boxes.push(box);
+    names += `<text class="tn" x="${u(box[0])}" y="${u(box[1] + 10)}" font-size="${u(10.5)}">${esc(n)}</text>`;
+  }
+  for (const p of [...pts].sort((a, b) => a.sel - b.sel)) {
+    const c = p.v == null ? null : rgb(ramp(V.stops, p.v)), at = `translate(${u(p.x)} ${u(p.y)})`;
+    let g = p.sel ? `<circle r="${u(R + 4)}" fill="none" stroke="#fff" stroke-width="${u(2)}"/>` : '';
+    if (!c) g += `<circle r="${u(R - 1)}" fill="#0f1a24" stroke="${rgb(GREY)}" stroke-width="${u(1.5)}"/>`;
+    else if (st.ovar === 'ws' && p.v >= 0.3 && p.s.wd != null) g += `<path transform="rotate(${(p.s.wd + 180) % 360}) scale(${u(1)})" d="M0 -8L5 6L0 3L-5 6Z" fill="${c}" stroke="#0f1a24" stroke-width="1.5" stroke-linejoin="round"/>`;
+    else g += `<circle r="${u(R)}" fill="${c}" stroke="#0f1a24" stroke-width="${u(1.8)}"/>`;
+    dots += `<g transform="${at}">${g}</g>`;
+  }
+  svg.innerHTML = `${paths}${top}${frames}<g class="lab">${names}${dots}${labs}</g>`;
+  svg.setAttribute('aria-label', `${st.c}測站地圖，共 ${list.length} 個測站，也可以用上方選單選測站`);
+  oMap = { px, W, H, pts };
+  $('oLeg').innerHTML = legendHtml(V);
+  $('oOff').hidden = !off.length;
+  $('oOff').innerHTML = off.length ? '不在地圖範圍內：' + off.map(s => `<button type="button" data-id="${esc(s.id)}">${esc(s.st)}</button>`).join('') : '';
+}
+let oW = 0;
+$('omap').addEventListener('click', e => {
+  if (!oMap) return;
+  const r = $('omap').getBoundingClientRect(), x = e.clientX - r.left - (r.width - oMap.W) / 2, y = e.clientY - r.top - (r.height - oMap.H) / 2;
+  const far = (a, b, c, d) => Math.hypot(a - c, b - d);
+  const dot = oMap.pts.map(p => ({ p, d: far(p.x, p.y, x, y) })).sort((a, b) => a.d - b.d)[0];
+  const lab = dot && dot.d > 10 ? oMap.pts.find(p => p.box && x >= p.box[0] - 3 && x <= p.box[2] + 3 && y >= p.box[1] - 4 && y <= p.box[3] + 4) : null;
+  const hit = lab || (dot && dot.d <= 18 ? dot.p : null);
+  if (hit) {
+    // Dots drawn on top of each other: tapping again moves on to the next one
+    const pile = oMap.pts.filter(p => far(p.x, p.y, hit.x, hit.y) < 11), i = pile.findIndex(p => p.sel);
+    pickStation((i >= 0 && !lab ? pile[(i + 1) % pile.length] : hit).s.id);
+    return;
+  }
+  const g = e.target.closest('[data-n]'); if (g) tapTown(g.dataset.n);
+});
+$('oOff').addEventListener('click', e => { const b = e.target.closest('button'); if (b) pickStation(b.dataset.id); });
+$('oSta').addEventListener('change', e => pickStation(e.target.value));
+$('oVar').addEventListener('change', e => { st.ovar = e.target.value; drawObs(); });
+
+/* The 11 readings listed for every station; "-" where the station has none. One station only, never mixed. */
+function obsRows(o){
+  const at = iso => iso ? `<small>${hm(iso)}</small>` : '', wtxt = w => `${wdTxt(w.wd, w.ms)} ${w.ms} m/s${at(w.t)}`;
+  const rows = [
+    ['相對溼度', o && o.rh != null && `${o.rh}%`],
+    ['今日雨量', o && o.rain != null && `${fx(o.rain)} mm`],
+    ['今日最高溫', o && o.hi != null && `${fx(o.hi)}°C${at(o.hiT)}`],
+    ['今日最低溫', o && o.lo != null && `${fx(o.lo)}°C${at(o.loT)}`],
+    ['風勢', o && o.ws != null && `${wdTxt(o.wd, o.ws)} ${o.ws} m/s`],
+    ['最大陣風', o && o.gust && wtxt(o.gust)],
+    ['最大十分鐘平均風', o && o.m10 && wtxt(o.m10)],
+    ['氣壓', o && o.p != null && `${o.p} hPa`],
+    ['紫外線指數', o && o.uv != null && `${o.uv}`],
+    ['能見度', o && o.vis && `${esc(o.vis)} 公里`],
+    ['今日日照', o && o.sun != null && `${o.sun} 小時`],
+  ];
+  return rows.map(([k, v]) => `<div>${k}<b${v ? '' : ' class="na"'}>${v || '-'}</b></div>`).join('');
+}
+function drawObs(){
+  const c = st.c, m = STN.get(c);
+  if (!m) loadStations(c).then(() => { if (st.c === c) render(); });
+  const cur = curStation(), list = stationsOf(c);
+  drawStations(cur);
+  $('oCard').classList.toggle('stale', !cur);
+  if (!cur) return;
+  const times = list.map(x => x.time).filter(Boolean).sort(), latest = times[times.length - 1], none = list.filter(x => x.t == null).length;
+  $('oCap').textContent = `觀測：${stamp(latest)} · ${list.length} 個測站` + (none ? `，${none} 個沒有氣溫` : '') + '。測站重疊時，再點一次換下一個。';
+  const byTown = new Map(); list.forEach(x => { if (!byTown.has(x.tw)) byTown.set(x.tw, []); byTown.get(x.tw).push(x); });
+  $('oSta').innerHTML = [...byTown].map(([t, L]) => `<optgroup label="${esc(t)}">${L.map(x => `<option value="${esc(x.id)}">${esc(x.st)}</option>`).join('')}</optgroup>`).join('');
+  $('oSta').value = cur.id; $('oVar').value = st.ovar;
+  $('oName').textContent = `${cur.st}測站`; $('oTime').textContent = `${hm(cur.time)} 觀測`;
+  const near = nearestTo([cur], st.town);
+  $('oSub').textContent = `${cur.county || c}${cur.tw || ''}` + (near ? ` · 離${st.town || c}預報點約 ${near.km.toFixed(1)} 公里` : '');
+  $('oIcon').innerHTML = cur.wx ? icon(cur.wx, isNight(cur.time || nowIso())) : ''; $('oWx').textContent = cur.wx || '';
+  $('oT').innerHTML = `${fx(cur.t)}<small>°C</small>`;
+  $('oKv').innerHTML = obsRows(cur);
+  if (!SER.has(cur.id)) loadSeries(cur.id).then(() => { const now = curStation(); if (now && now.id === cur.id) drawHistory(); });
+  drawHistory();
+}
+
+/* ---------- One station's history: hourly readings from /api/history ---------- */
+const ELS = [
+  { k: 't', n: '溫度', u: '°C', d: 1, min: 4 },
+  { k: 'rh', n: '溼度', u: '%', d: 0, min: 20, cap: 100 },
+  { k: 'ws', n: '風', u: ' m/s', d: 1, min: 4, zero: true },
+  { k: 'rain', n: '雨量', u: ' mm', d: 1, min: 2, zero: true, bin: [1, 1, 6, 24] },
+  { k: 'p', n: '氣壓', u: ' hPa', d: 1, min: 4 },
+  { k: 'sun', n: '日照', u: ' 小時', d: 1, min: 1, zero: true, bin: [1, 1, 24, 24] },
+  { k: 'uv', n: '紫外線', u: '', d: 0, min: 4, zero: true },
+];
+const RANGES = [[24, '24小時'], [72, '3天'], [168, '7天'], [720, '30天']];
+$('hRange').innerHTML = RANGES.map(([, n], i) => `<button type="button" data-i="${i}">${n}</button>`).join('');
+$('hEl').innerHTML = ELS.map(e => `<button type="button" data-k="${e.k}">${e.n}</button>`).join('');
+$('hRange').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.disabled) { st.hr = +b.dataset.i; st.hs = null; drawHistory(); } });
+$('hEl').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { st.hel = b.dataset.k; drawHistory(); } });
+
+/* Hours below are counted in Taiwan time since 1970, so a multiple of 24 is midnight in Taiwan */
+const HR = 36e5, twNow = () => Math.floor((Date.now() + 8*HR) / HR);
+const dayTxt = day => { const d = new Date(day * 864e5); return `${d.getUTCMonth()+1}/${d.getUTCDate()}`; };
+const pad2 = n => String(n).padStart(2, '0');
+const hourTxt = h => `${dayTxt(Math.floor(h / 24))} ${pad2(h % 24)}:00`;
+/* A bin's amount covers the hours up to its end, so an end at midnight reads 24 */
+const binTxt = (b, B) => { const s = (b - 1) * B, day = dayTxt(Math.floor(s / 24)); return B === 24 ? day : `${day} ${pad2(s % 24)}–${pad2(s % 24 + B)}時`; };
+function niceTicks(lo, hi, n){
+  const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(k => k * p).find(s => s >= raw - 1e-9);
+  const out = []; for (let v = Math.floor(lo / step + 1e-9) * step; ; v += step) { out.push(+v.toFixed(6)); if (v >= hi - 1e-9) return out; }
+}
+let hGeom = null;            // for picking a point: { x0, x1, n, first } where point i is at x0 + i * (x1 - x0) / (n - 1)
+function drawHistory(){
+  const cur = curStation(), S = cur && SER.get(cur.id), box = $('hBox'), svg = $('hist');
+  const E = ELS.find(e => e.k === st.hel), wait = !S || (!S.d && !S.err);
+  $('hEl').querySelectorAll('button').forEach(b => { const on = b.dataset.k === st.hel; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  box.classList.toggle('stale', wait);
+  if (wait && hGeom) { $('hRead').textContent = '載入中…'; return; }      // keep the previous chart, dimmed
+  const D = S && S.d, base = D && D.hours ? Date.parse(D.from) / HR + 8 : null;
+  const end = base == null ? twNow() : Math.max(base + D.hours - 1, twNow() - 1);    // the latest hour appears some 15 minutes late
+  const span = base == null ? 0 : end - base + 1;
+  const open = RANGES.map((r, i) => i === 0 || span > RANGES[i-1][0]);                // longer ranges open once there is enough history
+  const ri = open.reduce((a, ok, i) => (ok && i <= st.hr ? i : a), 0), N = RANGES[ri][0];
+  $('hRange').querySelectorAll('button').forEach((b, i) => { b.disabled = !open[i]; b.classList.toggle('on', i === ri); b.setAttribute('aria-pressed', i === ri); });
+  const blank = text => {
+    hGeom = null; st.hs = null;
+    svg.innerHTML = `<text x="50%" y="${HH/2}" text-anchor="middle" style="font-size:14px">${esc(text)}</text>`;
+    $('hStat').innerHTML = [0,1,2].map(() => '<div>&nbsp;<b class="na">-</b><small>&nbsp;</small></div>').join(''); $('hRead').innerHTML = '&nbsp;';
+  };
+  $('hNote').textContent = (base == null ? '每小時整點觀測。' : `每小時整點觀測，這個測站自 ${hourTxt(Date.parse(D.since) / HR + 8)} 起有存檔。`) + '缺測處留空，不補值，也不用其他測站的資料。';
+  if (wait) return blank('歷史觀測載入中…');
+  if (S.err) return blank(S.err);
+  if (base == null) return blank([cur.t, cur.rh, cur.ws, cur.p].every(v => v == null) ? '這個測站目前沒有觀測，還沒有存檔' : '還沒有存檔，整點觀測約 15 到 30 分鐘後出現');
+  const col = D.v[E.k], get = h => { const v = col[h - base]; return v === undefined ? null : v; };
+  if (!col.some(v => v != null)) return blank(`這個測站沒有${E.n === '風' ? '風的' : E.n}存檔`);
+
+  const Wd = svg.clientWidth || 320, L = 36, Rr = 10, B = E.bin ? E.bin[ri] : 0;
+  const h1 = end, h0 = Math.min(Math.max(end - N + 1, base), end - 5);                 // at least 6 hours wide
+  const num = v => (v === 'T' ? 0 : v), P = [];                                        // 'T' is trace rain
+  let a, b;                                                                            // time axis, in hours
+  if (B) {
+    const b0 = Math.ceil(h0 / B), b1 = Math.ceil(h1 / B);
+    a = (b0 - 1) * B; b = b1 * B;
+    for (let k = b0; k <= b1; k++) {
+      const p = { key: k, x: (k - .5) * B, v: null, miss: 0, trace: false };
+      for (let h = (k - 1) * B + 1; h <= k * B; h++) {
+        if (h > h1 || h < base) continue;
+        const v = get(h); if (v == null) { p.miss++; continue; }
+        p.v = (p.v || 0) + num(v); if (v === 'T') p.trace = true;
+      }
+      if (p.v != null) p.v = Math.round(p.v * 10) / 10;
+      P.push(p);
+    }
+  } else {
+    a = h0; b = h1;
+    for (let h = h0; h <= h1; h++) P.push({ key: h, x: h, v: get(h), wd: D.v.wd[h - base] ?? null });
+  }
+  const X = h => L + (h - a) / (b - a) * (Wd - L - Rr);
+  const known = P.filter(p => p.v != null), short = v => (E.d ? fx(v) : `${Math.round(v)}`);
+  let g = '';
+  if (!known.length) return blank('這段時間沒有觀測');
+
+  /* Values */
+  const top = 26, bot = E.k === 'ws' ? 116 : HH - 28, vs = known.map(p => p.v);
+  let lo = E.zero ? 0 : Math.min(...vs), hi = Math.max(...vs);
+  if (hi - lo < E.min) { const pad = E.zero ? 0 : (E.min - (hi - lo)) / 2; lo -= pad; hi = lo + E.min; }
+  if (E.cap && hi > E.cap) { lo -= hi - E.cap; hi = E.cap; }
+  let ticks = niceTicks(lo, hi, E.k === 'ws' ? 3 : 4); if (E.cap) ticks = ticks.filter(t => t <= E.cap);
+  const y0 = ticks[0], y1 = ticks[ticks.length - 1], Y = v => bot - (v - y0) / (y1 - y0) * (bot - top);
+  const hline = (y, t) => `<line x1="${L}" x2="${Wd - Rr}" y1="${y}" y2="${y}" class="gr"/><text x="${L - 6}" y="${y + 4}" text-anchor="end">${t}</text>`;
+  ticks.forEach(t => { g += hline(Y(t).toFixed(1), t); });
+  g += `<text x="${L}" y="9">${E.u.trim()}${B ? `，每${B === 24 ? '日' : B === 1 ? '小時' : ` ${B} 小時`}合計` : ''}</text>`;
+
+  /* Time axis: hours within two days, otherwise dates centred on their own day */
+  const foot = HH - 8, floor = HH - 28, dayPx = 24 / (b - a) * (Wd - L - Rr);
+  if (b - a <= 48) {
+    const step = [1, 2, 3, 6, 12].find(s => s / 24 * dayPx >= 42) || 12;
+    for (let h = Math.ceil(a / step) * step; h <= b; h += step) {
+      const mid = h % 24 === 0, x = X(h);
+      g += `<line x1="${x}" x2="${x}" y1="${mid ? top : floor}" y2="${mid ? floor : floor + 4}" class="${mid ? 'day' : 'gr'}"/>`;
+      g += `<text x="${Math.min(x, Wd - 15).toFixed(1)}" y="${foot}" text-anchor="middle"${mid ? ' class="hi"' : ''}>${mid ? dayTxt(h / 24) : `${h % 24}時`}</text>`;
+    }
+  } else {
+    const every = dayPx >= 33 ? 1 : Math.ceil(40 / dayPx), last = Math.floor((b - .01) / 24);
+    let free = Wd;                                                                     // labels go in from the right and never overlap
+    for (let d = last; d >= Math.floor(a / 24); d--) {
+      const s = Math.max(a, d * 24), e = Math.min(b, d * 24 + 24), show = (last - d) % every === 0;
+      if (d * 24 > a && (dayPx >= 14 || show)) g += `<line x1="${X(d*24)}" x2="${X(d*24)}" y1="${top}" y2="${floor}" class="day"/>`;
+      const w = textW(dayTxt(d), 11) + 4, x = Math.min(Wd - w/2, (X(s) + X(e)) / 2);
+      if (!show || x + w/2 > free || x - w/2 < L - 14 || (every === 1 && X(e) - X(s) < w - 4)) continue;
+      free = x - w/2;
+      g += `<text x="${x.toFixed(1)}" y="${foot}" text-anchor="middle">${dayTxt(d)}</text>`;
+    }
+  }
+
+  /* Marks */
+  const sel = P.find(p => p.key === st.hs) || null; if (!sel) st.hs = null;
+  const max = known.reduce((m, p) => (p.v > m.v ? p : m)), min = known.reduce((m, p) => (p.v < m.v ? p : m)), newest = known[known.length - 1];
+  const dotAt = (p, r, extra) => `<circle cx="${X(p.x).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${r}" ${extra}/>`;
+  const label = (p, txt, below) => { const w = textW(txt, 12) / 2, x = Math.max(L + w, Math.min(Wd - Rr - w, X(p.x))); return `<text class="hi" x="${x.toFixed(1)}" y="${(below ? Y(p.v) + 17 : Y(p.v) - 9).toFixed(1)}" text-anchor="middle" style="font-size:12px">${txt}</text>`; };
+  if (sel && !B) g += `<line x1="${X(sel.x)}" x2="${X(sel.x)}" y1="${top}" y2="${floor}" class="cross"/>`;
+  if (B) {
+    const slot = (Wd - L - Rr) / P.length, bw = Math.min(24, Math.max(1, slot - (slot > 5 ? 2 : 1)));
+    for (const p of P) {
+      if (sel === p) g += `<rect x="${(X(p.x) - slot/2).toFixed(1)}" y="${top}" width="${slot.toFixed(1)}" height="${floor - top}" class="band"/>`;
+      if (p.v == null || p.v <= 0) continue;
+      const h = Math.max(1.5, bot - Y(p.v)), r = Math.min(4, bw / 2, h);
+      g += `<path d="M${(X(p.x) - bw/2).toFixed(1)} ${bot}v${-(h - r).toFixed(1)}q0 ${-r} ${r} ${-r}h${(bw - 2*r).toFixed(1)}q${r} 0 ${r} ${r}v${(h - r).toFixed(1)}z" fill="${E.k === 'sun' ? '#f2b33d' : '#6fb7ef'}"/>`;
+    }
+    if (max.v > 0) g += label(max, fx(max.v));
+    else g += `<text x="${(L + Wd - Rr) / 2}" y="${(top + bot) / 2}" text-anchor="middle" style="font-size:14px">${E.k === 'rain' ? '這段時間沒有下雨' : '這段時間沒有日照'}</text>`;
+  } else {
+    /* The line breaks at missing hours; an hour with no neighbour is drawn as a dot */
+    let d = '';
+    P.forEach((p, i) => {
+      if (p.v == null) return;
+      const prev = i && P[i-1].v != null, next = i < P.length - 1 && P[i+1].v != null;
+      d += `${prev ? 'L' : 'M'}${X(p.x).toFixed(1)} ${Y(p.v).toFixed(1)}`;
+      if (!prev && !next && p !== newest) g += dotAt(p, 2, 'fill="#5aaee8"');
+    });
+    g += `<path d="${d}" fill="none" stroke="#5aaee8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    g += dotAt(newest, 4, 'fill="#5aaee8" stroke="#172532" stroke-width="2"');
+    if (max.v > min.v) {
+      g += dotAt(max, 4, 'fill="#172532" stroke="#f0a35a" stroke-width="2"') + label(max, short(max.v));
+      if (!E.zero) g += dotAt(min, 4, 'fill="#172532" stroke="#6fb7ef" stroke-width="2"') + label(min, short(min.v), true);
+    }
+    if (sel && sel.v != null) g += dotAt(sel, 5.5, 'fill="#0f1a24" stroke="#e6eef5" stroke-width="2.5"');
+  }
+  if (E.k === 'ws') {
+    /* Direction wraps at north, so it is drawn as dots on a compass scale, not as a line; calm hours have none */
+    const dt = 136, db = floor - 4, DY = v => db - v / 360 * (db - dt);
+    ['北','東','南','西','北'].forEach((n, i) => { g += hline(DY(i * 90).toFixed(1), n); });
+    const r = P.length > 200 ? 1.4 : P.length > 80 ? 1.9 : 2.8;
+    for (const p of P) if (p.wd != null && p.v != null && p.v >= 0.3) g += `<circle cx="${X(p.x).toFixed(1)}" cy="${DY(p.wd).toFixed(1)}" r="${p === sel ? 5 : r}" fill="${p === sel ? '#e6eef5' : '#8fc4ea'}"/>`;
+  }
+  svg.innerHTML = g;
+  hGeom = { x0: X(P[0].x), x1: X(P[P.length-1].x), keys: P.map(p => p.key) };
+
+  /* Summary and the reading of the picked (or latest) point */
+  const val = v => short(v) + E.u;
+  const when = p => (B ? binTxt(p.key, B) + (p.key * B > h1 && B > 1 ? `（到 ${pad2(h1 % 24)}:00）` : '') : hourTxt(p.key));
+  const tile = (n, v, t) => `<div>${n}<b>${v}</b><small>${t || '&nbsp;'}</small></div>`;
+  const mean = vs.reduce((s, v) => s + v, 0) / vs.length, missing = B ? P.reduce((s, p) => s + p.miss, 0) : P.filter(p => p.v == null && p.key >= base).length;
+  const lack = missing ? `缺測 ${missing} 小時` : '沒有缺測';
+  if (B) {
+    const days = new Map(); let wet = 0, peak = null;
+    for (let h = Math.max(a + 1, base); h <= h1; h++) { const v = get(h); if (v == null) continue; if (v === 'T' || v > 0) wet++; if (!peak || num(v) > peak.v) peak = { h, v: num(v) }; const k = Math.ceil(h / 24) - 1; days.set(k, (days.get(k) || 0) + num(v)); }
+    const total = tile('累計', val(vs.reduce((s, v) => s + v, 0)), lack);
+    if (E.k === 'rain') $('hStat').innerHTML = total + tile('最大時雨量', val(peak.v), peak.v > 0 ? hourTxt(peak.h) : '') + tile('有雨', `${wet} 小時`, '');
+    else { const best = [...days].reduce((m, x) => (x[1] > m[1] ? x : m)); $('hStat').innerHTML = total + tile('單日最多', val(best[1]), dayTxt(best[0])) + tile('有日照', `${days.size ? [...days.values()].filter(v => v > 0).length : 0} 天`, ''); }
+  } else if (E.k === 'ws') {
+    const blow = known.filter(p => p.wd != null && p.v >= 0.3), n = Array(8).fill(0); blow.forEach(p => n[Math.round(p.wd / 45) % 8]++);
+    const k = n.indexOf(Math.max(...n));
+    $('hStat').innerHTML = tile('最大風速', val(max.v), `${wdTxt(max.wd, max.v)} ${when(max)}`) + tile('平均風速', val(mean), lack) + tile('最常吹', blow.length ? `${DIRS[k]}風` : '-', !blow.length ? '' : blow.length < known.length / 2 ? `只有 ${blow.length} 小時有風向` : `占 ${Math.round(n[k] / blow.length * 100)}%`);
+  } else $('hStat').innerHTML = tile('最高', val(max.v), when(max)) + tile('最低', val(min.v), when(min)) + tile('平均', val(mean), lack);
+  const p = sel || newest;
+  const reading = p.v == null ? '缺測'
+    : B ? (p.v === 0 && p.trace ? '雨跡（不到 0.1 mm）' : val(p.v)) + (p.miss ? `，其中 ${p.miss} 小時缺測` : '')
+    : E.k === 'ws' ? `${wdTxt(p.wd, p.v)} ${val(p.v)}${p.wd != null && p.v >= 0.3 ? `（${p.wd}°）` : ''}` : val(p.v);
+  $('hRead').innerHTML = `<span>${sel ? '' : '最新 '}${when(p)}</span> <b>${reading}</b>`;
+  svg.setAttribute('aria-label', `${cur.st}測站${E.n}歷史，${when(P[0])}到${when(P[P.length-1])}。用左右方向鍵看各時間的數值`);
+}
+/* Touch, drag or hover picks the nearest point; the mouse leaving, or a second tap on the same point, goes back to the latest */
+const HH = 224;
+function histAt(e){
+  if (!hGeom) return null;
+  const r = $('hist').getBoundingClientRect(), n = hGeom.keys.length - 1;
+  const i = Math.round((e.clientX - r.left - hGeom.x0) / ((hGeom.x1 - hGeom.x0) || 1) * n);
+  return hGeom.keys[Math.max(0, Math.min(n, i))];
+}
+function pickHour(k){ if (k !== st.hs) { st.hs = k; drawHistory(); } }
+let downX = 0;               // a finger must travel a little before it counts as a drag, so a tap stays a tap
+$('hist').addEventListener('pointerdown', e => { const k = histAt(e); downX = e.clientX; if (k != null) pickHour(e.pointerType !== 'mouse' && k === st.hs ? null : k); });
+$('hist').addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse') { if (!e.isPrimary || (downX != null && Math.abs(e.clientX - downX) < 6)) return; downX = null; }
+  const k = histAt(e); if (k != null) pickHour(k);
+});
+$('hist').addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') pickHour(null); });
+$('hist').addEventListener('keydown', e => {
+  const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d || !hGeom) return;
+  e.preventDefault();
+  const K = hGeom.keys, i = st.hs == null ? K.length : K.indexOf(st.hs);
+  pickHour(K[Math.max(0, Math.min(K.length - 1, i + d))]);
+});
+let hW = 0;
+window.addEventListener('resize', () => {
+  if (st.view === 'home' || st.tab !== 'obs' || !OV) return;
+  const w = $('omap').clientWidth, h = $('hist').clientWidth;
+  if ((w && Math.abs(w - oW) > 24) || Math.abs(h - hW) > 8) { hW = h; drawObs(); }
+});
+
 const placeName = () => st.c + (st.town || '');
 const mainObs = () => { const t = TD(); return (t && t.stations && t.stations[0]) || (OV && OV.counties[st.c] && OV.counties[st.c].obs) || null; };
-
-function obsCard(o, sub){
-  if (!o) return `<div class="card"><p class="cap" style="margin:0">目前沒有這附近的測站觀測資料。</p></div>`;
-  return `<div class="card"><div class="hd"><b style="font-size:18px">${esc(o.st)}測站</b><span style="font-size:13px">${hm(o.time)} 觀測</span></div>
-  <p class="cap" style="margin:2px 0 0">${sub}</p>
-  <div class="now"><div class="ic"><svg viewBox="0 0 64 64" aria-hidden="true">${icon(o.wx,isNight(o.time||nowIso()))}</svg><span>${esc(o.wx || '')}</span></div><div><div class="t">${fx(o.t)}<small>°C</small></div><div class="m">今日最高 ${fx(o.hi)}° · 最低 ${fx(o.lo)}°</div></div></div>
-  <div class="kv"><div>相對溼度<b>${nv(o.rh,'%')}</b></div><div>風<b>${o.ws == null ? '—' : `${wdTxt(o.wd,o.ws)} ${o.ws} m/s（${bft(o.ws)} 級）`}</b></div><div>氣壓<b>${nv(o.p,' hPa')}</b></div><div>今日累積雨量<b>${fx(o.rain)} mm</b></div></div></div>`;
-}
 
 function render(){
   fillSelects();
@@ -679,31 +1130,14 @@ function render(){
 
   /* Forecast page header: observations from the nearest station only, always 11 rows, "-" where the station has none; never mix stations */
   const night0 = isNight(o && o.time || nowIso());
-  const at = iso => iso ? `<small>${hm(iso)}</small>` : '';
-  const wtxt = w => `${wdTxt(w.wd, w.ms)} ${w.ms} m/s${at(w.t)}`;
+  $('nKv').innerHTML = obsRows(o);
   if (o) {
     $('nIcon').innerHTML = o.wx ? icon(o.wx, night0) : ''; $('nWx').textContent = o.wx || '';
     $('nT').innerHTML = `${fx(o.t)}<small>°C</small>`;
     $('nM').textContent = `${hm(o.time)} 於（${o.tw || st.c}）${o.st}測站`;
-    const rows = [
-      ['相對溼度', o.rh != null && `${o.rh}%`],
-      ['今日雨量', o.rain != null && `${fx(o.rain)} mm`],
-      ['今日最高溫', o.hi != null && `${fx(o.hi)}°C${at(o.hiT)}`],
-      ['今日最低溫', o.lo != null && `${fx(o.lo)}°C${at(o.loT)}`],
-      ['風勢', o.ws != null && `${wdTxt(o.wd, o.ws)} ${o.ws} m/s`],
-      ['最大陣風', o.gust && wtxt(o.gust)],
-      ['最大十分鐘平均風', o.m10 && wtxt(o.m10)],
-      ['氣壓', o.p != null && `${o.p} hPa`],
-      ['紫外線指數', o.uv != null && `${o.uv}`],
-      ['能見度', o.vis && `${esc(o.vis)} 公里`],
-      ['今日日照', o.sun != null && `${o.sun} 小時`],
-    ];
-    // Always list 11 rows so the layout does not change per station; "-" for items this station lacks
-    $('nKv').innerHTML = rows.map(([k, v]) => `<div>${k}<b${v ? '' : ' class="na"'}>${v || '-'}</b></div>`).join('');
   } else {
     $('nIcon').innerHTML = ''; $('nWx').textContent = '';
     $('nT').innerHTML = `—<small>°C</small>`; $('nM').textContent = '附近目前沒有測站觀測資料';
-    $('nKv').innerHTML = ['相對溼度','今日雨量','今日最高溫','今日最低溫','風勢','最大陣風','最大十分鐘平均風','氣壓','紫外線指數','能見度','今日日照'].map(k => `<div>${k}<b class="na">-</b></div>`).join('');
   }
   setFold(false);
 
@@ -749,9 +1183,9 @@ function render(){
   }
 
   /* Observations */
-  let ob = t && t.stations.length
-    ? t.stations.map(x => obsCard(x, `${esc(x.county || '')}${esc(x.tw || '')} · 離${esc(t.town)}預報點約 ${(+x.km).toFixed(1)} 公里`)).join('') + (t.sun ? `<p class="cap">${esc(st.c)}今天日出 ${esc(t.sun.rise || '—')}、日沒 ${esc(t.sun.set || '—')}。</p>` : '')
-    : obsCard(o, o ? `${esc(o.county || st.c)}${esc(o.tw || '')} · 離${st.c}預報點約 ${(+o.km).toFixed(1)} 公里` : '');
+  if (st.tab === 'obs' && st.view !== 'home') drawObs();
+  const sun = STN.get(st.c)?.d?.sun || (t && t.sun);
+  let ob = sun ? `<p class="cap">${esc(st.c)}今天日出 ${esc(sun.rise || '—')}、日沒 ${esc(sun.set || '—')}。</p>` : '';
   ob += `<h2>全台各縣市測站 <small>點縣市切換</small></h2><p class="cap">每個縣市取離預報點最近的氣象署測站。</p><div class="tiles">` +
     ORDER.filter(n => OV.counties[n]).map(n => { const x = OV.counties[n].obs; return `<button class="tile${n===st.c?' on':''}" type="button" data-c="${n}"><b>${n}</b>${x ? `<svg viewBox="0 0 64 64" aria-hidden="true">${icon(x.wx,isNight(x.time||nowIso()))}</svg><span>${fx(x.t)}°</span>` : '<span>—</span>'}</button>`; }).join('') + `</div>`;
   $('obsBody').innerHTML = ob;
