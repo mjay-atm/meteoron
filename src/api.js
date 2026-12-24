@@ -1,5 +1,5 @@
 /**
- * Data API for the weather page (/api/overview, /api/town, /api/towns, /api/stations, /api/history).
+ * Data API for the weather page (/api/overview, /api/town, /api/towns, /api/stations, /api/points, /api/history).
  *
  * Protection:
  *  1. Origin check: only requests from this site's page (or origins in ALLOWED_ORIGINS).
@@ -72,6 +72,9 @@ export async function handleApi(request, env, ctx, url) {
       if (!county) return jsonRes({ error: "縣市名稱不正確" }, 400, cors);
       key = `stations:${county}`;
       build = () => buildStations(env, ctx, county);
+    } else if (route === "/api/points") {
+      key = "points";
+      build = () => buildPoints(env, ctx);
     } else if (route === "/api/history") {
       const id = url.searchParams.get("station") || "";
       if (!/^[A-Z0-9]{4,8}$/.test(id)) return jsonRes({ error: "測站代碼不正確" }, 400, cors);
@@ -424,6 +427,18 @@ export async function buildStations(env, ctx, county) {
       .map((s) => ({ ...shapeStation(s), lat: s.lat, lon: s.lon })),
     sun: sun.status === "fulfilled" ? sun.value : null,
   };
+}
+
+// ===================== Station positions nationwide (to find the nearest one on the device) =====================
+
+/** Stations that report a temperature, as in nearestStations(): { county: [[id, lat, lon], ...] }. The page compares them with its own position, so that never has to be sent. */
+export async function buildPoints(env, ctx) {
+  const counties = {};
+  for (const s of await stationList(env, ctx)) {
+    const county = normalizeCounty(s.county);
+    if (county && s.air_temperature_c != null) (counties[county] ||= []).push([s.station_id, round(s.lat, 4), round(s.lon, 4)]);
+  }
+  return { fetched: new Date().toISOString(), counties };
 }
 
 // ===================== All townships in a county (12-hourly, for the map) =====================

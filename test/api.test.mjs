@@ -239,3 +239,14 @@ test("stations: every station of the county with its own readings and position",
   assert.equal((await get("/api/stations?county=x")).status, 400);
   assert.equal((await get(`/api/stations?county=${encodeURIComponent("桃園市")}`, {})).status, 403);
 });
+
+test("points: ID and position of every station that reports a temperature, by county", async () => {
+  _resetForTests();
+  const res = await get("/api/points");
+  assert.equal(res.status, 200);
+  const { counties } = await res.json();
+  assert.deepEqual(Object.keys(counties).sort(), ["桃園市", "臺北市"].sort());
+  assert.deepEqual(counties["桃園市"].find(([id]) => id === "467050"), ["467050", 24.98, 121.12]);
+  assert.deepEqual(counties["臺北市"].map(([id]) => id), ["C-信義"], "壞站 has no temperature");
+  assert.equal((await get("/api/points", {})).status, 403);
+});

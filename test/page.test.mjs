@@ -21,10 +21,11 @@ const TAOYUAN = ["桃園區", "中壢區", "大溪區"];
  * towns: what /api/towns returns, by township name.
  * now: () => ms, the page's clock.
  * history: what /api/history returns, by station ID.
+ * answer: (url) => a Response of its own for a request, or undefined to use the Worker.
  */
-function openPage({ local = {}, session = {}, pos = null, version = null, periods = null, towns: week = null, now = null, history = null } = {}) {
+function openPage({ local = {}, session = {}, pos = null, version = null, periods = null, towns: week = null, now = null, history = null, answer = null } = {}) {
   _resetForTests();
-  const errors = [], navigations = [];
+  const errors = [], navigations = [], requests = [];
   const vc = new VirtualConsole();
   vc.on("jsdomError", (e) => (/navigation/i.test(String(e.message || e)) ? navigations.push(e) : errors.push(e)));
   let page = html;
@@ -37,6 +38,9 @@ function openPage({ local = {}, session = {}, pos = null, version = null, period
       for (const [k, v] of Object.entries(session)) w.sessionStorage.setItem(k, JSON.stringify(v));
       w.fetch = async (p) => {
         const u = new URL(p, base);
+        requests.push(decodeURIComponent(u.href));
+        const own = answer && await answer(u);
+        if (own) return own;
         if (u.pathname === "/version.json") return new Response(JSON.stringify({ v: version ? version.served : "" }));
         if (u.pathname.startsWith("/geo/")) {
           try { return new Response(readFileSync(new URL("." + u.pathname, geoDir))); } catch { return new Response("nf", { status: 404 }); }
@@ -62,7 +66,7 @@ function openPage({ local = {}, session = {}, pos = null, version = null, period
     while (!cond()) { if (Date.now() > end) throw new Error("timed out waiting for the page"); await new Promise((r) => setTimeout(r, 20)); }
   };
   const settle = () => new Promise((r) => setTimeout(r, 150));
-  return { w, $, towns, until, settle, errors, navigations, close: () => w.close() };
+  return { w, $, towns, until, settle, errors, navigations, requests, close: () => w.close() };
 }
 
 test("頁面：上次只選縣市，重開後鄉鎮選單完整、仍停在全縣", async () => {
@@ -97,10 +101,10 @@ test("頁面：第一次開啟允許定位，選到最近的鄉鎮", async () =>
   p.close();
 });
 
-test("control bar: the location button reports the nearest township in the line under the tabs", async () => {
+test("control bar: the location button reports the township and the station distance in the line under the tabs", async () => {
   const p = openPage({ local: { wxPick: { c: "臺北市", town: "" } }, pos: [24.965, 121.225] });
   await p.until(() => p.$("town").value === "中壢區");
-  const near = /^定位 · 最近的是桃園市中壢區（約 \d+ 公里）$/;
+  const near = /^定位 · 桃園市中壢區，現況用最近的測站（約 0\.8 公里）$/;
   assert.match(p.$("stat").textContent, near);
   p.$("again").click();
   await p.until(() => /^資料更新於 \d\d:\d\d$/.test(p.$("stat").textContent));
@@ -131,9 +135,204 @@ test("control bar: one row of five controls; the tabs show only on the detail pa
   assert.equal(p.$("info").hidden, true);
   p.$("infoBtn").click();
   assert.deepEqual([p.$("info").hidden, p.$("infoBtn").getAttribute("aria-expanded")], [false, "true"]);
-  assert.match(p.$("info").textContent, /「定位」會挑離你最近的縣市與鄉鎮預報點/);
+  assert.match(p.$("info").textContent, /「定位」會依鄉鎮界線選你所在的縣市與鄉鎮，現況用離你最近的測站/);
   p.$("infoBtn").click();
   assert.deepEqual([p.$("info").hidden, p.$("infoBtn").getAttribute("aria-expanded")], [true, "false"]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+/** A position in 中壢區 that is nearer to 新屋 station, in 新屋區, than to 中壢 station */
+const BETWEEN = [24.97, 121.165];
+/** The station named on the entry card, in the current-conditions block and on the observation page */
+async function shownStations(p) {
+  const now = { card: /\d (.+)測站/.exec(p.$("obM").textContent)[1] };
+  p.$("goObs").click();
+  await p.until(() => p.$("oSta").options.length > 0 && p.$("oSub").textContent);
+  now.obs = p.$("oName").textContent.replace("測站", "");
+  p.$("tabFc").click();
+  now.block = p.$("nM").textContent.replace(/^\S+ 於/, "");
+  p.$("toHome").click();
+  return now;
+}
+const pickIn = (p, id, value) => { p.$(id).value = value; p.$(id).dispatchEvent(new p.w.Event("change")); };
+
+test("location: current conditions come from the station nearest to the device, everywhere, until another place is picked", async () => {
+  const p = openPage({ pos: BETWEEN });
+  await p.until(() => /^定位 · 桃園市中壢區，/.test(p.$("stat").textContent));
+  assert.equal(p.$("stat").textContent, "定位 · 桃園市中壢區，現況用最近的測站（約 4.7 公里）");
+  const mine = { card: "新屋", obs: "新屋", block: "（新屋區）新屋測站" };
+  assert.deepEqual(await shownStations(p), mine);
+  assert.match(p.$("oSub").textContent, /^桃園市新屋區 · 離你約 4\.7 公里$/);
+  assert.equal(p.$("thPlace").textContent, "中壢區", "the forecast stays with the township");
+  assert.equal(p.$("nKv").children.length, 11);
+  assert.match(p.$("nKv").textContent, /紫外線指數-/, "a missing reading stays missing");
+
+  // Refreshing keeps it; the position itself is never part of a request or stored
+  p.$("again").click();
+  await p.until(() => /^資料更新於 \d\d:\d\d$/.test(p.$("stat").textContent));
+  assert.deepEqual(await shownStations(p), mine);
+  const kept = JSON.stringify([p.requests, { ...p.w.localStorage }, { ...p.w.sessionStorage }]);
+  assert.ok(p.requests.some((u) => u.endsWith("/api/points")));
+  assert.ok(!kept.includes("24.97") && !kept.includes("121.165"));
+
+  // Picked by hand: the station nearest to the township's forecast point, as before
+  pickIn(p, "town", "桃園區");
+  await p.until(() => p.$("obM").textContent.includes("中德"));
+  assert.deepEqual(await shownStations(p), { card: "中德", obs: "中德", block: "（桃園區）中德測站" });
+  pickIn(p, "town", "中壢區");
+  await p.until(() => p.$("obM").textContent.includes("中壢"));
+  assert.deepEqual(await shownStations(p), { card: "中壢", obs: "中壢", block: "（中壢區）中壢測站" });
+  assert.match(p.$("oSub").textContent, /離中壢區預報點約/);
+
+  p.$("here").click();
+  await p.until(() => p.$("obM").textContent.includes("新屋"));
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+/** Answers for the parts of 新北市 that the CWA fixtures lack: the county, 鶯歌區 and its station */
+async function newTaipei(u) {
+  const ask = async (path) => (await worker.fetch(new Request(new URL(path, base), { headers: { "Sec-Fetch-Site": "same-origin" } }), env, { waitUntil() {} })).json();
+  const at = { lat: 24.951533, lon: 121.346294 };
+  const obs = { st: "鶯歌", id: "C0AD50", county: "新北市", tw: "鶯歌區", wx: "陰", t: 22.9, rh: 79, ws: 5.8, wd: 75, time: new Date().toISOString(), ...at };
+  const county = u.searchParams.get("county");
+  if (u.pathname === "/api/points") return Response.json({ counties: { 桃園市: [["C-桃園", 24.9924, 121.3232]], 新北市: [["C0AD50", 24.9515, 121.3463]] } });
+  if (u.pathname === "/api/overview") {
+    const d = await ask("/api/overview");
+    d.counties["新北市"] = { ...d.counties["臺北市"], lat: 25.01154, lon: 121.450888 };
+    return Response.json(d);
+  }
+  if (county !== "新北市") return undefined;
+  if (u.pathname === "/api/stations") return Response.json({ stations: [obs], sun: null });
+  if (u.pathname === "/api/town") return Response.json({ ...await ask("/api/town?county=桃園市"), county, town: "鶯歌區", lat: 24.957831, lon: 121.346152, towns: [{ n: "板橋區", lat: 25.01154, lon: 121.450888 }, { n: "鶯歌區", lat: 24.957831, lon: 121.346152 }] });
+}
+
+test("location: the county and township are the ones the position lies in, not those with the nearest forecast point", async () => {
+  // 鶯歌 station is 7.7 km from 桃園市's forecast point and 11.5 km from 新北市's
+  const p = openPage({ pos: [24.9545, 121.3555], answer: newTaipei });
+  await p.until(() => /^定位 · 新北市鶯歌區，/.test(p.$("stat").textContent));
+  assert.equal(p.$("stat").textContent, "定位 · 新北市鶯歌區，現況用最近的測站（約 1.0 公里）");
+  assert.deepEqual([p.$("cty").value, p.$("town").value], ["新北市", "鶯歌區"]);
+  assert.deepEqual(JSON.parse(p.w.localStorage.getItem("wxPick")), { c: "新北市", town: "鶯歌區" });
+  assert.deepEqual(await shownStations(p), { card: "鶯歌", obs: "鶯歌", block: "（鶯歌區）鶯歌測站" });
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("location: the nearest station can lie in another county and is offered on this county's observation page", async () => {
+  const p = openPage({ pos: [24.9, 121.3], answer: newTaipei });
+  await p.until(() => /^定位 · 桃園市大溪區，現況用最近的測站（約 7\.4 公里）$/.test(p.$("stat").textContent));
+  assert.deepEqual(await shownStations(p), { card: "鶯歌", obs: "鶯歌", block: "（新北市鶯歌區）鶯歌測站" });
+  p.$("goObs").click();
+  assert.match(p.$("oSub").textContent, /^新北市鶯歌區 · 離你約 7\.4 公里$/);
+  assert.match(p.$("oCap").textContent, / 4 個測站/, "the count is this county's");
+  assert.deepEqual([...p.$("oSta").querySelectorAll("optgroup")].map((g) => g.label).filter((x) => x.includes("鶯歌")), ["新北市鶯歌區"]);
+  assert.equal(p.$("omap").querySelectorAll(".lab > g").length + p.$("oOff").querySelectorAll("button").length, 5);
+  pickIn(p, "oSta", "C-中德");
+  assert.equal(p.$("oName").textContent, "中德測站");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("location: without the outlines, or for a township CWA does not list, the nearest forecast points decide", async () => {
+  const p = openPage({ pos: [24.965, 121.225], answer: async (u) => (u.pathname.startsWith("/geo/") ? new Response("", { status: 503 }) : undefined) });
+  await p.until(() => p.$("town").value === "中壢區");
+  assert.match(p.$("stat").textContent, /^定位 · 桃園市中壢區，現況用最近的測站/);
+  p.close();
+  const q = openPage({ pos: [24.965, 121.32] });     // in 八德區, which the fixtures do not list
+  await q.until(() => q.$("town").value === "桃園區");
+  assert.match(q.$("stat").textContent, /^定位 · 最近的是桃園市桃園區（約 4\.\d 公里），現況用最近的測站/);
+  assert.deepEqual([...p.errors, ...q.errors], []);
+  q.close();
+});
+
+test("location: a position far from Taiwan changes nothing", async () => {
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "大溪區" } }, pos: [35.68, 139.76] });
+  await p.until(() => p.$("stat").textContent === "你的位置不在台灣附近，請用選單選縣市");
+  await p.settle();
+  assert.equal(p.$("town").value, "大溪區");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("location: without the station data the township's station is shown and the line says so; a refresh tries again", async () => {
+  let down = true;
+  const p = openPage({ pos: BETWEEN, answer: async (u) => (down && u.pathname === "/api/points" ? Response.json({ error: "not found" }, { status: 404 }) : undefined) });
+  await p.until(() => /^定位 · 桃園市中壢區，/.test(p.$("stat").textContent) && p.$("obM").textContent.includes("中壢"));
+  assert.equal(p.$("stat").textContent, "定位 · 桃園市中壢區，最近的測站暫時抓不到，現況先用這一區的代表測站");
+  p.$("again").click();
+  await p.until(() => /^資料更新於 \d\d:\d\d · 最近的測站暫時抓不到/.test(p.$("stat").textContent));
+  down = false;
+  p.$("again").click();
+  await p.until(() => /^資料更新於 \d\d:\d\d$/.test(p.$("stat").textContent));
+  assert.equal((await shownStations(p)).block, "（新屋區）新屋測站");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("location: when the nearest station stops reporting, a refresh moves on to the next nearest", async () => {
+  const s = samples["O-A0003-001"].records.Station[0], { WeatherElement } = s;
+  const p = openPage({ pos: BETWEEN });
+  await p.until(() => p.$("obM").textContent.includes("新屋"));
+  try {
+    s.WeatherElement = { ...WeatherElement, AirTemperature: "-99" };
+    _resetForTests();
+    p.$("again").click();
+    await p.until(() => p.$("obM").textContent.includes("中壢"));
+    assert.equal((await shownStations(p)).block, "（中壢區）中壢測站");
+    assert.deepEqual(p.errors, []);
+  } finally { s.WeatherElement = WeatherElement; p.close(); }
+});
+
+test("location: a place picked by hand while the station is being looked up is kept", async () => {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const p = openPage({ pos: BETWEEN, answer: async (u) => { if (u.pathname === "/api/points") await held; } });
+  await p.until(() => p.$("stat").textContent === "定位 · 正在找你在哪一區和最近的測站…" && p.towns().length);
+  pickIn(p, "town", "大溪區");
+  release();
+  await p.settle();
+  assert.equal(p.$("town").value, "大溪區");
+  assert.match(p.$("stat").textContent, /^手動選定/);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("location: the station survives the automatic reload for a new version", async () => {
+  const version = { page: "v1", served: "v1" };
+  const p = openPage({ pos: BETWEEN, version });
+  await p.until(() => p.$("obM").textContent.includes("新屋"));
+  version.served = "v2";
+  p.w.document.dispatchEvent(new p.w.Event("visibilitychange"));
+  await p.until(() => p.navigations.length > 0);
+  const wxResume = JSON.parse(p.w.sessionStorage.getItem("wxResume")), wxPick = JSON.parse(p.w.localStorage.getItem("wxPick"));
+  assert.deepEqual(wxResume.sta, { c: "桃園市", id: "467050" });
+  p.close();
+  const q = openPage({ local: { wxPick }, session: { wxResume }, version: { page: "v2", served: "v2" } });
+  await q.until(() => q.$("obM").textContent.includes("新屋"));
+  await q.settle();
+  assert.equal(q.$("town").value, "中壢區");
+  assert.equal((await shownStations(q)).block, "（新屋區）新屋測站");
+  assert.deepEqual(q.errors, []);
+  q.close();
+});
+
+test("expand buttons: the same drawn arrow in both, open and closed", async () => {
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } } });
+  await p.until(() => p.$("obT").textContent !== "—");
+  p.$("goFc").click();
+  const [a, b] = [p.$("nTog"), p.$("gTog")], arrow = a.querySelector("svg").outerHTML;
+  const state = (x) => [x.textContent, x.getAttribute("aria-expanded"), x.querySelector("svg").outerHTML === arrow];
+  for (const x of [a, b]) {
+    assert.deepEqual(state(x), ["展開", "false", true]);
+    x.click();
+    assert.deepEqual(state(x), ["收合", "true", true]);
+    x.click();
+    assert.deepEqual(state(x), ["展開", "false", true]);
+  }
+  assert.equal(a.querySelector("svg").getAttribute("aria-hidden"), "true");
+  assert.ok(!/[⌄⌃]/.test(html), "the characters differ in size between fonts");
   assert.deepEqual(p.errors, []);
   p.close();
 });
