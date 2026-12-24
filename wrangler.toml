@@ -13,9 +13,18 @@ preview_urls = false
 name = "ARCHIVE"
 class_name = "ObservationArchive"
 
+# Forecast rain amounts per township (src/rain.js): a second Durable Object, which keeps the latest result.
+[[durable_objects.bindings]]
+name = "RAIN"
+class_name = "RainForecast"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ObservationArchive"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["RainForecast"]
 
 # The reading taken on the hour appears some 5 to 25 minutes later, so look for it every 5 minutes until minute 40.
 [triggers]

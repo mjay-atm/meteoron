@@ -5,11 +5,13 @@
  *   /api/overview     Nationwide county forecasts, observations and warnings (for the page)
  *   /api/town         3-hourly forecast and nearby stations for one township (for the page)
  *   /api/towns        Week forecast for every township in a county (for the page's map)
+ *   /api/rain         Forecast rain amounts of every township in a county (for the page)
  *   /api/stations     Current observations of every station in a county (for the page's map)
  *   /api/history      Saved hourly observations of one station (for the page)
  *   /mcp/<MCP_SECRET> Claude's CWA-MCP connector (behaviour unchanged)
  *
  * A cron trigger saves every station's hourly observations in a Durable Object (src/archive.js).
+ * A second Durable Object reads CWA's rain maps and grids (src/rain.js): that takes more CPU time than a Worker request may use.
  *
  * Secrets (set in Cloudflare, never in the repo):
  *   CWA_API_KEY  CWA authorization key
@@ -20,6 +22,7 @@ import { handleApi } from "./api.js";
 import { collectObservations } from "./archive.js";
 
 export { ObservationArchive } from "./archive.js";
+export { RainForecast } from "./rain.js";
 
 export default {
   async fetch(request, env, ctx) {

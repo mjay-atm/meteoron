@@ -1,15 +1,29 @@
 // Runs the Worker in Cloudflare's own runtime (workerd, installed with wrangler) to check what Node cannot:
-// the Durable Object binding, its SQLite storage, the cron handler and the redirect of a history file.
+// the Durable Object bindings, their storage, the cron handler, the redirect of a history file and unpacking a rain map.
 // Skipped in Workers Builds, so a problem starting the runtime there cannot block a deploy; GitHub's test always runs it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const miniflare = process.env.WORKERS_CI ? null : await import("miniflare").catch(() => null);
 const HOUR = 3600e3;
 const tw = (ms) => new Date(ms + 8 * HOUR).toISOString().replace(/\.\d+Z$/, "+08:00");
+
+/** The Worker in workerd, with outbound requests answered by reply(url, Response) */
+function start(reply) {
+  const src = fileURLToPath(new URL("../src/", import.meta.url));
+  const files = ["index.js", ...readdirSync(src).filter((f) => f !== "index.js")]; // the entry module comes first
+  return new miniflare.Miniflare(miniflare.convertV4MiniflareOptions({
+    modules: files.map((f) => ({ type: "ESModule", path: join(src, f) })),
+    modulesRoot: src,
+    compatibilityDate: "2026-12-01",
+    bindings: { CWA_API_KEY: "FAKE" },
+    durableObjects: { ARCHIVE: { className: "ObservationArchive", useSQLite: true }, RAIN: { className: "RainForecast", useSQLite: true } },
+    outboundService: (request) => reply(new URL(request.url), miniflare.Response, request),
+  }));
+}
 
 test("workerd: cron saves observations and /api/history returns them", { skip: miniflare ? false : "miniflare is not available" }, async () => {
   const hour = Math.floor(Date.now() / HOUR) * HOUR;
@@ -20,30 +34,19 @@ test("workerd: cron saves observations and /api/history returns them", { skip: m
     "O-A0002-001": { Station: [{ StationName: "中壢", StationId: "C0C700", ObsTime: { DateTime: tw(hour) }, RainfallElement: { Past1hr: { Precipitation: "1.5" } } }] },
     "C-B0024-001": { location: [] },
   };
-  const src = fileURLToPath(new URL("../src/", import.meta.url));
-  const files = ["index.js", ...readdirSync(src).filter((f) => f !== "index.js")]; // the entry module comes first
-  const mf = new miniflare.Miniflare(miniflare.convertV4MiniflareOptions({
-    modules: files.map((f) => ({ type: "ESModule", path: join(src, f) })),
-    modulesRoot: src,
-    compatibilityDate: "2026-12-01",
-    bindings: { CWA_API_KEY: "FAKE" },
-    durableObjects: { ARCHIVE: { className: "ObservationArchive", useSQLite: true } },
-    outboundService: (request) => {
-      const url = new URL(request.url);
-      if (url.host === "storage.example") {
-        assert.ok(!url.search && !request.headers.has("Authorization"), "the key stays with CWA");
-        return new miniflare.Response(`<?xml version="1.0"?><cwaopendata xmlns="urn:cwa:gov:tw:cwacommon:0.1"><dataset><Station><StationId>C0C700</StationId><ObsTime><DateTime>${tw(hour - HOUR)}</DateTime></ObsTime><WeatherElement><AirTemperature>20.4</AirTemperature></WeatherElement></Station></dataset></cwaopendata>`);
-      }
-      if (url.pathname.includes("/getMetadata/")) {
-        return new miniflare.Response(JSON.stringify({ dataset: { resources: { resource: { data: { time: [{ DateTime: tw(hour - HOUR) }] } } } } }));
-      }
-      if (url.pathname.includes("/getData/")) {
-        return new miniflare.Response(null, { status: 302, headers: { Location: "https://storage.example/hour.xml" } });
-      }
-      const records = samples[url.pathname.split("/").pop()];
-      return new miniflare.Response(JSON.stringify({ success: "true", records }));
-    },
-  }));
+  const mf = start((url, Response, request) => {
+    if (url.host === "storage.example") {
+      assert.ok(!url.search && !request.headers.has("Authorization"), "the key stays with CWA");
+      return new Response(`<?xml version="1.0"?><cwaopendata xmlns="urn:cwa:gov:tw:cwacommon:0.1"><dataset><Station><StationId>C0C700</StationId><ObsTime><DateTime>${tw(hour - HOUR)}</DateTime></ObsTime><WeatherElement><AirTemperature>20.4</AirTemperature></WeatherElement></Station></dataset></cwaopendata>`);
+    }
+    if (url.pathname.includes("/getMetadata/")) {
+      return new Response(JSON.stringify({ dataset: { resources: { resource: { data: { time: [{ DateTime: tw(hour - HOUR) }] } } } } }));
+    }
+    if (url.pathname.includes("/getData/")) {
+      return new Response(null, { status: 302, headers: { Location: "https://storage.example/hour.xml" } });
+    }
+    return new Response(JSON.stringify({ success: "true", records: samples[url.pathname.split("/").pop()] }));
+  });
   try {
     const worker = await mf.getWorker();
     const run = await worker.scheduled({ cron: "5-40/5 * * * *" });
@@ -54,6 +57,30 @@ test("workerd: cron saves observations and /api/history returns them", { skip: m
     assert.equal(d.since, tw(hour - HOUR), "the previous hour comes from CWA's past file");
     assert.deepEqual(d.v.t, [20.4, 21.6]);
     assert.equal(d.v.rain[1], 1.5);
+  } finally {
+    await mf.dispose();
+  }
+});
+
+test("workerd: /api/rain reads the rain maps and the radar grid", { skip: miniflare ? false : "miniflare is not available" }, async () => {
+  const png = readFileSync(new URL("rain-map.png", import.meta.url)), now = Date.now();
+  // A coarse radar grid: 23 x 29 points, 0.25 degrees apart
+  const grid = (value) => JSON.stringify({ cwaopendata: { dataset: { datasetInfo: { parameterSet: { StartPointLongitude: "118", StartPointLatitude: "20", GridResolution: "0.25", DateTime: tw(now), GridDimensionX: "23", GridDimensionY: "29", Precipitation: "mm" } }, contents: { content: Array(23 * 29).fill(value).join(",") } } } });
+  const over = JSON.stringify({ cwaopendata: { Dataset: { DatasetInfo: { IssueTime: tw(now - 99 * HOUR), StartTime: tw(now - 90 * HOUR), EndTime: tw(now - 84 * HOUR) }, Contents: { ContentDescription: "", Content: { ContentText: "" } } } } });
+  const mf = start((url, Response) => {
+    const name = url.pathname.split("/").pop();
+    if (name.endsWith(".png")) return new Response(png, { headers: { ETag: '"map"', "Last-Modified": "Thu, 24 Dec 2026 03:42:40 GMT" } });
+    return new Response(name === "F-B0046-001.json" ? grid("1.500E+00") : name === "O-B0045-001.json" ? grid("0.000E+00") : over);
+  });
+  try {
+    const res = await mf.dispatchFetch(`http://localhost/api/rain?county=${encodeURIComponent("桃園市")}`, { headers: { "Sec-Fetch-Site": "same-origin" } });
+    assert.equal(res.status, 200);
+    const d = await res.json();
+    assert.deepEqual(d.periods.find((p) => p.k === "radar").v["中壢區"], [1.5, 1.5, 1.5, 1.5]);
+    // The map's period has ended by the time this test runs, so ask the Durable Object whether every file could be read
+    const ns = await mf.getDurableObjectNamespace("RAIN");
+    const own = await (await ns.get(ns.idFromName("taiwan")).fetch("https://rain/rain?county=")).json();
+    assert.equal(own.failed, false);
   } finally {
     await mf.dispose();
   }
