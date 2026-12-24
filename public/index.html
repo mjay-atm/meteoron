@@ -38,7 +38,7 @@ h1{font-size:26px;font-weight:900;margin:0 0 2px;line-height:1.2}
 .sub{color:var(--soft);font-size:14px;margin:0 0 16px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px}
 button.card{display:block;width:100%;text-align:left;cursor:pointer}
-button.card:focus-visible,.btn:focus-visible,select:focus-visible,.seg button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.card:focus-visible,.btn:focus-visible,select:focus-visible,.seg button:focus-visible,#mZoom button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .card .hd{display:flex;justify-content:space-between;align-items:center}
 .card .hd b{font-size:24px;font-weight:900}
 .card .hd span{color:var(--soft);font-size:20px}
@@ -154,11 +154,20 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .mapbox{border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.015);padding:10px;position:relative}
 #tmap{display:block;width:100%;height:auto;max-height:72vh;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 #tmap>path{stroke:#0e1a26;stroke-width:1.6;stroke-linejoin:round;cursor:pointer;vector-effect:non-scaling-stroke;transition:fill .2s}
+#tmap>path.edge,#tmap>path.far,#tmap>path.rim{fill:none;pointer-events:none}
+#tmap>path.edge{stroke:var(--acc);stroke-width:7}
+#tmap>path.in{stroke-width:1.2}
+#tmap>path.far{stroke:var(--line)}
+#tmap>path.rim{stroke-width:5}
 #tmap>path.on{stroke:#fff;stroke-width:2.4}
 #tmap .frame{fill:none;stroke:var(--line);stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
 #tmap text{fill:#fff;font-weight:600;pointer-events:none;paint-order:stroke;stroke:rgba(10,20,30,.75);stroke-linejoin:round}
 #tmap .lab{pointer-events:none}
 #tmap .ink text{fill:#0b1520;stroke:rgba(255,255,255,.6)}
+#mZoom{display:flex;flex-wrap:wrap;gap:8px}
+#mZoom:not(:empty){margin-bottom:8px}
+#mZoom button{display:flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border:1px solid var(--acc);border-radius:20px;background:var(--card);font-size:14px;cursor:pointer}
+#mZoom svg{width:16px;height:16px;flex:none}
 #mMsg{margin:6px 2px 0}
 #omap{display:block;width:100%;height:auto;max-height:72vh;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;cursor:pointer}
 #omap.wait{opacity:.45}
@@ -290,7 +299,7 @@ footer p{margin:0 0 6px}
       <div class="mhd"><p class="cap" id="mCap"></p>
         <button class="btn" id="mPrev" type="button" aria-label="上一個時段">‹</button>
         <button class="btn" id="mNext" type="button" aria-label="下一個時段">›</button></div>
-      <div class="mapbox"><svg id="tmap" role="img" aria-label="鄉鎮市區預報地圖"></svg><p class="cap" id="mMsg"></p><div class="legend" id="mLeg" hidden></div></div>
+      <div class="mapbox"><div id="mZoom"></div><svg id="tmap" role="img" aria-label="鄉鎮市區預報地圖"></svg><p class="cap" id="mMsg"></p><div class="legend" id="mLeg" hidden></div></div>
       <p class="pick" id="mPick"></p>
     </div>
 
@@ -382,7 +391,7 @@ const nv = (v, unit='') => v == null ? '—' : `${v}${unit}`;
 function dist(a,b){ const R=6371, r=x=>x*Math.PI/180, dLa=r(b[0]-a[0]), dLo=r(b[1]-a[1]); const h=Math.sin(dLa/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(h)); }
 
 /* ---------- State ---------- */
-const st = { c:'桃園市', town:'', view:'home', tab:'fc', nOpen:false, gOpen:false, slotS:null, rainS:null, mvar:'wx', sel:null, sta:null, ovar:'t', hr:0, hel:'t', hs:null };
+const st = { c:'桃園市', town:'', view:'home', tab:'fc', nOpen:false, gOpen:false, slotS:null, rainS:null, mvar:'wx', part:'', sel:null, sta:null, ovar:'t', hr:0, hel:'t', hs:null };
 let OV = null;               // /api/overview
 const TOWN = new Map();      // "county|township" -> /api/town result
 const TOWNS = new Map();     // county -> [{n,lat,lon}]
@@ -442,6 +451,7 @@ async function choose(c, town, how, station = null, loc = null){
   const seq = ++pickSeq;
   me = loc ? loc.me : null; mySta = loc ? loc.sta : null;
   st.sel = null; st.sta = station; st.hs = null;
+  if (st.part) st.part = (c === st.c && partOf(c, town)?.n) || '';     // the map stays enlarged only for a township in it
   showErr('');
   st.c = c;
   st.town = town === undefined ? '' : town;
@@ -490,9 +500,7 @@ let ovReady = null;
 function outlineKm(at, p, d){
   const x = p[0] * at[1] + p[1], y = p[2] * at[0] + p[3];
   let inside = false, best = Infinity;
-  for (const ring of d.split('M').slice(1)) {      // "x yl dx dy dx dy ...z"
-    const v = ring.match(/-?\d+/g).map(Number), pts = [];
-    for (let i = 0, X = 0, Y = 0; i < v.length; i += 2) pts.push([X += v[i], Y += v[i+1]]);
+  for (const pts of rings(d)) {
     pts.forEach(([bx, by], i) => {
       const [ax, ay] = pts.at(i - 1), dx = bx - ax, dy = by - ay;
       if (ay > y !== by > y && x < dx * (y - ay) / dy + ax) inside = !inside;
@@ -501,6 +509,10 @@ function outlineKm(at, p, d){
     });
   }
   return inside ? 0 : best / -p[2] * 110.6;        // -p[2]: units per degree of latitude
+}
+/* An outline's rings as lists of points; the file writes each ring as "Mx yl dx dy dx dy ...z" */
+function rings(d){
+  return d.split('M').slice(1).map(r => { let x = 0, y = 0; return [...r.matchAll(/(-?\d+) (-?\d+)/g)].map(m => [x += +m[1], y += +m[2]]); });
 }
 /* The township a position lies in: { c, n, km: 0 }. In none (at sea, or in a gap between simplified outlines): the nearest within 5 km, else null.
    Loads the outlines of the few counties whose bounds hold the position, on the device. */
@@ -778,7 +790,32 @@ $('mVar').addEventListener('change', e => { st.mvar = e.target.value; render(); 
 function stepSlot(d){ const L = mapList(); const i = Math.max(0, L.findIndex(p => pid(p) === mapPid())); const j = i + d; if (j >= 0 && j < L.length) { setPid(pid(L[j])); render(); } }
 $('mPrev').addEventListener('click', () => stepSlot(-1));
 $('mNext').addEventListener('click', () => stepSlot(1));
-$('tmap').addEventListener('click', e => { const g = e.target.closest('[data-n]'); if (g && g.dataset.n !== st.town) choose(st.c, g.dataset.n, MANUAL()); });
+/* Parts of a county with townships too small for labels. The county map shows each part as one outlined block; tapping it enlarges it (st.part). */
+const PARTS = {
+  '新北市': [{ n: '西側', towns: ['五股區','蘆洲區','三重區','泰山區','新莊區','板橋區','永和區','中和區','土城區','樹林區','鶯歌區'] }],
+};
+const partOf = (c, town) => (PARTS[c] || []).find(p => p.towns.includes(town));
+/* [left, top, right, bottom] of some townships */
+function bounds(towns){
+  const pts = towns.flatMap(t => rings(t.d).flat()), X = pts.map(p => p[0]), Y = pts.map(p => p[1]);
+  return [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)];
+}
+/* [x, y, width, height] around a part's townships, with a margin */
+function partBox(G, part){
+  const [x0, y0, x1, y1] = bounds(G.towns.filter(t => part.towns.includes(t.n))), m = (x1 - x0) * .04;
+  return [x0 - m, y0 - m, x1 - x0 + 2*m, y1 - y0 + 2*m].map(Math.round);
+}
+$('tmap').addEventListener('click', e => {
+  const g = e.target.closest('[data-n]'), n = g && g.dataset.n, part = n && partOf(st.c, n);
+  if (part && !st.part) { st.part = part.n; drawMap(); }
+  else if (n && n !== st.town) choose(st.c, n, MANUAL());
+});
+$('mZoom').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || $('tmap').classList.contains('wait')) return;     // wait: still the previous county's buttons
+  const focused = document.activeElement === b;
+  st.part = b.dataset.p; drawMap();
+  if (focused) $('mZoom').querySelector('button').focus();      // drawMap() replaced the button
+});
 let mapW = 0;
 window.addEventListener('resize', () => { const w = $('tmap').clientWidth; if (w && Math.abs(w - mapW) > 24 && st.view !== 'home' && st.tab === 'fc') drawMap(); });
 
@@ -838,16 +875,20 @@ function drawMap(){
   $('mTitle').textContent = `${st.c}各行政區`;
   svg.classList.toggle('wait', !m || !m.geo);
   if (!m || !m.geo) { if (!svg.firstChild) svg.removeAttribute('viewBox');   /* new county loading: keep the old map so the layout does not shrink */ $('mMsg').textContent = m && m.err ? m.err : '地圖載入中…'; $('mLeg').hidden = true; return; }
+  const parts = PARTS[st.c] || [], part = parts.find(p => p.n === st.part);      // part: the one shown enlarged
   const rain = st.mvar === 'rain', G = m.geo, L = mapList(), cur = L.find(p => pid(p) === mapPid()) || L[0], night = cur ? isNight(cur.s) : false;
-  svg.setAttribute('viewBox', `0 0 ${G.w} ${G.h}`);
+  const box = part ? partBox(G, part) : [0, 0, G.w, G.h];
+  svg.setAttribute('viewBox', box.join(' '));
   mapW = svg.clientWidth || 340;
-  const px = Math.min(mapW / G.w, (window.innerHeight * 0.72) / G.h);   // screen pixels per coordinate unit
+  const px = Math.min(mapW / box[2], (window.innerHeight * 0.72) / box[3]);   // screen pixels per coordinate unit
   const u = v => v / px;                                                // screen pixels to coordinate units
-  let paths = '', top = '', labs = '', frames = '';
+  let paths = '', edges = '', small = '', top = '', labs = '', frames = '';
   const specs = [];
   const wind = st.mvar === 'ws';
   let old = false, noWs = 0, noWd = 0, noNum = 0, noMm = 0;   // wind: response without wind fields; townships without a speed, without a direction; wind and rain: with the number left out; rain: without an amount
   for (const t of G.towns) {
+    const own = partOf(st.c, t.n), dense = !!own && !part;
+    if (part && own !== part) { paths += `<path d="${t.d}" class="far"/>`; continue; }
     const f = rain ? null : mapTown(m, t.n), v = rain ? (cur && cur.v[t.n]) || null : f && cur ? f.periods.find(p => p.s === cur.s) : null;
     const on = t.n === st.town;
     let fill = on ? BASE_ON : BASE;
@@ -862,19 +903,20 @@ function drawMap(){
     if (rain) { const k = v ? rainStep(v) : 0; fill = !v ? NOWIND : k ? RSTEPS[k-1][1] : DRY; noMm += !v; }
     // Wind and rain colours are read against the legend's steps, so the selected township keeps its own and relies on the outline
     if (v && st.mvar !== 'wx' && !wind && !rain && on) fill = rgb(mix(fill.match(/\d+/g).map(Number), [255,255,255], .18));
-    const el = `<path d="${t.d}" fill="${fill}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on ? 'on' : ''}"><title>${esc(t.n)}${rain ? ` 最大 ${esc(rainTxt(v))}${v ? ' mm' : ''}` : v ? ` ${esc(v.wx || '')} ${nv(v.lo)}–${nv(v.hi)}°C 降雨 ${nv(v.pop,'%')} ${esc(windTxt(v))}`.trimEnd() : ''}</title></path>`;
-    if (on) top = el; else paths += el;   // draw the selected township last so neighbours do not cover its white outline
+    const el = `<path d="${t.d}" fill="${fill}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on ? 'on' : dense ? 'in' : ''}"><title>${esc(t.n)}${rain ? ` 最大 ${esc(rainTxt(v))}${v ? ' mm' : ''}` : v ? ` ${esc(v.wx || '')} ${nv(v.lo)}–${nv(v.hi)}°C 降雨 ${nv(v.pop,'%')} ${esc(windTxt(v))}`.trimEnd() : ''}</title></path>`;
+    if (dense) edges += `<path d="${t.d}" class="edge"/>`;      // drawn under the part's townships, so only its outer half shows
+    if (on) top = `<path d="${t.d}" class="rim"/>${el}`; else if (dense) small += el; else paths += el;   // draw the selected township last so neighbours do not cover its white outline; the dark rim sets it off from light colours
     if (t.f) frames += `<rect class="frame" x="${t.f[0]}" y="${t.f[1]}" width="${t.f[2]}" height="${t.f[3]}" rx="${u(6)}"/>`;
-    specs.push({ t, v, on, r: t.r * px });     // r: room for a label in this area (pixels)
+    if (!dense || on) specs.push({ t, v, on, dense, r: t.r * px });     // r: room for a label in this area (pixels)
   }
   /* Labels: every township gets its name (without the 鄉/鎮/市/區 suffix). Place the selected and larger ones first;
      when crowded, try a smaller font, then a small offset, and finally keep it in place so no name disappears.
      Wind has one more step before that: the arrow and the name on one line, without the speed; rain has the name alone. */
   specs.sort((a, b) => (b.on - a.on) || (b.r - a.r));
-  const boxes = [];
+  const boxes = part ? [] : G.towns.filter(t => partOf(st.c, t.n)).map(t => bounds([t]).map(v => v * px));     // other labels keep off the blocks
   const hit = (x0, y0, x1, y1) => boxes.some(q => x0 < q[2] - 2 && x1 > q[0] + 2 && y0 < q[3] - 2 && y1 > q[1] + 2);
   const tw = (txt, f) => [...txt].reduce((w, c) => w + (/[\x00-\xff°–]/.test(c) ? f * 0.6 : f), 0);
-  for (const { t, v, on, r } of specs) {
+  for (const { t, v, on, dense, r } of specs) {
     const cx = t.x * px, cy = t.y * px;      // in screen pixels
     const opt = [];
     for (const tight of [false, true]) {
@@ -897,6 +939,7 @@ function drawMap(){
       tries.splice(6, 2, at(S,0,0), at(S,0,-.6), at(S,0,.6), at(S,.4,0), at(S,-.4,0));
       last = at(S,0,0);
     }
+    if (dense) tries[0] = { ...F, mtxt: '', line: true, x: cx, y: cy, w: tw(F.name, F.nf), h: 13 };     // selected inside a block: the name alone
     const pick = (on ? tries[0] : tries.find(c => !hit(c.x - c.w/2, c.y - c.h/2, c.x + c.w/2, c.y + c.h/2))) || last;
     const { name, nf, mw, mh, mtxt, mf, w, h, x, y, line } = pick;
     boxes.push([x - w/2, y - h/2, x + w/2, y + h/2]);
@@ -906,8 +949,8 @@ function drawMap(){
     const arrow = (cx, cy, d) => `<g transform="translate(${u(cx)} ${u(cy)})">${to == null ? `<circle r="${u(d * .22)}" fill="#fff" stroke="#0f1a24" stroke-width="${u(d * .1)}"/>` : dart(to, u(d / 16), '#fff')}</g>`;
     const ink = rain && v && r > Math.max(w, h) / 2 && [1, 2, 7, 8, 9, 17].includes(rainStep(v)) ? ' ink' : '';   // dark letters on the light colours, where the label stays inside the area
     if (line) {
-      noNum++;
-      labs += `<g class="lab${ink}">${wind ? arrow(x - w/2 + 6, y, 12) : ''}<text x="${u(x - w/2 + (wind ? 14 : 0))}" y="${u(y + nf * .36)}" font-size="${u(nf)}" stroke-width="${u(3)}">${esc(name)}</text></g>`;
+      if (mtxt) noNum++;
+      labs += `<g class="lab${ink}">${wind && mtxt ? arrow(x - w/2 + 6, y, 12) : ''}<text x="${u(x - w/2 + (wind && mtxt ? 14 : 0))}" y="${u(y + nf * .36)}" font-size="${u(nf)}" stroke-width="${u(3)}">${esc(name)}</text></g>`;
       continue;
     }
     let mark = '';
@@ -916,9 +959,11 @@ function drawMap(){
     else if (mtxt) mark = `<text x="${u(x)}" y="${u(top0 + mh * .85)}" font-size="${u(mh)}" text-anchor="middle" stroke-width="${u(3)}">${esc(mtxt)}</text>`;
     labs += `<g class="lab${on ? ' on' : ''}${ink}">${mark}<text x="${u(x)}" y="${u(top0 + mh + nf * .95)}" font-size="${u(nf)}" text-anchor="middle" stroke-width="${u(3)}">${esc(name)}</text></g>`;
   }
-  svg.innerHTML = paths + top + frames + labs;
-  svg.setAttribute('aria-label', `${st.c}各鄉鎮市區${cur ? (rain ? rainName(cur) : periodName(cur)) : ''}預報${rain ? '雨量' : ''}地圖`);
-  const missing = G.towns.filter(t => !mapTown(m, t.n)).length, R = RAIN.get(st.c);
+  svg.innerHTML = paths + edges + small + top + frames + labs;
+  $('mZoom').innerHTML = part ? `<button type="button" data-p="">‹ 回${esc(st.c)}</button>`
+    : parts.map(p => `<button type="button" data-p="${p.n}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="M10.8 10.8 14.5 14.5M7 4.8v4.4M4.8 7h4.4"/></svg>放大${p.n} ${p.towns.length} 區</button>`).join('');
+  svg.setAttribute('aria-label', `${st.c}${part ? part.n : ''}各鄉鎮市區${cur ? (rain ? rainName(cur) : periodName(cur)) : ''}預報${rain ? '雨量' : ''}地圖`);
+  const missing = G.towns.filter(t => (!part || part.towns.includes(t.n)) && !mapTown(m, t.n)).length, R = RAIN.get(st.c);
   $('mMsg').textContent = rain ? (!cur ? (!R || (!R.d && !R.err) ? '雨量預報載入中…' : R.err || '目前沒有讀得到的雨量預報。') : noMm ? `有 ${noMm} 個鄉鎮沒有這個時段的雨量資料（灰色，標 —）。` : '')
     : !m.fc ? (m.err || '鄉鎮預報載入中…') : old ? '風的預報還沒準備好，請過幾分鐘按右上的 ↻ 再看。'
     : (missing ? `有 ${missing} 個鄉鎮沒有對到預報資料。` : '') + (noWs ? `有 ${noWs} 個鄉鎮沒有風速預報（灰色）。` : '');

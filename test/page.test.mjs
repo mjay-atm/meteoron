@@ -852,3 +852,85 @@ test("forecast map: rain has its own periods and CWA's colours", async () => {
   assert.deepEqual(p.errors, []);
   p.close();
 });
+
+const F_TOWNS = JSON.parse(readFileSync(new URL("geo/F.json", geoDir))).towns.map((t) => t.n);
+const WEST = ["五股", "蘆洲", "三重", "泰山", "新莊", "板橋", "永和", "中和", "土城", "樹林", "鶯歌"];
+const REST = F_TOWNS.map((n) => n.slice(0, 2)).filter((n) => !WEST.includes(n));
+/** The forecast page of 新北市 with the same values in every township; two periods */
+async function openNewTaipei(town = "") {
+  const period = (s, e, hi) => ({ s: `2026-12-${s}:00+08:00`, e: `2026-12-${e}:00+08:00`, wx: "晴", hi, lo: 15, pop: 30, ws: "3", bf: "2", wd: "偏東風" });
+  const periods = [period("23T06:00", "23T18:00", 20), period("23T18:00", "24T06:00", 18)];
+  const answer = async (u) => {
+    if (u.pathname === "/api/rain") return Response.json({ county: "新北市", periods: RAIN_PERIODS.slice(1).map((p) => ({ ...p, v: Object.fromEntries(F_TOWNS.map((n) => [n, [5, 10, 2.1, 5.2]])) })) });
+    const res = await newTaipei(u);
+    return res && u.pathname === "/api/town" ? Response.json({ ...await res.json(), town: u.searchParams.get("town") || "", towns: F_TOWNS.map((n) => ({ n, lat: 25, lon: 121.4 })) }) : res;
+  };
+  const p = openPage({ local: { wxPick: { c: "新北市", town } }, now: () => Date.parse("2026-12-24T08:30:00+08:00"), towns: Object.fromEntries(F_TOWNS.map((n) => [n, { code: "1", periods }])), answer });
+  await p.until(() => p.$("town").options.length === F_TOWNS.length + 1 && p.$("town").value === town);
+  p.$("goFc").click();
+  await p.until(() => p.$("tmap").querySelector("path[data-n]") && !p.$("rBox").classList.contains("stale"));
+  return p;
+}
+const mapLabels = (p) => [...p.$("tmap").querySelectorAll("g.lab")].map((g) => [...g.querySelectorAll("text")].at(-1).textContent).sort();
+const mapTap = (p, n) => p.$("tmap").querySelector(`path[data-n="${n}"]`).dispatchEvent(new p.w.MouseEvent("click", { bubbles: true }));
+const zoomText = (p) => [...p.$("mZoom").querySelectorAll("button")].map((b) => b.textContent);
+
+test("forecast map: the small townships of western 新北市 are one block; tapping it shows them enlarged with their labels", async () => {
+  const p = await openNewTaipei();
+  assert.equal(REST.length, 18);
+  for (const v of ["wx", "t", "pop", "rain", "ws"]) {
+    setVar(p, v);
+    assert.deepEqual(mapLabels(p), [...REST].sort(), `${v}: the county map labels the others`);
+    assert.equal(p.$("tmap").querySelectorAll("path[data-n]").length, F_TOWNS.length, "and still draws all townships");
+    assert.equal(p.$("tmap").querySelectorAll("path.in").length, WEST.length);
+    assert.deepEqual(zoomText(p), ["放大西側 11 區"]);
+    mapTap(p, "板橋區");
+    assert.deepEqual(mapLabels(p), [...WEST].sort(), `${v}: the enlarged map labels the block`);
+    assert.equal(p.$("tmap").querySelectorAll("path[data-n]").length, WEST.length, "the townships around it cannot be tapped");
+    assert.equal(p.$("town").value, "", "the first tap selects nothing");
+    assert.deepEqual(zoomText(p), ["‹ 回新北市"]);
+    p.$("mZoom").querySelector("button").click();
+  }
+  // The colours carry the data on the county map too
+  setVar(p, "rain");
+  assert.ok([...p.$("tmap").querySelectorAll("path.in")].every((x) => x.getAttribute("fill") === legendColors(p)[3]));
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("forecast map: the enlarged part stays while its townships, items and periods are chosen, and closes for a place outside it", async () => {
+  const p = await openNewTaipei("淡水區");
+  setVar(p, "t");
+  const county = p.$("tmap").getAttribute("viewBox"), button = p.$("mZoom").querySelector("button");
+  button.focus(); button.click();
+  assert.equal(p.w.document.activeElement, p.$("mZoom").querySelector("button"), "the keyboard focus stays on the button");
+  const [x, y, w, h] = p.$("tmap").getAttribute("viewBox").split(" ").map(Number), [, , W, H] = county.split(" ").map(Number);
+  assert.ok(x > 0 && y > 0 && x + w < W && y + h < H && w < W / 2.5, "about three times as large");
+  p.$("mNext").click();
+  assert.deepEqual(mapLabels(p), [...WEST].sort());
+  mapTap(p, "板橋區");
+  await p.until(() => p.$("mPick").textContent.startsWith("板橋區"));
+  assert.equal(p.$("town").value, "板橋區");
+  assert.equal(p.$("tmap").querySelector("path.on").dataset.n, "板橋區");
+  pickIn(p, "town", "永和區");
+  await p.settle();
+  assert.deepEqual([zoomText(p), p.$("tmap").querySelector("path.on").dataset.n], [["‹ 回新北市"], "永和區"]);
+
+  // Back on the county map the selected township keeps its outline and its name, without a value
+  p.$("mZoom").querySelector("button").click();
+  assert.equal(p.$("tmap").getAttribute("viewBox"), county);
+  assert.deepEqual(mapLabels(p), [...REST, "永和"].sort());
+  assert.deepEqual([...p.$("tmap").querySelectorAll("g.lab")].filter((g) => g.querySelectorAll("text").length === 1).map((g) => g.textContent), ["永和"]);
+  mapTap(p, "永和區");
+  assert.deepEqual(zoomText(p), ["‹ 回新北市"], "tapping the selected township enlarges the block too");
+
+  pickIn(p, "town", "淡水區");
+  await p.settle();
+  assert.deepEqual([p.$("tmap").getAttribute("viewBox"), zoomText(p)], [county, ["放大西側 11 區"]]);
+  p.$("mZoom").querySelector("button").click();
+  pickIn(p, "cty", "桃園市");
+  await p.until(() => p.$("mTitle").textContent === "桃園市各行政區" && !p.$("tmap").classList.contains("wait"));
+  assert.deepEqual(zoomText(p), [], "a county without such a part has no button");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
