@@ -97,6 +97,47 @@ test("頁面：第一次開啟允許定位，選到最近的鄉鎮", async () =>
   p.close();
 });
 
+test("control bar: the location button reports the nearest township in the line under the tabs", async () => {
+  const p = openPage({ local: { wxPick: { c: "臺北市", town: "" } }, pos: [24.965, 121.225] });
+  await p.until(() => p.$("town").value === "中壢區");
+  const near = /^定位 · 最近的是桃園市中壢區（約 \d+ 公里）$/;
+  assert.match(p.$("stat").textContent, near);
+  p.$("again").click();
+  await p.until(() => /^資料更新於 \d\d:\d\d$/.test(p.$("stat").textContent));
+  assert.equal(p.$("here").textContent, "定位");
+  assert.match(p.$("here").getAttribute("aria-label"), /^定位/, "the accessible name starts with the visible label");
+  p.$("here").click();
+  await p.until(() => near.test(p.$("stat").textContent));
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("control bar: one row of five controls; the tabs show only on the detail pages, above the status line", async () => {
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } } });
+  await p.until(() => p.$("obT").textContent !== "—");
+  const bar = p.$("cty").parentElement;
+  assert.deepEqual([...bar.children].map((x) => x.id), ["cty", "town", "here", "again", "infoBtn"]);
+  assert.ok([...bar.children].every((x) => x.getAttribute("aria-label")));
+  assert.equal(p.$("seg").hidden, true);
+  p.$("goFc").click();
+  assert.equal(p.$("seg").hidden, false);
+  assert.equal(p.$("seg").nextElementSibling, p.$("stat"));
+  p.$("tabObs").click();
+  assert.equal(p.$("seg").hidden, false);
+  p.$("toHome").click();
+  assert.equal(p.$("seg").hidden, true);
+  // The help panel opens right under the bar
+  assert.equal(bar.nextElementSibling, p.$("info"));
+  assert.equal(p.$("info").hidden, true);
+  p.$("infoBtn").click();
+  assert.deepEqual([p.$("info").hidden, p.$("infoBtn").getAttribute("aria-expanded")], [false, "true"]);
+  assert.match(p.$("info").textContent, /「定位」會挑離你最近的縣市與鄉鎮預報點/);
+  p.$("infoBtn").click();
+  assert.deepEqual([p.$("info").hidden, p.$("infoBtn").getAttribute("aria-expanded")], [true, "false"]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
 test("頁面：有新版時帶新版本號重新載入", async () => {
   const p = openPage({ local: { wxPick: { c: "桃園市", town: "" } }, version: { page: "old1", served: "new2" } });
   await p.until(() => p.navigations.length > 0);
