@@ -570,9 +570,9 @@ export function parseTownDetail(data, townName, now = new Date()) {
         pop: popBy.has(s) ? popBy.get(s) : null,
         t: span(within(temps, s, e).map((p) => p.v)),
         rh: span(within(rh, s, e).map((p) => p.v)),
-        wd: d ? String(d.v || "").replace(/風$/, "") || null : null,
+        wd: d ? (windText(d.v) || "").replace(/風$/, "") || null : null,
         ws: w ? w.v : null,
-        bf: w ? String(w.bf ?? "").replace(/\s+/g, "") || null : null,
+        bf: w ? windText(w.bf) : null,
       };
     });
   const firstMs = slots.length ? Date.parse(slots[0].s) : nowMs;

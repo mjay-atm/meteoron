@@ -77,7 +77,7 @@ button.card:focus-visible,.btn:focus-visible,select:focus-visible,.seg button:fo
 @media(prefers-reduced-motion:reduce){.fold,.fold>.kv{transition:none}}
 h2{font-size:20px;font-weight:900;margin:22px 0 10px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 h2 small{font-size:15px;color:var(--soft);font-weight:500}
-#chart{width:100%;height:230px;display:block;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:crosshair}
+#chart{width:100%;height:270px;display:block;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:crosshair}
 #chart text{font-size:11px;fill:var(--soft)}
 .tbl{margin-top:8px;overflow:hidden}
 .tbl.anim{transition:height .45s cubic-bezier(.65,0,.35,1)}
@@ -136,7 +136,7 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .mhd .cap{flex:1;margin:0}
 .mhd .btn{min-height:40px;width:40px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:18px}
 .mhd .btn:disabled{opacity:.35}
-.stale #chart,.stale .tbl,.stale .sum{opacity:.45;transition:opacity .15s}
+.stale #chart,.stale #wLeg,.stale .tbl,.stale .sum{opacity:.45;transition:opacity .15s}
 #tmap.wait{opacity:.45}
 .mapbox{border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.015);padding:10px;position:relative}
 #tmap{display:block;width:100%;height:auto;max-height:72vh;touch-action:manipulation;user-select:none;-webkit-user-select:none}
@@ -193,6 +193,9 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #hNote{margin:6px 0 0;min-height:3.1em}
 .legend{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--soft);margin:8px 2px 0}
 .legend i{flex:1;height:8px;border-radius:4px}
+.legend.marks{flex-wrap:wrap;gap:2px 12px;margin:0 2px 4px;min-height:19px}
+.legend.marks span{display:flex;align-items:center;gap:3px;white-space:nowrap}
+.legend.marks svg{width:18px;height:18px;flex:none}
 .legend.steps{display:grid;grid-template-columns:auto repeat(6,minmax(0,1fr));gap:3px 2px;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
 .legend.steps .k{text-align:left;margin-right:6px}
 .legend.steps .all{grid-column:1/-1;text-align:left;margin-top:3px;white-space:normal}
@@ -248,7 +251,8 @@ footer p{margin:0 0 6px}
 
       <div id="threeH">
         <h2>未來每三小時 <small id="thPlace"></small></h2>
-        <svg id="chart" role="img" aria-label="未來三天的溫度曲線與每三小時降雨機率"></svg>
+        <svg id="chart" role="img" aria-label="未來三天的溫度曲線、每三小時降雨機率與風勢"></svg>
+        <div class="legend marks" id="wLeg"></div>
         <div class="tbl"><table id="grid3"></table></div>
         <div class="toggle wide"><button type="button" id="gTog" aria-expanded="false"><span>展開</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4 6 8l4-4"/></svg></button></div>
         <div class="sum" id="sumTxt"></div>
@@ -737,7 +741,28 @@ const windTo = wd => { const i = DIRS.indexOf(String(wd ?? '').replace(/^偏|風
 /* "東北風 5 m/s（3 級）"; empty when the response has no wind fields (an older API result) */
 const windTxt = v => v.ws === undefined ? '' : v.ws == null && !v.wd ? '風 —' : `${v.wd || '風'} ${v.ws == null ? '—' : sign(v.ws) + ' m/s'}${v.bf ? `（${sign(v.bf)} 級）` : ''}`;
 /* Arrow 16 units long at scale k, centred on the origin, pointing to the given bearing */
-const dart = (to, k, fill) => `<path transform="rotate(${to}) scale(${k})" d="M0 -8L5 6L0 3L-5 6Z" fill="${fill}" stroke="#0f1a24" stroke-width="1.5" stroke-linejoin="round"/>`;
+const dart = (to, k, fill, line = '#0f1a24', lw = 1.5) => `<path transform="rotate(${to}) scale(${k})" d="M0 -8L5 6L0 3L-5 6Z" fill="${fill}" stroke="${line}" stroke-width="${lw}" stroke-linejoin="round"/>`;
+/* Beaufort level as a number, from CWA's "5", ">=6" (its highest so far) or "<=1"; null for any other wording */
+const bfNum = bf => { const m = /^(?:[<>]=)?(\d+)$/.exec(bf ?? ''); return m ? +m[1] : null; };
+/* "東北風 5 級" for a 3-hourly slot, whose wd comes without 風 */
+const windLv = x => `${x.wd || ''}風 ${x.bf ? sign(x.bf) + ' 級' : '—'}`;
+/* Wind mark of the 3-hourly chart at scale f, centred on the origin. One size per group: below level 6 hollow, 6 and 7 yellow, 8 and up red.
+   Each level has its own shade; 12 and up share the deepest red. A circle stands for a missing direction, a dash for a missing level. */
+const WFILL = { 6: '#ffec70', 7: '#eb9c00', 8: '#ff9a8c', 9: '#f8503f', 10: '#cc1f2b', 11: '#950f20', 12: '#5a0512' };
+function windMark(n, to, f, on){
+  if (n == null) return `<path d="M${-4*f} 0H${4*f}" stroke="#8fa3b5" stroke-width="1.5" stroke-linecap="round"/>`;
+  const d = (n < 6 ? 16 : n < 8 ? 20 : 24)*f, fill = n < 6 ? 'none' : WFILL[Math.min(n, 12)];
+  const line = n < 6 ? (on ? '#fff' : '#b5c6d4') : n < 8 ? fill : '#ffc9c2', lw = n < 6 ? 1.3 : .8;   // the light edge keeps the deep reds visible
+  return to == null ? `<circle r="${(d*.3).toFixed(1)}" fill="${fill}" stroke="${line}" stroke-width="${lw}"/>` : dart(to, (d/16).toFixed(3), fill, line, (lw*16/d).toFixed(2));
+}
+/* Key of the marks on the chart: only the levels and gaps it shows */
+function windLegend(P){
+  const by = new Map(), add = (k, txt, mark) => { if (!by.has(k)) by.set(k, { mark, txt: new Set() }); by.get(k).txt.add(txt); };
+  for (const p of [...P].sort((a, b) => a.n - b.n)) if (p.n != null) add(p.n < 6 ? 5 : Math.min(p.n, 12), p.n < 6 ? '5 級以下' : sign(p.bf), windMark(p.n, 0, 1));
+  if (P.some(p => p.n != null && p.to == null)) add('dir', '沒有風向', windMark(0, null, 1));
+  if (P.some(p => p.n == null)) add('lv', '沒有風級', windMark(null, null, 1));
+  return [...by].map(([k, x]) => `<span><svg viewBox="-12 -12 24 24" aria-hidden="true">${x.mark}</svg>${esc([...x.txt].join('、'))}${k > 5 ? ' 級' : ''}</span>`).join('') + '<span>箭頭指向風吹去的方向</span>';
+}
 const BASE = '#3d5f85', BASE_ON = '#6fa8dc';
 
 function drawMap(){
@@ -1335,7 +1360,7 @@ function render(){
 
 function summary(t){
   const F = FUT(t), s0 = F[0]; if (!s0) return '';
-  let txt = `${dayName(s0.s)} ${String(hr(s0.s)).padStart(2,'0')}–${String(hr(s0.e)||24).padStart(2,'0')}時：${s0.wx || '—'}，${nv(s0.t)}°C，降雨機率 ${nv(s0.pop,'%')}` + (s0.wd ? `，${s0.wd}風 ${s0.bf || ''} 級` : '') + (s0.rh ? `，溼度 ${s0.rh}%` : '') + '。';
+  let txt = `${dayName(s0.s)} ${String(hr(s0.s)).padStart(2,'0')}–${String(hr(s0.e)||24).padStart(2,'0')}時：${s0.wx || '—'}，${nv(s0.t)}°C，降雨機率 ${nv(s0.pop,'%')}` + (s0.wd || s0.bf ? `，${windLv(s0)}` : '') + (s0.rh ? `，溼度 ${s0.rh}%` : '') + '。';
   const wet = F.find(s => (s.pop || 0) >= 50);
   if (wet) txt += `${dayName(wet.s)}（${md(wet.s)}）${hr(wet.s)} 時起降雨機率 ${wet.pop}%，${wet.wx}。`;
   else txt += '未來三天降雨機率都不到五成。';
@@ -1420,7 +1445,7 @@ function toggleGrid(){
 }
 const dayIndex = iso => Math.round((Date.parse(dkey(iso)) - Date.parse(dkey(nowIso())))/864e5);
 
-/* ---------- Temperature chart: today and tomorrow by default; expanded, up to the last day in the grid ---------- */
+/* ---------- Temperature, rain chance and wind chart: today and tomorrow by default; expanded, up to the last day in the grid ---------- */
 function chartSlots(t, open){
   const F = FUT(t); if (!F.length) return [];
   const days = gridDays(t).filter(k => F.some(x => dkey(x.s) === k));
@@ -1429,16 +1454,16 @@ function chartSlots(t, open){
   return F.filter(x => Date.parse(x.s) < end);
 }
 const svg = $('chart');
-let chartGeom = null;
+let chartGeom = null, wLegend = '';
 /* prog: 0 = collapsed (today and tomorrow), 1 = expanded; values in between are for the animation */
 function drawChart(t, prog = 0, picked = false){
   const Wd = svg.clientWidth;
   const tm = new Map(t.temps.map(p => [Date.parse(p[0]), p[1]]));
-  const toP = x => { const ms = Date.parse(x.s); let v = tm.get(ms); if (v == null && x.t) v = parseFloat(x.t); return { ms, v, pop: x.pop || 0, iso: x.s }; };
+  const toP = x => { const ms = Date.parse(x.s); let v = tm.get(ms); if (v == null && x.t) v = parseFloat(x.t); return { ms, v, pop: x.pop || 0, iso: x.s, n: bfNum(x.bf), bf: x.bf, to: windTo(x.wd), wind: windLv(x) }; };
   const P = chartSlots(t, true).map(toP).filter(p => p.v != null && !isNaN(p.v));
   const nC = Math.min(P.length, chartSlots(t, false).map(toP).filter(p => p.v != null && !isNaN(p.v)).length);
-  if (!Wd || P.length < 2 || nC < 2) { svg.innerHTML = ''; return; }
-  const H = 230, L = 38, R = 20, tTop = 44, tBot = 116, bTop = 146, bBot = 196;
+  if (!Wd || P.length < 2 || nC < 2) { svg.innerHTML = $('wLeg').innerHTML = wLegend = ''; return; }
+  const H = 270, L = 38, R = 20, tTop = 44, tBot = 116, bTop = 146, bBot = 196, wMid = 229, aBase = 257;
   const span = (nC - 1) + (P.length - nC)*prog, step = (Wd-L-R)/span, right = Wd - R + 1;
   const x = i => L + i*step, vis = i => x(i) <= right;
   const range = n => { const v = P.slice(0, n).map(p => p.v); return [Math.min(...v), Math.max(...v)]; };
@@ -1478,14 +1503,21 @@ function drawChart(t, prog = 0, picked = false){
     const hgt = Math.max(2, (bBot-bTop)*p.pop/100);
     g += `<rect x="${x(i)-bw/2}" y="${bTop}" width="${bw}" height="${bBot-bTop}" fill="#1d2e3d" rx="2"/><rect x="${x(i)-bw/2}" y="${bBot-hgt}" width="${bw}" height="${hgt}" fill="${i===sel?'#e6eef5':'#6fb7ef'}" opacity="${i===sel||p.pop>=50?1:.65}" rx="2"/>`;
   });
+  /* Wind: one mark per slot, in words for the selected slot. Marks shrink together when the slots are close, so that neighbours stay apart. */
+  const wf = Math.min(1, step*1.1/24);
+  g += `<text x="${L-14}" y="${wMid+4}" text-anchor="end" style="font-size:10px">風勢</text>`;
+  if (sel >= 0) g += `<rect x="${x(sel)-14*wf-1}" y="${wMid-14*wf-1}" width="${28*wf+2}" height="${28*wf+2}" rx="${6*wf}" fill="#e6eef5" opacity=".16"/><text class="${picked ? 'jump' : ''}" x="${Math.max(36, Math.min(Wd-36, x(sel)))}" y="${bBot+15}" text-anchor="middle" style="fill:#e6eef5;font-weight:700">${esc(P[sel].wind)}</text>`;
+  P.forEach((p,i) => { if (vis(i)) g += `<g transform="translate(${x(i).toFixed(1)} ${wMid})">${windMark(p.n, p.to, wf, i === sel)}</g>`; });
   /* Time axis */
   const xEvery = Math.max(1, Math.ceil(36/step));
-  P.forEach((p,i) => { if (vis(i) && (i === sel || (i % xEvery === 0 && (sel < 0 || Math.abs(x(i) - x(sel)) >= 34)))) g += `<text x="${x(i)}" y="${bBot+18}" text-anchor="middle" style="${i===sel?'fill:#e6eef5;font-weight:700':''}">${String(hr(p.iso)).padStart(2,'0')}時</text>`; });
+  P.forEach((p,i) => { if (vis(i) && (i === sel || (i % xEvery === 0 && (sel < 0 || Math.abs(x(i) - x(sel)) >= 34)))) g += `<text x="${x(i)}" y="${aBase}" text-anchor="middle" style="${i===sel?'fill:#e6eef5;font-weight:700':''}">${String(hr(p.iso)).padStart(2,'0')}時</text>`; });
   const lastVis = P.reduce((a, p, i) => vis(i) ? i : a, 0);
   chartGeom = { L, step, last: lastVis, ms: P.map(p => p.ms) };
   svg.setAttribute('viewBox', `0 0 ${Wd} ${H}`);
-  svg.setAttribute('aria-label', `${t.town}從${dayName(P[0].iso)}${hr(P[0].iso)}時到${dayName(P[lastVis].iso)}${hr(P[lastVis].iso)}時的溫度曲線與每三小時降雨機率` + (sel >= 0 ? `，選取${dayName(P[sel].iso)}${hr(P[sel].iso)}時：${P[sel].v}度、降雨機率${P[sel].pop}%` : ''));
+  const shown = P.slice(0, lastVis + 1), top = shown.reduce((a, p) => p.n != null && !(a && a.n >= p.n) ? p : a, null);
+  svg.setAttribute('aria-label', `${t.town}從${dayName(P[0].iso)}${hr(P[0].iso)}時到${dayName(P[lastVis].iso)}${hr(P[lastVis].iso)}時的溫度曲線、每三小時降雨機率與風勢` + (top ? `，風力最強 ${sign(top.bf)} 級` : '') + (sel >= 0 ? `，選取${dayName(P[sel].iso)}${hr(P[sel].iso)}時：${P[sel].v}度、降雨機率${P[sel].pop}%、${P[sel].wind}` : ''));
   svg.innerHTML = g;
+  const leg = windLegend(shown); if (leg !== wLegend) $('wLeg').innerHTML = wLegend = leg;
 }
 const ro = new ResizeObserver(() => { const t = TD(); if (t && !$('threeH').hidden && !$('vDetail').hidden && st.tab==='fc') { drawChart(t, chartProg); setGridHeight(false); } }); ro.observe(svg);
 
