@@ -1,5 +1,7 @@
 // Mocked CWA responses (field layout matches real CWA data fetched 2026-12-22)
 // Times are generated on 3-hour boundaries in Taiwan time
+import { texts } from "./warning-samples.mjs";
+
 export const H = 3600e3;
 export const start3h = (() => { const tw = Date.now() + 8 * H; return tw - (tw % (3 * H)) - 8 * H; })();
 export const tIso = (ms) => new Date(ms + 8 * H).toISOString().replace(/\.\d+Z$/, "+08:00");
@@ -46,6 +48,13 @@ const station = (name, county, town, lat, lon, t) => ({
     DailyExtreme: { DailyHigh: { TemperatureInfo: { AirTemperature: "20.5", Occurred_at: { DateTime: tIso(start3h - 2 * H) } } }, DailyLow: { TemperatureInfo: { AirTemperature: "15.2", Occurred_at: { DateTime: tIso(start3h - 10 * H) } } } } },
 });
 
+/** A CAP file with one entry per level: [lamp colour, ...township names]; `more` replaces fields of every entry */
+export const townAlert = (headline, description, start, end, levels, more = {}) => ({ success: "true", records: { info: levels.map(([lamp, ...towns]) => ({
+  language: "zh-TW", urgency: "Future", effective: tIso(start), onset: tIso(start), expires: tIso(end), headline, description,
+  parameter: [{ valueName: "alert_title", value: headline }, { valueName: "alert_color", value: lamp }],
+  area: towns.map((areaDesc) => ({ areaDesc, geocode: { valueName: "Taiwan_Geocode_103", value: "0" } })), ...more,
+})) } });
+
 export const TOWNS = [["桃園區", 24.99572, 121.293452], ["中壢區", 24.965, 121.225], ["大溪區", 24.88, 121.29]];
 export const samples = {
   "F-D0047-091": week([["桃園市", 24.99572, 121.293452], ["臺北市", 25.038, 121.564], ["屏東縣", 22.669, 120.488]]),
@@ -62,6 +71,9 @@ export const samples = {
   "W-C0033-002": { success: "true", records: { record: [{ datasetInfo: { datasetDescription: "陸上強風特報", validTime: { startTime: "2026-12-22 04:18:00", endTime: "2026-12-22 23:00:00" }, issueTime: "2026-12-22 04:18:00" },
     contents: { content: { contentLanguage: "zh-TW", contentText: "\n   一、概述：東北風偏強，屏東縣局部地區有平均風6級以上的機率(黃色燈號)，請注意。\n\n二、注意(警戒)事項\n黃色燈號：注意！\n  " } },
     hazardConditions: { hazards: { hazard: [{ info: { language: "zh-TW", phenomena: "陸上強風", significance: "特報", affectedAreas: { location: [{ locationName: "恆春半島" }] } } }] } } }] } },
+  // Low temperature: in force until tomorrow. High temperature: over since October, still online as CWA leaves it.
+  "W-C0033-004": townAlert("低溫特報", texts.cold.text, start3h, start3h + 24 * H, [["橙色", "桃園市桃園區"], ["橙色", "桃園市中壢區"], ["黃色", "桃園市大溪區", "臺北市信義區"]]),
+  "W-C0033-005": townAlert("高溫資訊", texts.heat.text, Date.parse("2026-10-24T14:22:00+08:00"), Date.parse("2026-10-24T17:00:00+08:00"), [["橙色", "臺東縣關山鎮"], ["黃色", "桃園市桃園區"]]),
   "O-A0001-001": { success: "true", records: { Station: [
     station("桃園", "桃園市", "桃園區", 24.992425, 121.323172, 20.3),
     station("中德", "桃園市", "桃園區", 24.98, 121.30, 19.1),

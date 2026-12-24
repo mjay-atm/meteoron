@@ -9,6 +9,7 @@
 用中央氣象署開放資料做的天氣頁面，和 Claude 的「CWA-MCP」連接器放在同一個 Cloudflare Worker 裡。
 
 - 打開頁面會詢問你的位置：預報取你所在的縣市和鄉鎮（依鄉鎮界線判斷），現況取離你最近的測站（在有氣溫觀測的測站裡挑，可能在隔壁鄉鎮或縣市）。用選單或地圖選地點時，現況取離那裡預報點最近的測站。選過的地點記在這台裝置上；位置只在瀏覽器裡比對，不會傳出去。
+- 入口頁列出所選縣市的警特報：颱風、豪（大）雨、陸上強風、濃霧、低溫特報和高溫資訊。內容是氣象署的原文，只刪掉其他縣市的部分，不改寫；遇到不認得的寫法，或結果和氣象署附的影響區域不一致時，顯示整段原文。圓點的顏色跟著氣象署的燈號，沒有給燈號的警特報用黃色。低溫和高溫的燈號細到鄉鎮，所以會寫出所選鄉鎮的燈號。
 - 預報頁的各行政區地圖可切換天氣狀況、溫度、降雨機率、雨量和風勢。風勢的箭頭指向風吹去的方向，數字是風速（m/s），底色依風級分六階；氣象署的一週預報最強只寫到 ≥11 m/s（≥6 級）。新北市西側 11 區太小，全市地圖上只畫顏色並用藍框圈起來，點一下就放大，看每一區的名稱和數值。
 - 「未來每三小時」圖表有溫度、降雨機率和風勢。風勢每個時段一個箭頭，指向風吹去的方向，大小和顏色依蒲福風級：5 級以下空心；6、7 級較大、黃色系；8 級以上最大、紅色系，風級越高顏色越深，12 級以上同一色。氣象署的三天預報最強也只寫到 ≥6 級，用 6 級的黃色表示，所以目前不會出現 7 級以上的顏色。
 - 「預報雨量」列出鄉鎮在每個時段的累積雨量（mm）：未來 1 小時、未來 48 小時每 12 小時一段，陸上颱風警報期間另有每 6 小時一段。大字是區內最大雨量，下面是整區平均；沒選鄉鎮時列出縣市裡最大的鄉鎮。地圖的雨量顏色和分級同氣象署的定量降水預報圖。算法見[預報雨量的算法](#預報雨量的算法)。
@@ -44,6 +45,7 @@ src/api.js          頁面用的資料 API（來源檢查、次數限制、快�
 src/archive.js      逐時觀測存檔（Durable Object）
 src/rain.js         判讀雨量圖和網格，算出各鄉鎮的預報雨量（Durable Object）
 src/rain-points.js  各鄉鎮的取樣點，由 scripts/build-rain-points.mjs 產生
+src/warning-text.js 把警特報原文縮短成一個縣市的部分
 src/mcp.js          Claude 連接器（MCP）
 src/cwa.js          氣象署 API 用戶端與資料整理（兩邊共用）
 test/               用模擬資料的測試（npm test）
@@ -195,7 +197,7 @@ npm run csp              # 改過頁面程式後，更新 public/_headers 的安
 npx wrangler dev         # 先跑測試再於本機執行；需要 .dev.vars 裡放 CWA_API_KEY（.dev.vars 不會進 git）
 ```
 
-資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天與一週預報、F-C0032-001、F-C0035-015/-017/-023/-024、F-C0041-001 到 -008、F-B0046-001、O-B0045-001、O-A0001-001、O-A0002-001、O-A0003-001、C-B0024-001、W-C0033-001/002、A-B0062-001）。
+資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天與一週預報、F-C0032-001、F-C0035-015/-017/-023/-024、F-C0041-001 到 -008、F-B0046-001、O-B0045-001、O-A0001-001、O-A0002-001、O-A0003-001、C-B0024-001、W-C0033-001/-002/-004/-005、A-B0062-001）。
 
 ---
 
@@ -204,6 +206,7 @@ npx wrangler dev         # 先跑測試再於本機執行；需要 .dev.vars 裡
 A weather page built on the Central Weather Administration (CWA) open data, served from the same Cloudflare Worker as Claude's CWA-MCP connector.
 
 - On open, the page asks for your location: forecasts are for the county and township you are in (by the township boundaries), current conditions come from the station nearest to you (among those reporting a temperature; it can be in a neighbouring township or county). For a place picked from the menus or a map, current conditions come from the station nearest to its forecast point. Your pick is remembered on this device; your position is only compared in the browser and never sent.
+- The entry page lists the county's warnings: typhoon, heavy rain, strong wind on land, dense fog, low temperature and high temperature. The text is CWA's own with only the other counties' parts removed, never reworded; if a wording is not recognised, or the result does not match the list of affected areas CWA sends along, the whole text is shown. The dot has CWA's lamp colour, or yellow for warnings that come without one. Low and high temperature have a lamp colour per township, so the chosen township's is written out.
 - The forecast page's township map switches between weather, temperature, rain chance, rain amount and wind. Wind arrows point where the wind blows to, the number is the speed in m/s, and the colour has six steps by Beaufort number; CWA's week forecast goes no higher than ≥11 m/s (Beaufort ≥6). Eleven districts in western 新北市 are too small for labels on the county map, so they show only their colours inside a blue outline; tap it for an enlarged map with each district's name and value.
 - The 3-hourly chart shows temperature, rain chance and wind. Each slot has a wind arrow that points where the wind blows to, sized and coloured by Beaufort level: hollow up to 5; larger and yellow for 6 and 7; largest and red from 8, darker with each level, with one colour from 12 up. CWA's 3-day forecast also goes no higher than ≥6, drawn in the yellow of level 6, so the colours from 7 up do not appear at present.
 - "Forecast rain" (預報雨量) lists the township's total rain in mm for each period: the next hour, 12-hour periods over the next 48 hours and, during land typhoon warnings, 6-hour periods too. The large figure is the largest amount within the township, with its average below; without a township it is the county's wettest one. On the map, rain has the colours and classes of CWA's quantitative precipitation forecast map. See [How forecast rain is worked out](#how-forecast-rain-is-worked-out).
@@ -239,6 +242,7 @@ src/api.js          Data API for the page (origin check, rate limit, cache)
 src/archive.js      Hourly observation archive (Durable Object)
 src/rain.js         Reads the rain maps and grids and works out each township's forecast rain (Durable Object)
 src/rain-points.js  Sample points of every township, built by scripts/build-rain-points.mjs
+src/warning-text.js Cuts a warning's text down to one county
 src/mcp.js          Claude connector (MCP)
 src/cwa.js          CWA API client and parsing (shared)
 test/               Tests with mocked data (npm test)
@@ -390,4 +394,4 @@ npm run csp              # after changing the page script, updates the security 
 npx wrangler dev         # runs the tests, then a local server; needs CWA_API_KEY in .dev.vars (not committed)
 ```
 
-Data source: CWA Open Data Platform (F-D0047-091, F-D0047 township 3-day and week forecasts, F-C0032-001, F-C0035-015/-017/-023/-024, F-C0041-001 to -008, F-B0046-001, O-B0045-001, O-A0001-001, O-A0002-001, O-A0003-001, C-B0024-001, W-C0033-001/002, A-B0062-001).
+Data source: CWA Open Data Platform (F-D0047-091, F-D0047 township 3-day and week forecasts, F-C0032-001, F-C0035-015/-017/-023/-024, F-C0041-001 to -008, F-B0046-001, O-B0045-001, O-A0001-001, O-A0002-001, O-A0003-001, C-B0024-001, W-C0033-001/-002/-004/-005, A-B0062-001).

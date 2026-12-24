@@ -2,8 +2,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import worker from "../src/index.js";
-import { installMockCwa, calls as mockCalls, H, start3h, start12h, week, town3day, TOWNS } from "./fixtures.mjs";
-import { _resetForTests, taipeiDate, parseTownDetail, parseWeek, summarizeWarning, toIso, isAllowedRequest, clientKey } from "../src/api.js";
+import { installMockCwa, samples, townAlert, calls as mockCalls, H, start3h, start12h, tIso, week, town3day, TOWNS } from "./fixtures.mjs";
+import { texts } from "./warning-samples.mjs";
+import { parseTownAlerts } from "../src/cwa.js";
+import { _resetForTests, taipeiDate, townWarnings, parseTownDetail, parseWeek, summarizeWarning, toIso, isAllowedRequest, clientKey } from "../src/api.js";
 
 const KEY = "FAKE-KEY-FOR-TEST";
 const base = "https://cwa-mcp.example.workers.dev";
@@ -143,6 +145,62 @@ test("次數限制", async () => {
   assert.equal((await get("/api/overview", undefined, limited, "7.7.7.7")).status, 429);
 });
 
+const cold = "25日寒流南下，中部以北天氣明顯轉冷，26日、27日寒流影響，各地天氣非常寒冷；25日晚起至26日臺中以北局部地區有持續10度左右或以下氣溫(橙色燈號)發生的機率。";
+
+test("overview: low temperature per township, without the high temperature information that is over", async () => {
+  _resetForTests();
+  const d = await (await get("/api/overview")).json();
+  const [w, ...others] = d.counties["桃園市"].warnings;
+  assert.deepEqual(others, []);
+  assert.deepEqual({ ...w, levels: w.levels.map(({ lamp, towns }) => [lamp, ...towns]) }, {
+    name: "低溫特報", start: tIso(start3h), end: tIso(start3h + 24 * H), text: cold, lamp: "橙色", levels: [["橙色", "桃園區", "中壢區"], ["黃色", "大溪區"]],
+  });
+  // Only yellow in the list, orange in the text: CWA's whole text
+  const taipei = d.counties["臺北市"].warnings[0];
+  assert.deepEqual([taipei.text, taipei.lamp], [texts.cold.text, "黃色"]);
+  assert.equal(d.warnText["低溫特報"].text, texts.cold.text);
+  assert.equal(d.counties["屏東縣"].warnings[0].text, "東北風偏強，屏東縣局部地區有平均風6級以上的機率(黃色燈號)，請注意。", "an unknown wording stays whole");
+});
+
+test("overview: the text of a county's warning is its own part, and the other warnings show when one dataset fails", async () => {
+  const saved = { ...samples };
+  try {
+    samples["W-C0033-001"] = { success: "true", records: { location: ["桃園市", "臺北市"].map((locationName) => ({ locationName, hazardConditions: { hazards: [
+      { info: { phenomena: "陸上強風", significance: "特報" }, validTime: { startTime: "2026-10-23 22:00:00", endTime: "2026-10-24 23:00:00" } }] } })) } };
+    samples["W-C0033-002"] = { success: "true", records: { record: [{ datasetInfo: { datasetDescription: "陸上強風特報" }, contents: { content: { contentText: `一、概述：${texts.windTwoDays.text}\n\n二、注意(警戒)事項` } },
+      hazardConditions: { hazards: { hazard: [{ info: { phenomena: "陸上強風", significance: "特報", affectedAreas: { location: texts.windTwoDays.areas.map((a) => ({ locationName: a.name })) } } }] } } }] } };
+    for (const broken of ["W-C0033-004", "W-C0033-005"]) {
+      delete samples[broken];
+      _resetForTests();
+      const { value: d, log } = await muted(async () => (await get("/api/overview", undefined, env, broken)).json());
+      assert.ok(log.includes(broken === "W-C0033-004" ? "overview:cold" : "overview:heat"));
+      const wind = d.counties["桃園市"].warnings.find((w) => w.name === "陸上強風特報");
+      assert.equal(wind.lamp, "橙色");
+      assert.match(wind.text, /；24日白天起風力稍減，桃園市局部地區有平均風6級以上/);
+      assert.equal(d.counties["桃園市"].warnings.some((w) => w.name === "低溫特報"), broken !== "W-C0033-004");
+      samples[broken] = saved[broken];
+    }
+    samples["W-C0033-001"] = undefined;
+    _resetForTests();
+    const { value: d } = await muted(async () => (await get("/api/overview", undefined, env, "5.5.5.5")).json());
+    assert.deepEqual(d.counties["桃園市"].warnings.map((w) => w.name), ["低溫特報"]);
+  } finally { Object.assign(samples, saved); }
+});
+
+test("township alerts: lifted and ended ones are left out; one lamp with two criteria counts once", () => {
+  const now = new Date("2026-12-25T08:00:00+08:00"), at = (h) => now.getTime() + h * H;
+  const make = (...a) => parseTownAlerts(townAlert(...a), now);
+  assert.equal(make("低溫特報", "文字", at(-9), at(0), [["黃色", "桃園市中壢區"]]).length, 0);
+  assert.equal(make("解除低溫特報", "文字", at(-9), at(9), [["黃色", "桃園市中壢區"]]).length, 0);
+  assert.equal(make("低溫特報", "文字", at(-9), at(9), [["黃色", "桃園市中壢區"]], { urgency: "Past" }).length, 0);
+  assert.equal(parseTownAlerts({ success: "true", records: {} }, now).length, 0);
+  const alerts = make("低溫特報", "文字", at(2), at(9), [["黃色", "新竹縣竹北市"], ["橙色", "新竹縣關西鎮"], ["橙色", "新竹縣尖石鄉", "新竹縣關西鎮", "不明地區"]]);
+  const w = townWarnings(alerts);
+  assert.deepEqual(Object.keys(w), ["新竹縣"]);
+  assert.deepEqual(w["新竹縣"][0].levels.map((l) => [l.lamp, ...l.towns]), [["橙色", "關西鎮", "尖石鄉"], ["黃色", "竹北市"]]);
+  assert.deepEqual([w["新竹縣"][0].text, w["新竹縣"][0].lamp], ["文字", "橙色"]);
+});
+
 test("沒有授權碼時回清楚的錯誤", async () => {
   _resetForTests();
   const r = await get("/api/overview", undefined, { ...env, CWA_API_KEY: "" });
@@ -197,7 +255,7 @@ test("氣象署失敗時短暫記住，不會每次重試", async () => {
     const { log } = await muted(async () => {
       for (let i = 0; i < 10; i++) assert.equal((await get("/api/overview")).status, 502);
     });
-    assert.ok(n <= 6, `打了 ${n} 次`);
+    assert.ok(n <= 8, `打了 ${n} 次`);
     assert.match(log, /overview/);
     assert.ok(!log.includes("1.1.1.1") && !log.includes(base), "紀錄不含訪客 IP 和網址");
   } finally { globalThis.fetch = real; }

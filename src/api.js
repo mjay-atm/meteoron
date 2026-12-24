@@ -13,8 +13,9 @@
 import {
   TOWNSHIP_DATASETS, COUNTIES, UserError, cwaFetch, get, arr, num, clean, numClean,
   normalizeCounty, normalizeName, parseStations, parseCountyHazards, parseHazardDetails,
-  parseCounty36h, distanceKm, round,
+  parseTownAlerts, parseCounty36h, distanceKm, round,
 } from "./cwa.js";
+import { countyWarning, levelRank } from "./warning-text.js";
 import { stationHistory } from "./archive.js";
 import { rainForecast } from "./rain.js";
 
@@ -216,7 +217,7 @@ async function once(key, ttl, build, ctx) {
 async function cached(key, build, ctx) {
   const m = memory.get(key);
   const cache = typeof caches !== "undefined" && caches.default ? caches.default : null;
-  const cacheKey = new Request(`https://meteoron.internal/api-cache/${encodeURIComponent(key)}?v=2`); // raise v when a result gains or loses fields
+  const cacheKey = new Request(`https://meteoron.internal/api-cache/${encodeURIComponent(key)}?v=3`); // raise v when a result gains or loses fields
   if (cache && !(m && m.expires > Date.now())) {
     try {
       const hit = await cache.match(cacheKey);
@@ -250,15 +251,17 @@ export function _resetForTests() { memory.clear(); hits.clear(); inflight.clear(
 // ===================== Nationwide overview =====================
 
 export async function buildOverview(env, ctx) {
-  const [week, p36, warn, warnDetail, obs] = await Promise.allSettled([
+  const [week, p36, warn, warnDetail, cold, heat, obs] = await Promise.allSettled([
     cwaFetch(env, ctx, "F-D0047-091", { ElementName: WEEK_ELEMENTS }, 600),
     cwaFetch(env, ctx, "F-C0032-001", {}, 600),
     cwaFetch(env, ctx, "W-C0033-001", {}, 120),
     cwaFetch(env, ctx, "W-C0033-002", {}, 120),
+    cwaFetch(env, ctx, "W-C0033-004", {}, 120),
+    cwaFetch(env, ctx, "W-C0033-005", {}, 120),
     stationList(env, ctx),
   ]);
   if (week.status !== "fulfilled") throw week.reason;
-  for (const [name, r] of Object.entries({ p36, warn, warnDetail })) if (r.status !== "fulfilled") logFailure(`overview:${name}`, r.reason);
+  for (const [name, r] of Object.entries({ p36, warn, warnDetail, cold, heat })) if (r.status !== "fulfilled") logFailure(`overview:${name}`, r.reason);
 
   const weekByCounty = parseWeek(week.value);
   const p36ByCounty = {};
@@ -271,13 +274,25 @@ export async function buildOverview(env, ctx) {
         .map((h) => ({ name: `${h.phenomena}${h.significance || ""}`, start: toIso(h.start), end: toIso(h.end) }));
     }
   }
-  const warnText = {};
+  const warnText = {}, warnAreas = {}; // by warning name: CWA's text for all counties, and the areas it affects
   if (warnDetail.status === "fulfilled") {
     for (const d of parseHazardDetails(warnDetail.value)) {
       const names = d.hazards.map((h) => `${h.phenomena || ""}${h.significance || ""}`).filter(Boolean);
       if (d.description) names.push(d.description);
       const summary = summarizeWarning(d.text);
-      for (const n of names) if (summary && !warnText[n]) warnText[n] = { text: summary, issued: d.issue_time, end: d.end };
+      const areas = d.hazards.flatMap((h) => h.areas.map((a) => ({ name: normalizeName(a), level: /雨$/.test(h.phenomena || "") ? h.phenomena : null })));
+      for (const n of names) if (summary && !warnText[n]) { warnText[n] = { text: summary, issued: d.issue_time, end: d.end }; warnAreas[n] = areas; }
+    }
+  }
+  for (const [county, list] of Object.entries(warnByCounty)) {
+    for (const w of list) if (warnText[w.name]) Object.assign(w, countyWarning(warnText[w.name].text, county, warnAreas[w.name]));
+  }
+  for (const r of [cold, heat]) {
+    if (r.status !== "fulfilled") continue;
+    const alerts = parseTownAlerts(r.value);
+    for (const a of alerts) warnText[a.name] ??= { text: a.text, end: a.end };
+    for (const [county, list] of Object.entries(townWarnings(alerts))) {
+      warnByCounty[county] = [...(warnByCounty[county] || []).filter((w) => !list.some((x) => x.name === w.name)), ...list];
     }
   }
   const stations = obs.status === "fulfilled" ? obs.value : [];
@@ -365,12 +380,41 @@ export function toIso(s) {
   return str.replace(" ", "T") + "+08:00";
 }
 
-/** From the advisory text, keep only the summary section (概述) */
+/** From the advisory text, keep only the summary section (概述), in full: a cut could drop some counties */
 export function summarizeWarning(text) {
   if (!text) return null;
-  let t = String(text).trim();
-  const first = t.split(/\n\s*\n/)[0].trim();
-  return first.replace(/^一、\s*概述[：:]\s*/, "").replace(/\s+/g, " ").slice(0, 300) || null;
+  const first = String(text).trim().split(/\n\s*\n/)[0].trim();
+  return first.replace(/^一、\s*概述[：:]\s*/, "").replace(/\s+/g, " ") || null;
+}
+
+/**
+ * Warnings per county from the township alerts of parseTownAlerts:
+ * { name, start, end, text, lamp, levels: [{ lamp, start, end, towns }] }, highest lamp first.
+ */
+export function townWarnings(alerts) {
+  const out = {};
+  const warnings = Map.groupBy(alerts, (a) => `${a.name}|${a.text}`);
+  for (const list of warnings.values()) {
+    const { name, text } = list[0];
+    for (const county of new Set(list.flatMap((a) => a.places.map((p) => p.county)))) {
+      const levels = [];
+      for (const a of list) {
+        const towns = a.places.filter((p) => p.county === county).map((p) => p.town);
+        if (!towns.length) continue;
+        const same = levels.find((l) => l.lamp === a.lamp && l.end === a.end && l.start === a.start); // one lamp can have two criteria
+        if (same) same.towns = [...new Set([...same.towns, ...towns])];
+        else levels.push({ lamp: a.lamp, start: a.start, end: a.end, towns });
+      }
+      levels.sort((a, b) => levelRank(b.lamp) - levelRank(a.lamp));
+      const byTime = (key) => levels.map((l) => l[key]).sort((a, b) => Date.parse(a) - Date.parse(b));
+      (out[county] ??= []).push({
+        name, start: byTime("start")[0], end: byTime("end").at(-1),
+        ...countyWarning(text, county, levels.map((l) => ({ name: county, level: l.lamp }))),
+        levels,
+      });
+    }
+  }
+  return out;
 }
 
 /** Automatic stations (O-A0001-001) plus staffed stations (O-A0003-001, which add max 10-min mean wind and gust); automatic only if the staffed request fails */

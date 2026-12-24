@@ -312,6 +312,25 @@ export function parseHazardDetails(data) {
   }));
 }
 
+/**
+ * Warnings that CWA issues per township as CAP files: low temperature (W-C0033-004) and high temperature (W-C0033-005).
+ * One entry per lamp level: { name, lamp, start, end, text, places: [{ county, town }] }. A file stays online after
+ * its warning is over or lifted, so those are left out.
+ */
+export function parseTownAlerts(data, now = new Date()) {
+  return arr(get(data, "records", "info")).map((x) => ({
+    name: String(get(x, "headline") ?? "").trim(),
+    lamp: arr(get(x, "parameter")).filter((p) => get(p, "valueName") === "alert_color").map((p) => get(p, "value"))[0] ?? null,
+    start: get(x, "onset") ?? get(x, "effective") ?? null,
+    end: get(x, "expires") ?? null,
+    text: String(get(x, "description") ?? "").trim().replace(/\s+/g, " "),
+    places: arr(get(x, "area")).map((a) => normalizeName(get(a, "areaDesc")))
+      .map((s) => ({ county: s.slice(0, 3), town: s.slice(3) })).filter((p) => COUNTIES.includes(p.county) && p.town),
+    past: get(x, "urgency") === "Past",
+  })).filter((x) => x.name && !x.name.startsWith("解除") && !x.past && Date.parse(x.end) > now.getTime())
+    .map(({ past, ...x }) => x);
+}
+
 export function parseCounty36h(data) {
   return arr(get(data, "records", "location")).map((l) => {
     const elements = {};
