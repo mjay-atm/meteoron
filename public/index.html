@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0f1a24">
 <title>metéōron</title>
-<meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或依所在地，入口有預報與觀測兩張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和各鄉鎮市區的地圖預報，觀測頁有測站地圖、測站讀數與歷史曲線，以及全台測站格子。像手機天氣 App 的單頁。">
+<meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或按定位，入口有預報與觀測兩張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和各鄉鎮市區的地圖預報，觀測頁有測站地圖、測站讀數與歷史曲線，以及全台測站格子。像手機天氣 App 的單頁。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -16,15 +16,24 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC
 a{color:var(--acc)}
 .wrap{max-width:760px;margin:0 auto;padding:16px 16px 40px}
 button,select{font:inherit;color:var(--ink)}
-.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.bar select,.bar .btn{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px}
-.bar select{flex:1 1 120px;max-width:200px}
+.bar{--pl:12px;--pr:22px;display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.bar select,.bar .btn{height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px}
+/* appearance:none because iOS Safari sets its own min-height and padding on natively drawn selects. Below 16px text it would zoom in on focus. */
+.bar select{-webkit-appearance:none;appearance:none;max-width:200px;padding:0 var(--pr) 0 var(--pl);background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 14' fill='none' stroke='%238fa3b5' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.2 4.8 4.5 1.5l3.3 3.3M1.2 9.2l3.3 3.3 3.3-3.3'/%3E%3C/svg%3E") no-repeat right 9px center/9px 14px}
+/* Room for the longest names: 3 characters for a county, 4 for a township */
+#cty{flex:1 1 calc(3em + var(--pl) + var(--pr) + 2px)}
+#town{flex:1 1 calc(4em + var(--pl) + var(--pr) + 2px)}
 .btn{cursor:pointer}
-.ico{width:44px;padding:0!important;display:grid;place-items:center}
-.ico svg{width:20px;height:20px}
-.status{display:flex;align-items:center;gap:6px;color:var(--soft);font-size:13px;margin:8px 0 18px}
-.status button{width:22px;height:22px;border-radius:50%;border:1px solid var(--soft);background:none;color:var(--soft);font-size:12px;line-height:1;cursor:pointer;padding:0}
-.note{background:var(--card);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--soft);margin:-8px 0 16px}
+.bar .btn{flex:none;display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+.bar .ico{width:44px;padding:0}
+.bar svg{width:20px;height:20px;flex:none}
+#here svg{width:18px;height:18px}
+/* One row on narrow screens too; under 360px the location button shows its icon only */
+@media(max-width:420px){.bar{--pl:8px;--pr:17px;gap:6px}.bar select{background-position:right 5px center}#here{padding:0 8px;gap:4px}.bar .ico{width:40px}}
+@media(max-width:374px){.bar{--pr:16px;gap:4px}#here{padding:0 6px}}
+@media(max-width:359px){.bar{--pl:5px;--pr:15px}#here{width:38px}#here span{display:none}.bar .ico{width:38px}}
+.status{color:var(--soft);font-size:13px;margin:0 0 12px}
+.note{background:var(--card);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--soft);margin:0 0 10px}
 h1{font-size:26px;font-weight:900;margin:0 0 2px;line-height:1.2}
 .sub{color:var(--soft);font-size:14px;margin:0 0 16px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px}
@@ -41,7 +50,7 @@ button.card:focus-visible,.btn:focus-visible,select:focus-visible,.seg button:fo
 .card.off{opacity:.6}
 .warn{display:flex;gap:10px;align-items:flex-start;background:#3a3012;border:1px solid #6b5716;border-radius:14px;padding:10px 12px;font-size:14px;margin-bottom:14px}
 .warn i{width:10px;height:10px;border-radius:50%;background:#f2c100;flex:none;margin-top:7px}
-.seg{display:grid;grid-template-columns:auto 1fr 1fr;gap:6px;background:var(--card);border-radius:14px;padding:5px;margin-bottom:12px}
+.seg{display:grid;grid-template-columns:auto 1fr 1fr;gap:6px;background:var(--card);border-radius:14px;padding:5px;margin-bottom:10px}
 .seg button{border:0;background:none;border-radius:10px;min-height:40px;padding:0 12px;cursor:pointer;color:var(--soft)}
 .seg button.on{background:var(--acc);color:#0b1520;font-weight:700}
 .seg .back{border:1px solid var(--line);color:var(--ink)}
@@ -188,7 +197,7 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .pick b{margin-right:6px}
 footer{margin-top:26px;border-top:1px solid var(--line);padding-top:14px;color:var(--soft);font-size:13px}
 footer p{margin:0 0 6px}
-.err{background:#3a1d1d;border:1px solid #7a3232;border-radius:12px;padding:10px 12px;font-size:14px;margin:-8px 0 16px}
+.err{background:#3a1d1d;border:1px solid #7a3232;border-radius:12px;padding:10px 12px;font-size:14px;margin:0 0 10px}
 [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 </style>
@@ -198,12 +207,18 @@ footer p{margin:0 0 6px}
   <div class="bar">
     <select id="cty" aria-label="選擇縣市"></select>
     <select id="town" aria-label="選擇鄉鎮市區"></select>
-    <button class="btn" id="here" type="button">依所在地</button>
+    <button class="btn" id="here" type="button" aria-label="定位到最近的鄉鎮市區"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 21.5s-7.5-6-7.5-11.8a7.5 7.5 0 0 1 15 0c0 5.8-7.5 11.8-7.5 11.8z"/><circle cx="12" cy="9.7" r="2.5"/></svg><span>定位</span></button>
     <button class="btn ico" id="again" type="button" aria-label="重新整理資料"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button>
+    <button class="btn ico" id="infoBtn" type="button" aria-label="說明" aria-expanded="false" aria-controls="info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11.5v5M12 7.6v.01"/></svg></button>
   </div>
-  <div class="status"><span id="stat">正在請求你的位置…</span><button id="infoBtn" type="button" aria-expanded="false" aria-label="說明">i</button></div>
   <div class="note" id="info" hidden></div>
   <div class="err" id="err" hidden></div>
+  <div class="seg" id="seg" role="tablist" hidden>
+    <button class="back" id="toHome" type="button">‹ 入口</button>
+    <button id="tabFc" type="button" role="tab">預報</button>
+    <button id="tabObs" type="button" role="tab">觀測</button>
+  </div>
+  <div class="status" id="stat" role="status">正在請求你的位置…</div>
 
   <div id="vHome">
     <h1 id="place">載入中…</h1>
@@ -222,12 +237,6 @@ footer p{margin:0 0 6px}
   </div>
 
   <div id="vDetail" hidden>
-    <div class="seg" role="tablist">
-      <button class="back" id="toHome" type="button">‹ 入口</button>
-      <button id="tabFc" type="button" role="tab">預報</button>
-      <button id="tabObs" type="button" role="tab">觀測</button>
-    </div>
-
     <div id="pFc">
       <div class="now"><div class="ic"><svg id="nIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><span id="nWx"></span></div><div><div class="t" id="nT"></div><div class="m" id="nM"></div></div></div>
       <div class="fold" id="nWrap"><div class="kv" id="nKv"></div></div>
@@ -454,18 +463,18 @@ function locate(){
     navigator.geolocation.getCurrentPosition(async p => {
       if (done) return; done = true; clearTimeout(timer);
       const me = [p.coords.latitude, p.coords.longitude];
-      try { await ovReady; } catch(e) { msg.textContent = '資料還沒載入，請稍後再按「依所在地」'; return; }
+      try { await ovReady; } catch(e) { msg.textContent = '資料還沒載入，請稍後再按「定位」'; return; }
       let best = null, bestKm = Infinity;
       for (const [n, c] of Object.entries(OV.counties)) { if (c.lat == null) continue; const k = dist(me, [c.lat, c.lon]); if (k < bestKm) { bestKm = k; best = n; } }
       if (!best || bestKm > 150) { msg.textContent = '你的位置不在台灣附近，請用選單選縣市'; return; }
-      msg.textContent = `依所在地 · 正在找${best}最近的鄉鎮…`;
+      msg.textContent = `定位 · 正在找${best}最近的鄉鎮…`;
       try {
         if (!TOWNS.has(best)) await loadTown(best, '');
         let bt = null, btKm = Infinity;
         for (const t of TOWNS.get(best) || []) { if (t.lat == null) continue; const k = dist(me, [t.lat, t.lon]); if (k < btKm) { btKm = k; bt = t.n; } }
-        await choose(best, bt || undefined, `依所在地 · 最近的是${best}${bt || ''}（約 ${Math.round(bt ? btKm : bestKm)} 公里）`);
+        await choose(best, bt || undefined, `定位 · 最近的是${best}${bt || ''}（約 ${Math.round(bt ? btKm : bestKm)} 公里）`);
       } catch(e) {
-        await choose(best, undefined, `依所在地 · 最近的是${best}（約 ${Math.round(bestKm)} 公里）`);
+        await choose(best, undefined, `定位 · 最近的是${best}（約 ${Math.round(bestKm)} 公里）`);
       }
     }, err => { clearTimeout(timer); fail(err && err.code === 1 ? '沒有拿到位置權限，請用選單選縣市' : '沒有取得位置，請用選單選縣市'); }, {timeout:12000, maximumAge:600000});
   } catch(e) { clearTimeout(timer); fail('這個頁面不允許定位，請用選單選縣市'); }
@@ -1140,7 +1149,7 @@ const mainObs = () => { const t = TD(); return (t && t.stations && t.stations[0]
 
 function render(){
   fillSelects();
-  $('vHome').hidden = st.view !== 'home'; $('vDetail').hidden = st.view === 'home';
+  $('vHome').hidden = st.view !== 'home'; $('seg').hidden = $('vDetail').hidden = st.view === 'home';
   $('place').textContent = placeName();
   if (!OV) return;
   const C = OV.counties[st.c]; if (!C) return;
@@ -1148,7 +1157,7 @@ function render(){
   const s0 = t && FUT(t)[0];
 
   $('homeSub').innerHTML = `選擇要看預報，還是測站的觀測。<br>預報 ${stamp(t ? t.issued : OV.issued)} 起 · 觀測 ${o ? hm(o.time) : '—'} · 更新於 ${hm(OV.fetched)}`;
-  $('info').textContent = `每次打開頁面都會向中央氣象署抓最新資料（伺服器會快取幾分鐘），按右上的 ↻ 可以重新整理。最後更新：${stamp(OV.fetched)}。「依所在地」會挑離你最近的縣市與鄉鎮預報點；如果沒有允許定位，就請用選單。`;
+  $('info').textContent = `每次打開頁面都會向中央氣象署抓最新資料（伺服器會快取幾分鐘），按右上的 ↻ 可以重新整理。最後更新：${stamp(OV.fetched)}。「定位」會挑離你最近的縣市與鄉鎮預報點；如果沒有允許定位，就請用選單。`;
   /* Warnings */
   $('warnHome').innerHTML = (C.warnings || []).map(w => { const x = OV.warnText[w.name]; return `<div class="warn"><i></i><div><b>${esc(st.c + w.name)}</b>${w.end ? ` · 到 ${md(w.end)} ${hm(w.end)}` : ''}<br>${esc(x ? x.text : '')}</div></div>`; }).join('');
 
