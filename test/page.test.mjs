@@ -576,6 +576,64 @@ test("forecast map: where townships are crowded, the wind label drops the speed 
   p.close();
 });
 
+/** Wind marks of the 3-hourly chart, one per slot in time order: { to, size, fill, shape } */
+const chartMarks = (p) => [...p.$("chart").querySelectorAll("g[transform^=translate]")].map((g) => {
+  const e = g.firstElementChild, [, to, size] = /^rotate\((\d+)\) scale\(([\d.]+)\)$/.exec(e.getAttribute("transform") || "") || [];
+  return { to: to && +to, size: +size || +e.getAttribute("r") || undefined, fill: e.getAttribute("fill"), shape: e.tagName === "circle" ? "circle" : to ? "arrow" : "dash" };
+});
+/** The forecast page of 中壢區, whose 10 slots have the given winds ([level, direction]), with the chart expanded and 427 px wide */
+async function openChart(winds) {
+  const answer = async (u) => {
+    if (u.pathname !== "/api/town") return undefined;
+    const d = await (await worker.fetch(new Request(u, { headers: { "Sec-Fetch-Site": "same-origin" } }), env, { waitUntil() {} })).json();
+    d.slots.slice(-winds.length).forEach((s, i) => { [s.bf, s.wd] = winds[i]; });
+    return Response.json(d);
+  };
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer });
+  Object.defineProperty(p.$("chart"), "clientWidth", { value: 427 });
+  await p.until(() => p.$("town").value === "中壢區" && p.$("obT").textContent !== "—");
+  p.$("goFc").click();
+  p.$("gTog").click();
+  await p.until(() => chartMarks(p).length === winds.length);
+  return p;
+}
+
+test("3-hourly chart: wind marks have one size per group of levels, a shade per level and point where the wind blows to", async () => {
+  const p = await openChart([["<=1", "偏東"], ["5", "東北"], ["6", "東北"], [">=6", "偏北"], ["7", "偏西"], ["8", "西南"], ["9", "偏南"], ["11", "東南"], ["12", "西北"], ["17", "西北"]]);
+  const m = chartMarks(p), [low, mid, high] = [m.slice(0, 2), m.slice(2, 5), m.slice(5)];
+  assert.deepEqual(m.map((x) => x.to), [270, 225, 225, 180, 90, 45, 0, 315, 135, 135]);
+  assert.ok(low.every((x) => x.fill === "none"));
+  for (const group of [low, mid, high]) assert.equal(new Set(group.map((x) => x.size)).size, 1);
+  assert.ok(low[0].size < mid[0].size && mid[0].size < high[0].size);
+  const fill = m.map((x) => x.fill);
+  assert.equal(fill[3], fill[2], "CWA's open-ended top class is drawn as level 6, never higher");
+  assert.equal(new Set(fill).size, 7, "none, 6, 7, 8, 9, 11, 12 and up");
+  assert.equal(fill[9], fill[8]);
+  assert.equal(p.$("wLeg").textContent, "5 級以下6、≥6 級7 級8 級9 級11 級12、17 級箭頭指向風吹去的方向");
+  assert.match(p.$("chart").getAttribute("aria-label"), /降雨機率與風勢，風力最強 17 級$/);
+
+  // The selected slot says its wind in words
+  const tds = [...p.$("grid3").querySelectorAll("td[data-s]")].slice(-10);
+  tds[3].click();
+  assert.match(p.$("chart").textContent, /偏北風 ≥6 級/);
+  assert.match(p.$("chart").getAttribute("aria-label"), /、偏北風 ≥6 級$/);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("3-hourly chart: a missing wind direction or level is shown as missing", async () => {
+  const p = await openChart([[">=6", "東北"], ["3", null], [null, "偏北"], [null, null], ...Array(6).fill(["2", "偏東"])]);
+  assert.match(p.$("sumTxt").textContent, /，東北風 ≥6 級，/);
+  const m = chartMarks(p);
+  assert.deepEqual(m.slice(0, 5).map((x) => x.shape), ["arrow", "circle", "dash", "dash", "arrow"]);
+  assert.equal(m[1].fill, "none");
+  assert.equal(p.$("wLeg").textContent, "5 級以下≥6 級沒有風向沒有風級箭頭指向風吹去的方向");
+  const tds = [...p.$("grid3").querySelectorAll("td[data-s]")].slice(-10);
+  for (const [i, words] of [[1, "風 3 級"], [2, "偏北風 —"], [3, "風 —"]]) { tds[i].click(); assert.ok(p.$("chart").getAttribute("aria-label").endsWith(`、${words}`)); }
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
 /** /api/history of one station: hourly columns that end at the last full hour. Columns not given stay empty. */
 function series(cols, ago = 0) {
   const n = Object.values(cols)[0].length, end = Math.floor(Date.now() / 3600e3) - ago;

@@ -98,6 +98,15 @@ test("town：預設鄉鎮、逐三小時、附近測站、日出日沒", async (
   assert.equal(d2.stations[0].st, "中壢");
 });
 
+test("town: the wind of a 3-hourly slot keeps CWA's wording, and a missing value stays missing", () => {
+  const data = town3day([TOWNS[0]], true), els = data.records.Locations[0].Location[0].WeatherElement;
+  const put = (name, key, values) => { const el = els.find((e) => e.ElementName === name); values.forEach((v, i) => { el.Time[i].ElementValue[0][key] = v; }); };
+  put("風速", "BeaufortScale", ["5", ">= 6", "8", "-", "-99"]);
+  put("風向", "WindDirection", ["東北風", "偏北風", "-", "偏西風", "-99"]);
+  const { slots } = parseTownDetail(data, "桃園區", new Date(start3h));
+  assert.deepEqual(slots.slice(0, 5).map((s) => [s.wd, s.bf]), [["東北", "5"], ["偏北", ">=6"], [null, "8"], ["偏西", null], [null, null]]);
+});
+
 test("town：錯誤的縣市或鄉鎮", async () => {
   assert.equal((await get("/api/town?county=火星")).status, 400);
   assert.equal((await get("/api/town?county=桃園市&town=不存在區")).status, 404);

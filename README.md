@@ -10,6 +10,7 @@
 
 - 打開頁面會詢問你的位置：預報取你所在的縣市和鄉鎮（依鄉鎮界線判斷），現況取離你最近的測站（在有氣溫觀測的測站裡挑，可能在隔壁鄉鎮或縣市）。用選單或地圖選地點時，現況取離那裡預報點最近的測站。選過的地點記在這台裝置上；位置只在瀏覽器裡比對，不會傳出去。
 - 預報頁的各行政區地圖可切換天氣狀況、溫度、降雨機率和風勢。風勢的箭頭指向風吹去的方向，數字是風速（m/s），底色依風級分六階；氣象署的一週預報最強只寫到 ≥11 m/s（≥6 級）。
+- 「未來每三小時」圖表有溫度、降雨機率和風勢。風勢每個時段一個箭頭，指向風吹去的方向，大小和顏色依蒲福風級：5 級以下空心；6、7 級較大、黃色系；8 級以上最大、紅色系，風級越高顏色越深，12 級以上同一色。氣象署的三天預報最強也只寫到 ≥6 級，用 6 級的黃色表示，所以目前不會出現 7 級以上的顏色。
 - 觀測頁把縣市裡的每個測站畫在鄉鎮地圖上，點測站看它的讀數和歷史（溫度、溼度、風、雨量、氣壓、日照、紫外線；24 小時到 30 天）。
 - 每次打開都向氣象署抓最新資料：縣市一週與今明 36 小時預報、鄉鎮逐三小時與一週預報、最近測站的觀測、天氣警特報、日出日沒。
 - 氣象署授權碼只存在 Cloudflare 的 Secret 裡，不在這個 repo、不在頁面，也不會出現在任何回應裡。
@@ -172,6 +173,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 
 - On open, the page asks for your location: forecasts are for the county and township you are in (by the township boundaries), current conditions come from the station nearest to you (among those reporting a temperature; it can be in a neighbouring township or county). For a place picked from the menus or a map, current conditions come from the station nearest to its forecast point. Your pick is remembered on this device; your position is only compared in the browser and never sent.
 - The forecast page's township map switches between weather, temperature, rain chance and wind. Wind arrows point where the wind blows to, the number is the speed in m/s, and the colour has six steps by Beaufort number; CWA's week forecast goes no higher than ≥11 m/s (Beaufort ≥6).
+- The 3-hourly chart shows temperature, rain chance and wind. Each slot has a wind arrow that points where the wind blows to, sized and coloured by Beaufort level: hollow up to 5; larger and yellow for 6 and 7; largest and red from 8, darker with each level, with one colour from 12 up. CWA's 3-day forecast also goes no higher than ≥6, drawn in the yellow of level 6, so the colours from 7 up do not appear at present.
 - The observation page puts every station of the county on a township map; tap one for its readings and history (temperature, humidity, wind, rain, pressure, sunshine, UV; 24 hours to 30 days).
 - Every visit fetches fresh CWA data: county week and 36-hour forecasts, township 3-hourly and week forecasts, the nearest station's observations, weather warnings, and sunrise/sunset.
 - The CWA key lives only in a Cloudflare secret: never in this repo, the page, or any response.
