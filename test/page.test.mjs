@@ -738,3 +738,102 @@ test("observation history: a failed request is reported and the readings stay", 
   assert.deepEqual(p.errors, []);
   p.close();
 });
+
+/** /api/rain for 桃園市 at 2026-12-24 12:10: amounts are [largest from, to, average from, to] */
+const RAIN_NOW = tpe("2026-12-24T12:10");
+const rainPeriod = (k, s, e, v) => ({ k, issued: "2026-12-24T11:30:00+08:00", s: `${s}:00+08:00`, e: `${e}:00+08:00`, v });
+const RAIN_PERIODS = [
+  rainPeriod("radar", "2026-12-24T12:00", "2026-12-24T13:00", { 中壢區: [0, 0, 0, 0], 大溪區: [3.2, 3.2, 0.4, 0.4], 復興區: null }),
+  rainPeriod("map", "2026-12-24T08:00", "2026-12-24T20:00", { 中壢區: [0, 0.5, 0, 0.5], 大溪區: [0, 0.5, 0, 0.5], 復興區: [2, 5, 0.1, 0.6] }),
+  rainPeriod("map", "2026-12-24T20:00", "2026-12-25T08:00", { 中壢區: [15, 20, 6.1, 11], 大溪區: [300, null, 180.5, null], 復興區: [300, null, 210, null] }),
+];
+/** The forecast page of 中壢區 with these rain periods; an Error in their place makes /api/rain fail with its message */
+async function openRain(rain, { town = "中壢區", now = () => RAIN_NOW } = {}) {
+  const answer = (u) => {
+    if (u.pathname !== "/api/rain") return undefined;
+    const now = typeof rain === "function" ? rain() : rain;
+    return now instanceof Error ? Response.json({ error: now.message }, { status: 502 }) : Response.json({ county: u.searchParams.get("county"), periods: now });
+  };
+  const p = openPage({ local: { wxPick: { c: "桃園市", town } }, periods: periodsOf([["2026-12-24T12:00", "2026-12-24T18:00", 16, 25], ["2026-12-24T18:00", "2026-12-25T06:00", 12, 18]]), now, answer });
+  await p.until(() => p.$("town").value === town && p.$("town").options.length > 1);
+  p.$("goFc").click();
+  await p.until(() => p.$("tmap").querySelector("path") && !p.$("rBox").classList.contains("stale"));
+  return p;
+}
+const rainRows = (p) => [...p.$("rList").querySelectorAll(".rn")].map((r) => [...r.querySelectorAll(".w b, .w span, .v b, .v span")].map((x) => x.textContent));
+const setVar = (p, v) => { p.$("mVar").value = v; p.$("mVar").dispatchEvent(new p.w.Event("change")); };
+
+test("forecast rain: the township's largest and average amount for each period", async () => {
+  const p = await openRain(RAIN_PERIODS);
+  assert.deepEqual(rainRows(p), [
+    ["未來 1 小時", "12:00–13:00", "0", ""],
+    ["今天白天", "08:00–20:00", "<0.5", ""],
+    ["今天晚上", "20:00–08:00", "15–20", "平均 6–11"],
+  ]);
+  assert.equal(p.$("rPlace").textContent, "中壢區");
+  assert.match(p.$("rCap").textContent, /區內雨量最大的地方.*定量降水預報圖.*12\/24（四）11:30 發布.*雷達回波外延（11:30 起算）/);
+  assert.equal(p.$("rList").querySelectorAll("i b").length, 1, "no bar for a dry period");
+  // Another township: no data for the hour, and the open-ended top class
+  p.$("town").value = "大溪區"; p.$("town").dispatchEvent(new p.w.Event("change"));
+  await p.until(() => p.$("rPlace").textContent === "大溪區");
+  assert.deepEqual(rainRows(p).map((r) => r.slice(2)), [["3.2", "平均 0.4"], ["<0.5", ""], ["≥300", "平均 ≥181"]]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("forecast rain: a whole county shows its wettest township; ended periods go away", async () => {
+  let clock = RAIN_NOW;
+  const p = await openRain(RAIN_PERIODS, { town: "", now: () => clock });
+  assert.equal(p.$("rPlace").textContent, "全市最大");
+  assert.deepEqual(rainRows(p).map((r) => r.slice(2)), [["3.2", "大溪區"], ["2–5", "復興區"], ["≥300", "復興區"]], "with equal classes the higher average counts");
+  clock = tpe("2026-12-24T20:01");
+  p.$("toHome").click(); p.$("goFc").click();
+  assert.deepEqual(rainRows(p).map((r) => r[0]), ["今天晚上"]);
+  assert.match(p.$("rCap").textContent, /1 小時雨量目前讀不到/);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("forecast rain: a failed request is explained and tried again on refresh", async () => {
+  let rain = new Error("氣象署的雨量預報暫時讀不到，請稍後再試。");
+  const p = await openRain(() => rain);
+  assert.match(p.$("rList").textContent, /^雨量預報暫時抓不到：氣象署的雨量預報暫時讀不到/);
+  assert.equal(p.$("rCap").textContent, "");
+  setVar(p, "rain");
+  assert.match(p.$("mMsg").textContent, /雨量預報暫時抓不到/);
+  assert.ok(p.$("mLeg").hidden && p.$("mPrev").disabled && p.$("mNext").disabled);
+  rain = RAIN_PERIODS;
+  p.$("again").click();
+  await p.until(() => rainRows(p).length === 3);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("forecast map: rain has its own periods and CWA's colours", async () => {
+  const p = await openRain(RAIN_PERIODS);
+  const weatherMenu = [...p.$("mTime").options].map((o) => o.textContent), weatherPick = p.$("mTime").value;
+  setVar(p, "rain");
+  assert.deepEqual([...p.$("mTime").options].map((o) => o.textContent), ["未來 1 小時 12:00–13:00", "今天白天 08:00–20:00", "今天晚上 20:00–08:00"]);
+  assert.match(p.$("mCap").textContent, /12\/24\(四\) 08:00–20:00 · 11:30 發布$/, "starts at the first 12 hours");
+  const labels = () => Object.fromEntries([...p.$("tmap").querySelectorAll("g.lab")].map((g) => { const t = [...g.querySelectorAll("text")].map((x) => x.textContent); return [t.at(-1), t.length > 1 ? t[0] : ""]; }));
+  const fill = (n) => p.$("tmap").querySelector(`path[data-n="${n}"]`).getAttribute("fill");
+  assert.deepEqual([labels()["中壢"], labels()["復興"], labels()["新屋"]], ["", "2–5", "—"], "dry: the name only; no data: a dash");
+  assert.notEqual(fill("中壢區"), fill("新屋區"));
+  assert.match(p.$("mMsg").textContent, /有 10 個鄉鎮沒有這個時段的雨量資料/);
+  const colours = legendColors(p);
+  assert.equal(colours.length, 17);
+  assert.equal(fill("復興區"), colours[2]);
+  p.$("mNext").click();
+  assert.deepEqual([labels()["中壢"], labels()["大溪"]], ["15–20", "≥300"]);
+  assert.equal(fill("大溪區"), colours[16]);
+  assert.match(p.$("mPick").textContent, /^中壢區12\/24\(四\) 20:00–08:00 最大 15–20 mm · 平均 6–11 mm$/);
+  assert.ok(p.$("mNext").disabled);
+  // The other items keep their own periods and choice
+  setVar(p, "t");
+  assert.deepEqual([[...p.$("mTime").options].map((o) => o.textContent), p.$("mTime").value], [weatherMenu, weatherPick]);
+  assert.ok(!p.$("mLeg").classList.contains("mm"));
+  setVar(p, "rain");
+  assert.match(p.$("mCap").textContent, /20:00–08:00/);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
