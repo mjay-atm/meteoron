@@ -61,7 +61,11 @@ button.card:focus-visible,.btn:focus-visible,select:focus-visible,.seg button:fo
 .now .t small{font-size:.4em;vertical-align:top}
 .now .m{font-size:13px;color:var(--soft)}
 .toggle{display:flex;justify-content:center;margin:6px 0 14px}
-.toggle button{border:1px solid var(--line);background:var(--card);border-radius:999px;min-height:36px;padding:0 16px;color:var(--acc);font-size:14px;cursor:pointer}
+.toggle button{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--line);background:var(--card);border-radius:999px;min-height:36px;padding:0 16px;color:var(--acc);font-size:14px;cursor:pointer}
+/* One arrow for both states, turned over when open. It is centred in its box, so turning does not move it.
+   The characters sit about half a pixel below the button's middle, so the arrow does too. */
+.toggle svg{width:12px;height:12px;flex:none;position:relative;top:.5px}
+.toggle [aria-expanded=true] svg{transform:rotate(180deg)}
 .kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px;margin:4px 0 6px}
 .kv div{font-size:13px;color:var(--soft)}
 .kv b{display:block;font-size:17px;color:var(--ink);font-weight:700}
@@ -207,7 +211,7 @@ footer p{margin:0 0 6px}
   <div class="bar">
     <select id="cty" aria-label="選擇縣市"></select>
     <select id="town" aria-label="選擇鄉鎮市區"></select>
-    <button class="btn" id="here" type="button" aria-label="定位到最近的鄉鎮市區"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 21.5s-7.5-6-7.5-11.8a7.5 7.5 0 0 1 15 0c0 5.8-7.5 11.8-7.5 11.8z"/><circle cx="12" cy="9.7" r="2.5"/></svg><span>定位</span></button>
+    <button class="btn" id="here" type="button" aria-label="定位到你所在的鄉鎮市區"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 21.5s-7.5-6-7.5-11.8a7.5 7.5 0 0 1 15 0c0 5.8-7.5 11.8-7.5 11.8z"/><circle cx="12" cy="9.7" r="2.5"/></svg><span>定位</span></button>
     <button class="btn ico" id="again" type="button" aria-label="重新整理資料"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button>
     <button class="btn ico" id="infoBtn" type="button" aria-label="說明" aria-expanded="false" aria-controls="info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11.5v5M12 7.6v.01"/></svg></button>
   </div>
@@ -240,13 +244,13 @@ footer p{margin:0 0 6px}
     <div id="pFc">
       <div class="now"><div class="ic"><svg id="nIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><span id="nWx"></span></div><div><div class="t" id="nT"></div><div class="m" id="nM"></div></div></div>
       <div class="fold" id="nWrap"><div class="kv" id="nKv"></div></div>
-      <div class="toggle wide"><button type="button" id="nTog" aria-expanded="false" aria-controls="nWrap">展開 ⌄</button></div>
+      <div class="toggle wide"><button type="button" id="nTog" aria-expanded="false" aria-controls="nWrap"><span>展開</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4 6 8l4-4"/></svg></button></div>
 
       <div id="threeH">
         <h2>未來每三小時 <small id="thPlace"></small></h2>
         <svg id="chart" role="img" aria-label="未來三天的溫度曲線與每三小時降雨機率"></svg>
         <div class="tbl"><table id="grid3"></table></div>
-        <div class="toggle wide"><button type="button" id="gTog" aria-expanded="false">展開 ⌄</button></div>
+        <div class="toggle wide"><button type="button" id="gTog" aria-expanded="false"><span>展開</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4 6 8l4-4"/></svg></button></div>
         <div class="sum" id="sumTxt"></div>
       </div>
       <p class="cap" id="noThree" hidden>選一個鄉鎮市區就能看每三小時預報。這裡顯示縣市預報。</p>
@@ -296,7 +300,7 @@ footer p{margin:0 0 6px}
 
   <footer>
     <p id="srcTxt">資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、氣象站觀測（O-A0001-001、O-A0003-001、雨量 O-A0002-001）、有人氣象站過去 30 天觀測（C-B0024-001）、天氣警特報（W-C0033）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。</p>
-    <p>你的座標只在瀏覽器裡用來挑最近的縣市和鄉鎮，不會傳出去；挑到或你選的縣市和鄉鎮名稱會送到本站的資料服務取得天氣資料，並記在這台裝置上。</p>
+    <p>你的座標只在瀏覽器裡用來找你所在的縣市、鄉鎮和最近的測站，不會傳出去；找到或你選的縣市、鄉鎮和測站會送到本站的資料服務取得天氣資料，縣市和鄉鎮也會記在這台裝置上。</p>
   </footer>
 </div>
 <script>
@@ -409,8 +413,10 @@ function saveHist(c, d){
 /* ---------- Location picker ---------- */
 const MANUAL = () => `手動選定 · 資料更新於 ${OV ? hm(OV.fetched) : '—'}`;
 let pickSeq = 0;
-async function choose(c, town, how, station = null){
+/* station: the one to show on the observation page. loc: { me, sta } when the place comes from locating; any other pick ends that. */
+async function choose(c, town, how, station = null, loc = null){
   const seq = ++pickSeq;
+  me = loc ? loc.me : null; mySta = loc ? loc.sta : null;
   st.sel = null; st.sta = station; st.hs = null;
   showErr('');
   st.c = c;
@@ -450,8 +456,75 @@ $('cty').addEventListener('change', e => choose(e.target.value, undefined, MANUA
 $('town').addEventListener('change', e => choose(st.c, e.target.value, MANUAL()));
 $('infoBtn').addEventListener('click', () => { const h = $('info').hidden; $('info').hidden = !h; $('infoBtn').setAttribute('aria-expanded', String(h)); });
 
-/* ---------- Geolocation ---------- */
+/* ---------- Geolocation: forecasts for the county and township I am in, current conditions from the station nearest to me ---------- */
+/* Both are set by locating and cleared by any other pick. The position stays in this variable: it is never stored or sent. */
+let me = null;               // { at: [lat, lon] }, or { c, id } after a version reload: the station shown before it
+let mySta = null;            // readings of the station for me, with its county c and distance km; null: use the township's nearest station
 let ovReady = null;
+
+/* Distance in km from a position to a township's outline, 0 inside it. p turns longitude and latitude into the outline's coordinates. */
+function outlineKm(at, p, d){
+  const x = p[0] * at[1] + p[1], y = p[2] * at[0] + p[3];
+  let inside = false, best = Infinity;
+  for (const ring of d.split('M').slice(1)) {      // "x yl dx dy dx dy ...z"
+    const v = ring.match(/-?\d+/g).map(Number), pts = [];
+    for (let i = 0, X = 0, Y = 0; i < v.length; i += 2) pts.push([X += v[i], Y += v[i+1]]);
+    pts.forEach(([bx, by], i) => {
+      const [ax, ay] = pts.at(i - 1), dx = bx - ax, dy = by - ay;
+      if (ay > y !== by > y && x < dx * (y - ay) / dy + ax) inside = !inside;
+      const k = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      best = Math.min(best, Math.hypot(ax + k * dx - x, ay + k * dy - y));
+    });
+  }
+  return inside ? 0 : best / -p[2] * 110.6;        // -p[2]: units per degree of latitude
+}
+/* The township a position lies in: { c, n, km: 0 }. In none (at sea, or in a gap between simplified outlines): the nearest within 5 km, else null.
+   Loads the outlines of the few counties whose bounds hold the position, on the device. */
+async function townAt(at){
+  for (const pad of [0, .05]) {
+    const near = Object.keys(GEO_BOX).filter(c => { const [w, s, e, n] = GEO_BOX[c]; return at[1] >= w - pad && at[1] <= e + pad && at[0] >= s - pad && at[0] <= n + pad; });
+    const all = (await Promise.all(near.map(loadGeo))).flatMap(g => g.towns.map(t => ({ c: g.county, n: t.n, km: outlineKm(at, t.p || g.p, t.d), fine: g.p[0] })));
+    // Counties are simplified one by one, so their outlines can overlap at the border; the finer one is closer to the real border
+    const [best] = all.sort((a, b) => a.km - b.km || b.fine - a.fine);
+    if (best && (best.km === 0 || (pad && best.km <= 5))) return best;
+  }
+  return null;
+}
+/* The entry of [name, lat, lon] nearest to a position: { n, km }; null when there is none */
+const closest = (at, list) => list.reduce((best, [n, lat, lon]) => {
+  const km = lat == null ? Infinity : dist(at, [lat, lon]);
+  return km < (best ? best.km : Infinity) ? { n, km } : best;
+}, null);
+/* Where to show the forecast for: { c, n, km }, with km 0 in that township. here: what townAt() found; without it, the nearest forecast points decide. */
+async function placeOf(at, here){
+  if (here && await loadTown(here.c, here.n).then(() => true, () => false)) return here;
+  const c = here ? { n: here.c, km: here.km } : closest(at, Object.entries(OV.counties).map(([n, c]) => [n, c.lat, c.lon]));
+  if (!c || c.km > 150) return null;
+  if (!TOWNS.has(c.n)) await loadTown(c.n, '').catch(() => {});
+  const t = closest(at, (TOWNS.get(c.n) || []).map(t => [t.n, t.lat, t.lon]));
+  return { c: c.n, n: t ? t.n : undefined, km: t ? t.km : c.km };
+}
+/* The station for me. Only the name of its county goes to the server, not the position.
+   Like the township's nearest station, it must report a temperature; the two lists can be minutes apart, so the next nearest may be needed. */
+async function findStation({ at, c, id }){
+  let near = [{ c, id }];
+  if (at) {
+    const all = Object.entries((await api('/api/points')).counties);
+    near = all.flatMap(([c, list]) => list.map(([id, lat, lon]) => ({ c, id, km: dist(at, [lat, lon]) }))).sort((a, b) => a.km - b.km).slice(0, 5);
+  }
+  for (const n of near) {
+    const m = await loadStations(n.c);
+    if (!m.d) return null;
+    const s = m.d.stations.find(x => x.id === n.id && x.t != null);
+    if (s) return { ...s, ...n };
+  }
+  return null;
+}
+const stationFor = m => findStation(m).catch(() => null);
+/* The page never waits long for the station: null after 8 seconds */
+const soon = p => Promise.race([p, new Promise(r => setTimeout(r, 8000, null))]);
+const kmTxt = km => (km < 9.95 ? Math.max(km, .1).toFixed(1) : String(Math.round(km)));
+
 function locate(){
   const msg = $('stat');
   if (!('geolocation' in navigator)) { msg.textContent = '這個瀏覽器不提供位置，請用選單選縣市'; return; }
@@ -460,25 +533,25 @@ function locate(){
   const fail = t => { if (done) return; done = true; msg.textContent = t; };
   const timer = setTimeout(() => fail('沒有取得位置，請用選單選縣市'), 15000);
   try {
-    navigator.geolocation.getCurrentPosition(async p => {
+    navigator.geolocation.getCurrentPosition(p => {
       if (done) return; done = true; clearTimeout(timer);
-      const me = [p.coords.latitude, p.coords.longitude];
-      try { await ovReady; } catch(e) { msg.textContent = '資料還沒載入，請稍後再按「定位」'; return; }
-      let best = null, bestKm = Infinity;
-      for (const [n, c] of Object.entries(OV.counties)) { if (c.lat == null) continue; const k = dist(me, [c.lat, c.lon]); if (k < bestKm) { bestKm = k; best = n; } }
-      if (!best || bestKm > 150) { msg.textContent = '你的位置不在台灣附近，請用選單選縣市'; return; }
-      msg.textContent = `定位 · 正在找${best}最近的鄉鎮…`;
-      try {
-        if (!TOWNS.has(best)) await loadTown(best, '');
-        let bt = null, btKm = Infinity;
-        for (const t of TOWNS.get(best) || []) { if (t.lat == null) continue; const k = dist(me, [t.lat, t.lon]); if (k < btKm) { btKm = k; bt = t.n; } }
-        await choose(best, bt || undefined, `定位 · 最近的是${best}${bt || ''}（約 ${Math.round(bt ? btKm : bestKm)} 公里）`);
-      } catch(e) {
-        await choose(best, undefined, `定位 · 最近的是${best}（約 ${Math.round(bestKm)} 公里）`);
-      }
+      goTo([p.coords.latitude, p.coords.longitude]);
     }, err => { clearTimeout(timer); fail(err && err.code === 1 ? '沒有拿到位置權限，請用選單選縣市' : '沒有取得位置，請用選單選縣市'); }, {timeout:12000, maximumAge:600000});
   } catch(e) { clearTimeout(timer); fail('這個頁面不允許定位，請用選單選縣市'); }
 }
+/* Move to the place at a position, with the station nearest to it */
+async function goTo(at){
+  const msg = $('stat'), here = townAt(at).catch(() => null), station = stationFor({ at });   // both can start before the overview is in
+  try { await ovReady; } catch(e) { msg.textContent = '資料還沒載入，請稍後再按「定位」'; return; }
+  msg.textContent = '定位 · 正在找你在哪一區和最近的測站…';
+  const seq = pickSeq, found = await soon(here);
+  const [place, sta] = await Promise.all([placeOf(at, found), soon(station)]);
+  if (seq !== pickSeq) return;             // another place was picked meanwhile
+  if (!place) { msg.textContent = '你的位置不在台灣附近，請用選單選縣市'; return; }
+  const name = place.c + (place.n || ''), where = place.km < 1 ? name : `最近的是${name}（約 ${kmTxt(place.km)} 公里）`;
+  await choose(place.c, place.n, `定位 · ${where}，` + (sta ? `現況用最近的測站（約 ${kmTxt(sta.km)} 公里）` : NOSTA), null, { me: { at }, sta });
+}
+const NOSTA = '最近的測站暫時抓不到，現況先用這一區的代表測站';
 $('here').addEventListener('click', locate);
 
 /* ---------- Refresh ---------- */
@@ -488,8 +561,10 @@ async function refresh(){
   MAP.clear(); STN.clear(); SER.clear();
   try {
     ovReady = loadOverview(); await ovReady;
-    if (st.town) await loadTown(st.c, st.town).catch(()=>{});
-    showErr(''); $('stat').textContent = `資料更新於 ${hm(OV.fetched)}`;
+    const was = me;
+    const [sta] = await Promise.all([was && soon(stationFor(was)), st.town && loadTown(st.c, st.town).catch(()=>{})]);
+    if (me === was) mySta = sta;           // unless another place was picked meanwhile
+    showErr(''); $('stat').textContent = `資料更新於 ${hm(OV.fetched)}` + (me && !mySta ? ` · ${NOSTA}` : '');
   } catch(e) { showErr(`資料更新失敗：${e.message}`); $('stat').textContent = '資料更新失敗'; }
   render();
 }
@@ -517,7 +592,7 @@ async function checkVersion(){
     const last = ss.get('wxReloadTo');
     if (last && last.v === v && Date.now() - last.at < 10*60e3) return;
     if (!ss.set('wxReloadTo', { v, at: Date.now() })) return;   // if it cannot be stored, skip the reload to avoid an endless loop
-    ss.set('wxResume', { view: st.view, tab: st.tab, y: Math.round(window.scrollY) });
+    ss.set('wxResume', { view: st.view, tab: st.tab, y: Math.round(window.scrollY), sta: mySta && { c: mySta.c, id: mySta.id } });
     const u = new URL(location.href); u.searchParams.set('v', v);
     location.replace(u.toString());
   } catch(e) {
@@ -532,10 +607,12 @@ $('goObs').addEventListener('click', () => go('detail','obs'));
 $('toHome').addEventListener('click', () => go('home'));
 $('tabFc').addEventListener('click', () => go('detail','fc'));
 $('tabObs').addEventListener('click', () => go('detail','obs'));
+/* Label and state of an expand button; the arrow follows aria-expanded */
+function setToggle(id, open){ $(id).querySelector('span').textContent = open ? '收合' : '展開'; $(id).setAttribute('aria-expanded', String(open)); }
 /* Expand/collapse the current-conditions block: measure the content height and animate it, without re-rendering values */
 function setFold(animate){
   const w = $('nWrap'), open = st.nOpen;
-  $('nTog').textContent = open ? '收合 ⌃' : '展開 ⌄'; $('nTog').setAttribute('aria-expanded', String(open));
+  setToggle('nTog', open);
   w.classList.toggle('open', open);
   if (!animate) { w.style.transition = 'none'; w.style.height = open ? 'auto' : '0px'; void w.offsetHeight; w.style.transition = ''; return; }
   const full = $('nKv').scrollHeight + 'px';
@@ -596,6 +673,8 @@ $('chart').addEventListener('pointerleave', e => {
 
 /* ---------- Township map: boundary files (geo/*.json, simplified MOI township boundaries) + 12-hourly township forecasts ---------- */
 const GEO_ID = {"臺東縣": "V", "屏東縣": "T", "雲林縣": "P", "彰化縣": "N", "苗栗縣": "K", "新竹縣": "J", "嘉義縣": "Q", "高雄市": "E", "宜蘭縣": "G", "連江縣": "Z", "金門縣": "W", "臺中市": "B", "澎湖縣": "X", "南投縣": "M", "花蓮縣": "U", "基隆市": "C", "臺北市": "A", "新北市": "F", "臺南市": "D", "桃園市": "H", "嘉義市": "I", "新竹市": "O"};
+/* Bounds of each county's outlines: [west, south, east, north]. test/locate.test.mjs prints the new values when the boundary files change. */
+const GEO_BOX = {"臺北市":[121.45,24.96,121.67,25.22],"臺中市":[120.45,23.99,121.46,24.45],"基隆市":[121.62,25.05,121.81,25.2],"臺南市":[120.02,22.88,120.66,23.42],"高雄市":[120.17,22.46,121.05,23.48],"新北市":[121.28,24.67,122.01,25.31],"宜蘭縣":[121.31,24.3,121.97,24.99],"桃園市":[120.98,24.58,121.48,25.13],"嘉義市":[120.38,23.43,120.51,23.52],"新竹縣":[120.92,24.42,121.42,24.95],"苗栗縣":[120.62,24.28,121.27,24.75],"南投縣":[120.61,23.43,121.35,24.25],"彰化縣":[120.22,23.78,120.69,24.21],"新竹市":[120.87,24.71,121.04,24.86],"雲林縣":[119.99,23.43,120.74,23.87],"嘉義縣":[120.11,23.21,120.96,23.64],"屏東縣":[120.35,21.89,120.91,22.89],"花蓮縣":[120.98,23.09,121.78,24.38],"臺東縣":[120.73,21.94,121.62,23.45],"金門縣":[118.15,24.37,119.48,25],"澎湖縣":[119.4,23.18,119.7,23.78],"連江縣":[119.9,25.94,120.52,26.39]};
 const GEO = new Map();       // county -> promise of its boundary file
 function loadGeo(c){
   if (!GEO.has(c)) GEO.set(c, fetch(`geo/${GEO_ID[c]}.json` + (APP_V ? `?v=${encodeURIComponent(APP_V)}` : ''), { credentials: 'omit' })
@@ -760,15 +839,18 @@ function drawMap(){
 $('obsBody').addEventListener('click', e => { const b = e.target.closest('.tile'); if (b) choose(b.dataset.c, undefined, MANUAL()); });
 
 /* ---------- Observation page: a county's stations on the map, one station's readings and its history ---------- */
-const STN = new Map();       // county -> { d: /api/stations, geo, err }
+const STN = new Map();       // county -> { d: /api/stations, geo, err, done, ready: promise of this entry }
 async function loadStations(c){
-  if (STN.has(c)) return STN.get(c);
-  const m = { d: null, geo: null, err: '' };
+  if (STN.has(c)) return STN.get(c).ready;
+  const m = { d: null, geo: null, err: '', done: false };
   STN.set(c, m);
-  const [g, d] = await Promise.allSettled([loadGeo(c), api(`/api/stations?county=${encodeURIComponent(c)}`)]);
-  if (g.status === 'fulfilled') m.geo = g.value; else m.err = '地圖暫時載不到';
-  if (d.status === 'fulfilled') m.d = d.value; else m.err = `測站觀測暫時抓不到：${d.reason.message}`;
-  return m;
+  m.ready = Promise.allSettled([loadGeo(c), api(`/api/stations?county=${encodeURIComponent(c)}`)]).then(([g, d]) => {
+    if (g.status === 'fulfilled') m.geo = g.value; else m.err = '地圖暫時載不到';
+    if (d.status === 'fulfilled') m.d = d.value; else m.err = `測站觀測暫時抓不到：${d.reason.message}`;
+    m.done = true;
+    return m;
+  });
+  return m.ready;
 }
 const SER = new Map();       // station ID -> { d: /api/history, err }
 async function loadSeries(id){
@@ -778,6 +860,8 @@ async function loadSeries(id){
   try { s.d = await api(`/api/history?station=${encodeURIComponent(id)}`); } catch(e) { s.err = `歷史觀測暫時抓不到：${e.message}`; }
 }
 const stationsOf = c => { const m = STN.get(c); return m && m.d ? m.d.stations : []; };
+/* The stations to choose from: the county's, and the one nearest to me when it lies in another county */
+const stationsHere = () => { const L = stationsOf(st.c); return L.length && mySta && mySta.c !== st.c ? [...L, mySta] : L; };
 /* Of these stations, the one nearest a township's forecast point (the county's when town is empty) that reports a temperature */
 function nearestTo(list, town){
   const t = (TOWNS.get(st.c) || []).find(x => x.n === town), c = OV.counties[st.c];
@@ -786,8 +870,8 @@ function nearestTo(list, town){
   for (const x of list) { if (x.t == null) continue; const k = dist(at, [x.lat, x.lon]); if (k < km) { km = k; best = x; } }
   return best && { ...best, km };
 }
-/* The station shown: the one picked, else the nearest one, as on the entry card */
-const curStation = () => stationsOf(st.c).find(x => x.id === st.sta) || nearestTo(stationsOf(st.c), st.town) || stationsOf(st.c)[0] || null;
+/* The station shown: the one picked, else the nearest one (to me when located, else to the township's forecast point), as on the entry card */
+const curStation = () => { const L = stationsHere(), by = id => L.find(x => x.id === id); return by(st.sta) || (mySta && by(mySta.id)) || nearestTo(stationsOf(st.c), st.town) || L[0] || null; };
 function pickStation(id){ st.sta = id; st.hs = null; drawObs(); }
 /* Tapping a township moves to it and to its own nearest station; without a station of its own, the nearest one overall */
 function tapTown(n){
@@ -818,7 +902,7 @@ function drawStations(cur){
   svg.classList.toggle('wait', !ready);
   msg.textContent = ready ? '' : m && m.err ? m.err : '測站載入中…'; msg.hidden = !!ready;
   if (!ready) { if (!svg.firstChild) svg.removeAttribute('viewBox'); return; }   // keep the previous map while loading, so the layout holds
-  const G = m.geo, V = OVARS[st.ovar], list = m.d.stations;
+  const G = m.geo, V = OVARS[st.ovar], list = stationsHere();
   svg.setAttribute('viewBox', `0 0 ${G.w} ${G.h}`);
   oW = svg.clientWidth || 340;
   const px = Math.min(oW / G.w, (window.innerHeight * 0.72) / G.h), u = v => +(v / px).toFixed(1);
@@ -870,11 +954,11 @@ function drawStations(cur){
     dots += `<g transform="${at}">${g}</g>`;
   }
   svg.innerHTML = `${paths}${top}${frames}<g class="lab">${names}${dots}${labs}</g>`;
-  svg.setAttribute('aria-label', `${st.c}測站地圖，共 ${list.length} 個測站，也可以用上方選單選測站`);
+  svg.setAttribute('aria-label', `${st.c}測站地圖，共 ${m.d.stations.length} 個測站，也可以用上方選單選測站`);
   oMap = { px, W, H, pts };
   $('oLeg').innerHTML = legendHtml(V);
   $('oOff').hidden = !off.length;
-  $('oOff').innerHTML = off.length ? '不在地圖範圍內：' + off.map(s => `<button type="button" data-id="${esc(s.id)}">${esc(s.st)}</button>`).join('') : '';
+  $('oOff').innerHTML = off.length ? '不在地圖範圍內：' + off.map(s => `<button type="button" data-id="${esc(s.id)}">${esc(s.st)}${s === mySta ? `（${esc(s.c)}）` : ''}</button>`).join('') : '';
 }
 let oW = 0;
 $('omap').addEventListener('click', e => {
@@ -916,7 +1000,7 @@ function obsRows(o){
 }
 function drawObs(){
   const c = st.c, m = STN.get(c);
-  if (!m) loadStations(c).then(() => { if (st.c === c) render(); });
+  if (!m || !m.done) loadStations(c).then(() => { if (st.c === c) render(); });
   const cur = curStation(), list = stationsOf(c);
   drawStations(cur);
   $('oCard').classList.toggle('stale', !cur);
@@ -924,12 +1008,12 @@ function drawObs(){
   const times = list.map(x => x.time).filter(Boolean).sort(), latest = times[times.length - 1];
   const V = OVARS[st.ovar], none = list.filter(x => V.val(x) == null).length;
   $('oCap').textContent = (times[0] === latest ? '觀測：' : '各站觀測時間不同，最新 ') + `${stamp(latest)} · ${list.length} 個測站` + (none ? `，${none} 個沒有${V.n}` : '') + '。測站重疊時，再點一次換下一個。';
-  const byTown = new Map(); list.forEach(x => { if (!byTown.has(x.tw)) byTown.set(x.tw, []); byTown.get(x.tw).push(x); });
+  const byTown = new Map(); stationsHere().forEach(x => { const k = x === mySta ? x.c + x.tw : x.tw; if (!byTown.has(k)) byTown.set(k, []); byTown.get(k).push(x); });
   $('oSta').innerHTML = [...byTown].map(([t, L]) => `<optgroup label="${esc(t)}">${L.map(x => `<option value="${esc(x.id)}">${esc(x.st)}</option>`).join('')}</optgroup>`).join('');
   $('oSta').value = cur.id; $('oVar').value = st.ovar;
   $('oName').textContent = `${cur.st}測站`; $('oTime').textContent = `${hm(cur.time)} 觀測`;
-  const near = nearestTo([cur], st.town);
-  $('oSub').textContent = `${cur.county || c}${cur.tw || ''}` + (near ? ` · 離${st.town || c}預報點約 ${near.km.toFixed(1)} 公里` : '');
+  const near = me && me.at ? { km: dist(me.at, [cur.lat, cur.lon]) } : nearestTo([cur], st.town);
+  $('oSub').textContent = `${cur.county || c}${cur.tw || ''}` + (near ? ` · 離${me && me.at ? '你' : `${st.town || c}預報點`}約 ${near.km.toFixed(1)} 公里` : '');
   $('oIcon').innerHTML = cur.wx ? icon(cur.wx, isNight(cur.time || nowIso())) : ''; $('oWx').textContent = cur.wx || '';
   $('oT').innerHTML = `${fx(cur.t)}<small>°C</small>`;
   $('oKv').innerHTML = obsRows(cur);
@@ -1145,7 +1229,8 @@ window.addEventListener('resize', () => {
 });
 
 const placeName = () => st.c + (st.town || '');
-const mainObs = () => { const t = TD(); return (t && t.stations && t.stations[0]) || (OV && OV.counties[st.c] && OV.counties[st.c].obs) || null; };
+/* The one station behind the entry card and the current-conditions block */
+const mainObs = () => { const t = TD(); return mySta || (t && t.stations && t.stations[0]) || (OV && OV.counties[st.c] && OV.counties[st.c].obs) || null; };
 
 function render(){
   fillSelects();
@@ -1157,7 +1242,7 @@ function render(){
   const s0 = t && FUT(t)[0];
 
   $('homeSub').innerHTML = `選擇要看預報，還是測站的觀測。<br>預報 ${stamp(t ? t.issued : OV.issued)} 起 · 觀測 ${o ? hm(o.time) : '—'} · 更新於 ${hm(OV.fetched)}`;
-  $('info').textContent = `每次打開頁面都會向中央氣象署抓最新資料（伺服器會快取幾分鐘），按右上的 ↻ 可以重新整理。最後更新：${stamp(OV.fetched)}。「定位」會挑離你最近的縣市與鄉鎮預報點；如果沒有允許定位，就請用選單。`;
+  $('info').textContent = `每次打開頁面都會向中央氣象署抓最新資料（伺服器會快取幾分鐘），按右上的 ↻ 可以重新整理。最後更新：${stamp(OV.fetched)}。「定位」會依鄉鎮界線選你所在的縣市與鄉鎮，現況用離你最近的測站；換了地方請再按一次。沒有允許定位時請用選單；用選單或地圖選的地點，現況用離它的預報點最近的測站。`;
   /* Warnings */
   $('warnHome').innerHTML = (C.warnings || []).map(w => { const x = OV.warnText[w.name]; return `<div class="warn"><i></i><div><b>${esc(st.c + w.name)}</b>${w.end ? ` · 到 ${md(w.end)} ${hm(w.end)}` : ''}<br>${esc(x ? x.text : '')}</div></div>`; }).join('');
 
@@ -1191,7 +1276,7 @@ function render(){
   if (o) {
     $('nIcon').innerHTML = o.wx ? icon(o.wx, night0) : ''; $('nWx').textContent = o.wx || '';
     $('nT').innerHTML = `${fx(o.t)}<small>°C</small>`;
-    $('nM').textContent = `${hm(o.time)} 於（${o.tw || st.c}）${o.st}測站`;
+    $('nM').textContent = `${hm(o.time)} 於（${o.county && o.county !== st.c ? o.county : ''}${o.tw || st.c}）${o.st}測站`;
   } else {
     $('nIcon').innerHTML = ''; $('nWx').textContent = '';
     $('nT').innerHTML = `—<small>°C</small>`; $('nM').textContent = '附近目前沒有測站觀測資料';
@@ -1295,10 +1380,9 @@ function drawGrid(t){
   }
   $('grid3').innerHTML = h + '</tbody>';
   $('gTog').hidden = days.length <= 2;
-  setToggleText();
+  setToggle('gTog', st.gOpen);
   setGridHeight(false);
 }
-function setToggleText(){ $('gTog').textContent = st.gOpen ? '收合 ⌃' : '展開 ⌄'; $('gTog').setAttribute('aria-expanded', String(st.gOpen)); }
 /* Grid box height: only the first two days show when collapsed */
 function gridHeight(open){
   const tb = $('grid3'), rows = tb.querySelectorAll('tbody tr');
@@ -1317,7 +1401,7 @@ function setGridHeight(animate){
 let chartProg = 0, chartAnim = 0;
 const ease = p => p < .5 ? 4*p*p*p : 1 - Math.pow(-2*p + 2, 3)/2;
 function toggleGrid(){
-  const t = TD(); st.gOpen = !st.gOpen; setToggleText();
+  const t = TD(); st.gOpen = !st.gOpen; setToggle('gTog', st.gOpen);
   if (!t) return render();
   if (!st.gOpen && st.sel && dayIndex(new Date(st.sel).toISOString()) >= 2) {
     st.sel = null; $('grid3').querySelectorAll('td.sel').forEach(x => x.classList.remove('sel'));
@@ -1414,11 +1498,16 @@ if (resume) { try { sessionStorage.removeItem('wxResume'); } catch(e) {} if (['h
 render();
 checkVersion();
 ovReady = loadOverview();
-ovReady.then(() => {
+/* After an auto-reload, the station that locating had found is kept too */
+const kept = resume && saved && resume.sta && ORDER.includes(resume.sta.c) ? { c: resume.sta.c, id: resume.sta.id } : null;
+const keptSta = kept && stationFor(kept);
+ovReady.then(async () => {
   showErr('');
   render();
+  const seq = pickSeq, sta = keptSta && await soon(keptSta);
+  if (seq !== pickSeq) return;
   // A saved county-only pick stays county-only; choose() still loads the township list
-  return choose(st.c, saved && saved.town === '' ? '' : (st.town || undefined));
+  return choose(st.c, saved && saved.town === '' ? '' : (st.town || undefined), undefined, null, kept && { me: kept, sta });
 }).then(() => { if (resume && resume.y) requestAnimationFrame(() => window.scrollTo(0, resume.y)); })
   .catch(e => { showErr(`資料載入失敗：${e.message}。請稍後按右上的 ↻ 再試一次。`); $('place').textContent = placeName(); });
 if (resume && saved) $('stat').textContent = '已更新到新版 · 沿用你選的地點';

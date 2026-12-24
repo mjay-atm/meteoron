@@ -8,7 +8,7 @@
 
 用中央氣象署開放資料做的天氣頁面，和 Claude 的「CWA-MCP」連接器放在同一個 Cloudflare Worker 裡。
 
-- 打開頁面會詢問你的位置，挑最近的縣市和鄉鎮；不允許定位時可以用選單選。選過的地點記在這台裝置上。
+- 打開頁面會詢問你的位置：預報取你所在的縣市和鄉鎮（依鄉鎮界線判斷），現況取離你最近的測站（在有氣溫觀測的測站裡挑，可能在隔壁鄉鎮或縣市）。用選單或地圖選地點時，現況取離那裡預報點最近的測站。選過的地點記在這台裝置上；位置只在瀏覽器裡比對，不會傳出去。
 - 預報頁的各行政區地圖可切換天氣狀況、溫度、降雨機率和風勢。風勢的箭頭指向風吹去的方向，數字是風速（m/s），底色依風級分六階；氣象署的一週預報最強只寫到 ≥11 m/s（≥6 級）。
 - 觀測頁把縣市裡的每個測站畫在鄉鎮地圖上，點測站看它的讀數和歷史（溫度、溼度、風、雨量、氣壓、日照、紫外線；24 小時到 30 天）。
 - 每次打開都向氣象署抓最新資料：縣市一週與今明 36 小時預報、鄉鎮逐三小時與一週預報、最近測站的觀測、天氣警特報、日出日沒。
@@ -24,6 +24,7 @@
 | `/api/town?county=桃園市&town=桃園區` | 鄉鎮逐三小時預報、附近測站、日出日沒（頁面用） |
 | `/api/towns?county=桃園市` | 縣市內各鄉鎮的一週逐 12 小時預報（各行政區地圖用） |
 | `/api/stations?county=桃園市` | 縣市內每個測站的目前觀測（測站地圖用） |
+| `/api/points` | 全台有氣溫觀測的測站代碼與位置（頁面用來在裝置上挑最近的測站） |
 | `/api/history?station=467050` | 一個測站最近 31 天的逐時觀測（頁面用） |
 | `/mcp/<MCP_SECRET>` | Claude 連接器 |
 
@@ -34,7 +35,7 @@
 ```
 public/index.html   天氣頁面（HTML、CSS、JavaScript 都在這一個檔案）
 public/_headers     頁面的安全標頭
-public/geo/         各縣市鄉鎮界線（地圖用，每個縣市一個小檔）
+public/geo/         各縣市鄉鎮界線（地圖和定位用，每個縣市一個小檔）
 src/index.js        Worker 進入點：分流到頁面、資料 API、連接器
 src/api.js          頁面用的資料 API（來源檢查、次數限制、快取）
 src/archive.js      逐時觀測存檔（Durable Object）
@@ -140,7 +141,7 @@ GitHub Pages 會快取頁面約 10 分鐘，所以 `scripts/build-pages.mjs` 每
 
 ### 鄉鎮界線資料
 
-各行政區地圖的界線來自內政部「鄉鎮市區界線（TWD97經緯度）」（政府資料開放平臺 dataset 7441，依政府資料開放授權條款第 1 版使用），取自 [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)（MIT 授權）轉好的 `towns-10t.json`，再用 `scripts/build-geo.mjs` 依縣市切開、簡化並轉成 SVG 路徑。檔案裡的 `p` 是經緯度換算成地圖座標的係數，用來把測站放到地圖上。
+各行政區地圖的界線來自內政部「鄉鎮市區界線（TWD97經緯度）」（政府資料開放平臺 dataset 7441，依政府資料開放授權條款第 1 版使用），取自 [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas)（MIT 授權）轉好的 `towns-10t.json`，再用 `scripts/build-geo.mjs` 依縣市切開、簡化並轉成 SVG 路徑。檔案裡的 `p` 是經緯度換算成地圖座標的係數，用來把測站放到地圖上，也用來判斷你的位置落在哪個鄉鎮。界線經過簡化，緊鄰交界的位置可能判到隔壁。
 
 東沙、南沙、釣魚臺等離縣市主體太遠的島嶼不畫；金門的烏坵、連江的東引放在右上角的小框；蘭嶼留在原位。
 
@@ -149,6 +150,8 @@ GitHub Pages 會快取頁面約 10 分鐘，所以 `scripts/build-pages.mjs` 每
 ```sh
 node scripts/build-geo.mjs node_modules/taiwan-atlas/towns-10t.json public/geo
 ```
+
+之後執行 `npm test`；如果縣市範圍變了，測試會列出頁面裡 `GEO_BOX` 的新內容。
 
 ### 開發與測試
 
@@ -167,7 +170,7 @@ npx wrangler dev         # 先跑測試再於本機執行；需要 .dev.vars 裡
 
 A weather page built on the Central Weather Administration (CWA) open data, served from the same Cloudflare Worker as Claude's CWA-MCP connector.
 
-- On open, the page asks for your location and picks the nearest county and township; without location access, pick from the menus. Your pick is remembered on this device.
+- On open, the page asks for your location: forecasts are for the county and township you are in (by the township boundaries), current conditions come from the station nearest to you (among those reporting a temperature; it can be in a neighbouring township or county). For a place picked from the menus or a map, current conditions come from the station nearest to its forecast point. Your pick is remembered on this device; your position is only compared in the browser and never sent.
 - The forecast page's township map switches between weather, temperature, rain chance and wind. Wind arrows point where the wind blows to, the number is the speed in m/s, and the colour has six steps by Beaufort number; CWA's week forecast goes no higher than ≥11 m/s (Beaufort ≥6).
 - The observation page puts every station of the county on a township map; tap one for its readings and history (temperature, humidity, wind, rain, pressure, sunshine, UV; 24 hours to 30 days).
 - Every visit fetches fresh CWA data: county week and 36-hour forecasts, township 3-hourly and week forecasts, the nearest station's observations, weather warnings, and sunrise/sunset.
@@ -183,6 +186,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 | `/api/town?county=桃園市&town=桃園區` | Township 3-hourly forecast, nearby stations, sunrise/sunset (for the page) |
 | `/api/towns?county=桃園市` | 12-hourly week forecast for every township in a county (for the map) |
 | `/api/stations?county=桃園市` | Current observations of every station in a county (for the station map) |
+| `/api/points` | IDs and positions of all stations reporting a temperature (the page finds the nearest one on the device) |
 | `/api/history?station=467050` | One station's hourly observations for the last 31 days (for the page) |
 | `/mcp/<MCP_SECRET>` | Claude connector |
 
@@ -193,7 +197,7 @@ Connector tools: `township_forecast`, `county_forecast_36h`, `current_observatio
 ```
 public/index.html   Weather page (HTML, CSS and JavaScript in one file)
 public/_headers     Security headers for the page
-public/geo/         Township boundaries per county (one small file each, for the map)
+public/geo/         Township boundaries per county (one small file each, for the maps and locating)
 src/index.js        Worker entry: routes to the page, data API and connector
 src/api.js          Data API for the page (origin check, rate limit, cache)
 src/archive.js      Hourly observation archive (Durable Object)
@@ -299,7 +303,7 @@ If you give GitHub Pages a custom domain instead, add that URL to `ALLOWED_ORIGI
 
 ### Township boundary data
 
-The map boundaries come from the Ministry of the Interior's township boundaries (TWD97 lon/lat; Government Open Data Platform dataset 7441, used under the Open Government Data License, version 1.0), via the `towns-10t.json` converted by [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) (MIT). `scripts/build-geo.mjs` splits it by county, simplifies it and converts it to SVG paths. `p` in each file holds the factors that turn longitude and latitude into map coordinates, used to place the stations.
+The map boundaries come from the Ministry of the Interior's township boundaries (TWD97 lon/lat; Government Open Data Platform dataset 7441, used under the Open Government Data License, version 1.0), via the `towns-10t.json` converted by [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) (MIT). `scripts/build-geo.mjs` splits it by county, simplifies it and converts it to SVG paths. `p` in each file holds the factors that turn longitude and latitude into map coordinates, used to place the stations and to find the township you are in. The boundaries are simplified, so right next to a border the neighbouring township may be chosen.
 
 Islands far from their county's mainland (e.g. Dongsha, Nansha, Diaoyutai) are not drawn; Wuqiu (Kinmen) and Dongyin (Lienchiang) go in a top-right inset; Lanyu stays in place.
 
@@ -308,6 +312,8 @@ To rebuild (needs topojson-client, topojson-simplify and polylabel@1):
 ```sh
 node scripts/build-geo.mjs node_modules/taiwan-atlas/towns-10t.json public/geo
 ```
+
+Then run `npm test`; if a county's bounds changed, it prints the new `GEO_BOX` for the page.
 
 ### Development and tests
 
