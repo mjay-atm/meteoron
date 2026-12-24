@@ -794,6 +794,21 @@ test("forecast rain: a whole county shows its wettest township; ended periods go
   p.close();
 });
 
+test("forecast rain: during a typhoon the 6-hour and 12-hour periods are listed apart, with separate map periods", async () => {
+  const six = rainPeriod("typhoon", "2026-12-24T08:00", "2026-12-24T14:00", { 中壢區: [61.4, 61.4, 33.3, 33.3] });
+  const p = await openRain([RAIN_PERIODS[0], six, ...RAIN_PERIODS.slice(1)]);
+  assert.deepEqual([...p.$("rList").children].map((x) => x.className === "rh" ? x.textContent : x.querySelector(".w").textContent),
+    ["未來 1 小時12:00–13:00", "每 6 小時（颱風警報期間）", "今天白天08:00–14:00", "每 12 小時", "今天白天08:00–20:00", "今天晚上20:00–08:00"]);
+  assert.deepEqual(rainRows(p)[1].slice(2), ["61", "平均 33"]);
+  assert.match(p.$("rCap").textContent, /颱風警報期間另有每 6 小時的網格預報/);
+  setVar(p, "rain");
+  assert.match(p.$("mPick").textContent, /08:00–14:00 最大 61 mm · 平均 33 mm$/);
+  p.$("mNext").click();
+  assert.match(p.$("mPick").textContent, /08:00–20:00 最大 <0.5 mm$/, "same start, another period");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
 test("forecast rain: a failed request is explained and tried again on refresh", async () => {
   let rain = new Error("氣象署的雨量預報暫時讀不到，請稍後再試。");
   const p = await openRain(() => rain);

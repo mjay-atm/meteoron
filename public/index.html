@@ -126,6 +126,8 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .rn:last-child{border-bottom:0;padding-bottom:0}
 .rn .w b{display:block;font-size:15px}
 .rn .w span,.rn .v span{display:block;font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums}
+.rh{margin:14px 0 2px;font-size:13px;color:var(--soft)}
+.rh:first-child{margin-top:0}
 .rn i{height:10px;border-radius:5px;background:var(--card2);overflow:hidden}
 .rn i b{display:block;height:100%;border-radius:5px}
 .rn .v{text-align:right;min-width:92px;font-size:13px;color:var(--soft)}
@@ -754,7 +756,9 @@ function drawRain(){
     const [n, v] = st.town ? [st.town, p.v[st.town]] : Object.entries(p.v).reduce((a, x) => (x[1] && (!a[1] || x[1][0] > a[1][0] || (x[1][0] === a[1][0] && x[1][2] > a[1][2])) ? x : a), ['', null]);
     const k = v ? rainStep(v) : 0;
     const more = !v ? '沒有資料' : st.town ? (isWet(v) ? `平均 ${avgTxt(v)}` : '') : (v[0] > 0 ? n : '');
-    return `<div class="rn"><div class="w"><b>${rainName(p)}</b><span>${periodTime(p)}</span></div><i>${k ? `<b style="width:${(k / RSTEPS.length * 100).toFixed(1)}%;background:${RSTEPS[k-1][1]}"></b>` : ''}</i><div class="v"><b>${esc(rainTxt(v))}</b>${v ? ' mm' : ''}<span>${esc(more)}</span></div></div>`;
+    /* With 6-hour and 12-hour periods in one list, each group gets a heading */
+    const head = p.k !== 'radar' && P.some(x => x.k === 'typhoon') && P.find(x => x.k === p.k) === p ? `<p class="rh">${p.k === 'typhoon' ? '每 6 小時（颱風警報期間）' : '每 12 小時'}</p>` : '';
+    return `${head}<div class="rn"><div class="w"><b>${rainName(p)}</b><span>${periodTime(p)}</span></div><i>${k ? `<b style="width:${(k / RSTEPS.length * 100).toFixed(1)}%;background:${RSTEPS[k-1][1]}"></b>` : ''}</i><div class="v"><b>${esc(rainTxt(v))}</b>${v ? ' mm' : ''}<span>${esc(more)}</span></div></div>`;
   });
   $('rList').innerHTML = rows.join('') || `<p class="cap" style="margin:0">${esc(wait ? '雨量預報載入中…' : r.err || '目前沒有讀得到的雨量預報。')}</p>`;
   const at = k => P.find(p => p.k === k), day = at('map'), hour = at('radar'), six = at('typhoon');
@@ -900,7 +904,7 @@ function drawMap(){
     // Wind mark at (cx, cy), size d: an arrow, or a dot without a direction
     const to = wind && v ? windTo(v.wd) : null;
     const arrow = (cx, cy, d) => `<g transform="translate(${u(cx)} ${u(cy)})">${to == null ? `<circle r="${u(d * .22)}" fill="#fff" stroke="#0f1a24" stroke-width="${u(d * .1)}"/>` : dart(to, u(d / 16), '#fff')}</g>`;
-    const ink = rain && v && [1, 2, 7, 8, 9, 17].includes(rainStep(v)) ? ' ink' : '';   // dark letters on the light colours
+    const ink = rain && v && r > w / 2 && [1, 2, 7, 8, 9, 17].includes(rainStep(v)) ? ' ink' : '';   // dark letters on the light colours, where the label stays inside the area
     if (line) {
       noNum++;
       labs += `<g class="lab${ink}">${wind ? arrow(x - w/2 + 6, y, 12) : ''}<text x="${u(x - w/2 + (wind ? 14 : 0))}" y="${u(y + nf * .36)}" font-size="${u(nf)}" stroke-width="${u(3)}">${esc(name)}</text></g>`;
