@@ -1,5 +1,5 @@
 /**
- * Data API for the weather page (/api/overview, /api/town, /api/towns, /api/stations, /api/points, /api/history).
+ * Data API for the weather page (/api/overview, /api/town, /api/towns, /api/rain, /api/stations, /api/points, /api/history).
  *
  * Protection:
  *  1. Origin check: only requests from this site's page (or origins in ALLOWED_ORIGINS).
@@ -16,6 +16,7 @@ import {
   parseCounty36h, distanceKm, round,
 } from "./cwa.js";
 import { stationHistory } from "./archive.js";
+import { rainForecast } from "./rain.js";
 
 const RESULT_TTL = 300; // seconds: parsed API results
 const STATIONS_TTL = 120; // seconds: station observations shared by all townships
@@ -67,6 +68,11 @@ export async function handleApi(request, env, ctx, url) {
       if (!county) return jsonRes({ error: "縣市名稱不正確" }, 400, cors);
       key = `towns:${county}`;
       build = () => buildTowns(env, ctx, county);
+    } else if (route === "/api/rain") {
+      const county = normalizeCounty(url.searchParams.get("county") || "");
+      if (!county) return jsonRes({ error: "縣市名稱不正確" }, 400, cors);
+      key = `rain:${county}`;
+      build = () => rainForecast(env, county);
     } else if (route === "/api/stations") {
       const county = normalizeCounty(url.searchParams.get("county") || "");
       if (!county) return jsonRes({ error: "縣市名稱不正確" }, 400, cors);

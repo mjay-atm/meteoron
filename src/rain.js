@@ -1,0 +1,397 @@
+/**
+ * Forecast rain amounts (mm) per township, worked out from CWA's maps and grids in one Durable Object.
+ *
+ *  - map:     12-hour rain maps for the next 48 hours (F-C0035-015, -017, -023, -024). CWA publishes these as
+ *             pictures only, so the colours are read back as classes, such as 10 to 15 mm.
+ *  - radar:   the next hour, extrapolated from radar (F-B0046-001), a grid of about 1.3 km.
+ *  - typhoon: 6-hour totals for 48 hours (F-C0041-001 to -008), a grid of about 5 km, issued only during
+ *             land typhoon warnings.
+ *
+ * Every township is covered with points about 300 m apart (src/rain-points.js). A point takes the class of its map
+ * pixel, or the grid value interpolated between the four grid points around it. The township's amount is the largest
+ * of its points; the average of its points is given beside it. So a township smaller than a grid cell still gets a
+ * value, and a cell that only touches a township counts for no more than it adds there.
+ *
+ * Whatever cannot be read with certainty is left out, never estimated. The files are public and need no key.
+ */
+import { UserError } from "./cwa.js";
+import { POINTS, ZONES } from "./rain-points.js";
+
+const FILES = "https://cwaopendata.s3.ap-northeast-1.amazonaws.com/";
+const MAPS = ["F-C0035-015", "F-C0035-017", "F-C0035-023", "F-C0035-024"];
+const TYPHOON = ["F-C0041-001", "F-C0041-002", "F-C0041-003", "F-C0041-004", "F-C0041-005", "F-C0041-006", "F-C0041-007", "F-C0041-008"];
+const RECHECK_MS = 120000; // how long the last look at the files is good for
+const RETRY_MS = 60000; // the same after a failure
+const TIMEOUT_MS = 20000;
+const HOUR_MS = 3600000;
+
+// ===================== Township points =====================
+
+const DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+/** Packed text -> { zone, runs: [y, first x, length, y, ...] }; written by scripts/build-rain-points.mjs */
+export function unpack(text) {
+  let i = 0;
+  const read = () => { let n = 0, shift = 0, d; do { d = DIGITS.indexOf(text[i++]); n |= (d & 31) << shift; shift += 5; } while (d > 31); return n; };
+  const zone = read(), runs = [];
+  let y = 0, x = 0;
+  while (i < text.length) {
+    y += read();
+    const v = read(); x += v & 1 ? -(v + 1) / 2 : v / 2;
+    runs.push(y, x, read());
+  }
+  return { zone, runs };
+}
+
+/** Works out one entry per township: { county: { township: value } } */
+function perTown(value) {
+  const out = {};
+  for (const [county, towns] of Object.entries(POINTS)) {
+    out[county] = {};
+    for (const [town, text] of Object.entries(towns)) out[county][town] = value(unpack(text));
+  }
+  return out;
+}
+
+const tenth = (v) => Math.round(v * 10) / 10;
+
+// ===================== 12-hour maps =====================
+
+const WIDTH = 1245, HEIGHT = 1500;
+/** Lower bounds of the classes in mm. Class 0 is anything below 0.5, which CWA does not forecast; the last one has no upper bound. */
+export const BOUNDS = [0, 0.5, 1, 2, 5, 10, 15, 20, 30, 40, 50, 70, 90, 110, 130, 150, 200, 300];
+/** The map's colour of each class; class 0 is the background */
+export const COLOURS = [
+  [237, 249, 254], [194, 194, 194], [156, 252, 255], [3, 200, 255], [5, 155, 255], [3, 99, 255], [5, 153, 2], [57, 255, 3], [255, 251, 3],
+  [255, 200, 0], [255, 149, 0], [255, 0, 0], [204, 0, 0], [153, 0, 0], [150, 0, 153], [201, 0, 204], [251, 0, 255], [253, 201, 255],
+];
+const NEAR = 8; // largest difference per channel from a class colour; the edge between two classes is a blend, which belongs to neither
+const DARK = 110; // border lines are black, with a shaded rim one pixel wide; the darkest class colour is 153
+// In the rim a shaded colour can look like another class: the background like 0.5 to 1 mm, red and purple like their darker neighbours
+const SHADES = new Set([1, 12, 13, 14, 15]);
+const MIN_POINTS = 3; // points a class needs before it can be the largest, about 0.25 km²: a stray pixel cannot set the value
+// The colour bar with its numbers is the same in every map, so any change of colours or amounts shows here
+const BAR = { box: [1070, 685, 1200, 1470], sha256: "d2d572686c9cd3261a98160f32d0371c" };
+// Points on the coast and the county borders, black on every map: they show whether the map is still drawn in the same place
+const BORDER = [[933,202],[234,251],[403,260],[1044,264],[862,280],[759,294],[956,324],[216,356],[1082,363],[404,403],[850,409],[732,414],[140,431],[631,470],[893,531],[1017,557],[678,562],[564,566],[277,594],[785,598],[122,619],[500,664],[658,664],[826,725],[948,735],[263,779],[433,780],[615,801],[789,842],[921,859],[137,910],[467,910],[723,934],[266,935],[611,946],[892,982],[393,996],[676,1076],[808,1084],[563,1088],[450,1094],[920,1153],[710,1247],[509,1270],[631,1327],[920,1356],[692,1422],[1045,1467]];
+
+/** 8-bit RGBA PNG -> { at: (x, y) => offset, px: Uint8Array } */
+export async function decodePng(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), parts = [];
+  if (bytes.length < 33 || view.getUint32(0) !== 0x89504e47) throw new Error("not a PNG");
+  const w = view.getUint32(16), h = view.getUint32(20);
+  if (w !== WIDTH || h !== HEIGHT || view.getUint32(24) !== 0x08060000 || bytes[28] !== 0) throw new Error(`unexpected PNG format: ${w} x ${h}`);
+  for (let p = 8; p + 8 <= bytes.length;) {
+    const n = view.getUint32(p);
+    if (view.getUint32(p + 4) === 0x49444154) parts.push(bytes.subarray(p + 8, p + 8 + n)); // IDAT
+    p += 12 + n;
+  }
+  const px = new Uint8Array(await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+  const size = w * 4, stride = size + 1;
+  if (px.length !== stride * h) throw new Error("incomplete PNG");
+  // Undo the row filters in place; each row starts with the number of its filter
+  for (let y = 0; y < h; y++) {
+    const row = y * stride + 1, up = row - stride, filter = px[row - 1];
+    if (filter > 4) throw new Error("damaged PNG");
+    for (let i = filter ? 0 : size; i < size; i++) {
+      const a = i > 3 ? px[row + i - 4] : 0, b = y ? px[up + i] : 0;
+      let guess = filter === 1 ? a : filter === 2 ? b : (a + b) >> 1;
+      if (filter === 4) {
+        const c = i > 3 && y ? px[up + i - 4] : 0, da = Math.abs(b - c), db = Math.abs(a - c), dc = Math.abs(a + b - 2 * c);
+        guess = da <= db && da <= dc ? a : db <= dc ? b : c;
+      }
+      px[row + i] += guess;
+    }
+  }
+  return { px, at: (x, y) => y * stride + 1 + x * 4 };
+}
+
+// The digits of the map's title lines: 10 x 16 cells of darkness from 0 to f. They are drawn identically every time.
+// 7 and 9 had not appeared there yet when this was written, so these two are enlarged from the numbers beside the colour bar.
+const GLYPHS = {
+  0: "003c67b20002e3005c0009a0000d600e500008b03f200005f16e000002f37c000001f58c000000f58c000000f57d000002f44f100004f11f400007d00b80000b8004e1002e20007a23c5000003772000",
+  1: "00005c20000027bf200000001f200000001f200000001f200000001f200000001f200000001f200000001f200000001f200000001f200000001f200000001f200000002f20000004afa4000014444400",
+  2: "001aefd40000a302bf300540001d9008000008c002000006c000000007a00000000b600000003e10000000b600000006a00000003b10000001b20000000b300003009500005606fddddef10344444430",
+  3: "002a8be40000a2008e100450000d400200000b300000001c00000000930000003cc300000158ee300000002db000000004e000000001f000000000d000000004800110001a1007e96891000157620000",
+  4: "0000003900000000c900000007d90000002b79000000a379000005807900001c107900009500790003a00079000b200079004daaaacda81222228a220000007900000000790000000079000000002200",
+  5: "00016666a00006dccc70000c200000003a000000009a30000001effc40000136aff500000002ce100000001d7000000007b000000003c000000003b000000005700000000a10088301840006dfd92000",
+  6: "000001796000006d50000009c10000007d10000002f400000009c00200000e99cde7003fb2006f604f100009d05e000004f24e000001f32f100000f30d400001f107a00005b001d6001c20001acaa300",
+  7: "01cdccccd405822222c107100004a001000008600000001c200000003b100000008800000000b400000002c100000006a00000000a500000002d200000006b00000000a8000000003100000000000000",
+  8: "005978b4000480001d100a20000a500c40000a5009b0001d1003f9009500006fca40000008ff6000004a2bf60003b0008f300a50000b900d200005b00c300003b0089000076000b93268000004773000",
+  9: "001854960001a5001b6004b10004c108900001d40a900000c50aa00000b507d20000b502d80002d4004c9676d300013315c10000001c700000008b10000006c20000028b200001684100000000000000",
+};
+const GLYPH = Object.fromEntries(Object.entries(GLYPHS).map(([d, s]) => [d, [...s.padStart(160, "0")].map((c) => parseInt(c, 16))]));
+
+const ALIKE = 0.75; // least correlation with a digit. The same digit from the colour bar reached 0.85 or more, any other digit 0.65 at most.
+
+/** Correlation of two lists of cells, 1 when they show the same shape; 0 for an even area */
+function alike(a, b) {
+  const n = a.length, ma = a.reduce((s, v) => s + v, 0) / n, mb = b.reduce((s, v) => s + v, 0) / n;
+  let ab = 0, aa = 0, bb = 0;
+  for (let i = 0; i < n; i++) { const p = a[i] - ma, q = b[i] - mb; ab += p * q; aa += p * p; bb += q * q; }
+  return aa && bb ? ab / Math.sqrt(aa * bb) : 0;
+}
+
+/** One digit from its cells, taken at one or more slightly different positions; null when no digit fits */
+export function readDigit(views) {
+  const [d, best] = Object.entries(GLYPH).map(([d, g]) => [d, Math.max(...views.map((v) => alike(v, g)))]).sort((a, b) => b[1] - a[1])[0];
+  return best < ALIKE ? null : d;
+}
+
+/** Reads "2026/12/24 08:00", once or twice, from the title line between two pixel rows -> [ms, ...] */
+function readTimes({ px, at }, top, bottom) {
+  const light = (x, y) => { const i = at(x, y); return (px[i] + px[i + 1] + px[i + 2]) / 3; };
+  const inked = (x, y) => light(x, y) < 150;
+  const marks = [];
+  for (let x = 245, from = -1; x < 900; x++) {
+    let ink = false;
+    for (let y = top; y < bottom && !ink; y++) ink = inked(x, y);
+    if (ink && from < 0) from = x;
+    if (!ink && from >= 0) { marks.push([from, x]); from = -1; }
+  }
+  const digit = ([x0, x1]) => {
+    let y0 = top;
+    for (let found = false; y0 < bottom; y0++) { for (let x = x0; x < x1 && !found; x++) found = inked(x, y0); if (found) break; }
+    const left = x0 + ((x1 - x0) >> 1) - 10, views = [];
+    const dark = (x, y) => (x < x0 || x >= x1 || y < y0 || y >= bottom ? 0 : 255 - light(x, y));
+    for (const dy of [0, -1, 1, 2]) for (const dx of [0, -1, 1, -2, 2]) {
+      const cells = [];
+      for (let y = y0 + dy; y < y0 + dy + 32; y += 2) for (let x = left + dx; x < left + dx + 20; x += 2) cells.push(dark(x, y) + dark(x + 1, y) + dark(x, y + 1) + dark(x + 1, y + 1));
+      views.push(cells);
+    }
+    return readDigit(views);
+  };
+  const time = (m) => { // 15 marks: yyyy/mm/dd hh:mm
+    const d = [0, 1, 2, 3, 5, 6, 8, 9, 10, 11, 13, 14].map((i) => digit(m[i]));
+    if (d.includes(null)) throw new Error("a time on the map is not readable");
+    const s = d.join("");
+    return Date.parse(`${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}T${s.slice(8, 10)}:${s.slice(10)}:00+08:00`);
+  };
+  if (marks.length === 15) return [time(marks)];
+  if (marks.length === 31) return [time(marks.slice(0, 15)), time(marks.slice(16))];
+  throw new Error("the times on the map are laid out differently");
+}
+
+const iso = (ms) => new Date(ms + 8 * HOUR_MS).toISOString().slice(0, 19) + "+08:00";
+
+/** One 12-hour map -> { issued, s, e, towns }. published: when the file was stored, in ms. Throws when the map is not drawn as expected. */
+export async function readMap(bytes, published) {
+  const img = await decodePng(bytes), { px, at } = img;
+  const top = (x, y) => { const i = at(x, y); return Math.max(px[i], px[i + 1], px[i + 2]); };
+
+  const [x0, y0, x1, y1] = BAR.box, bar = new Uint8Array((x1 - x0) * (y1 - y0) * 3);
+  for (let y = y0, n = 0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = at(x, y); bar[n++] = px[i]; bar[n++] = px[i + 1]; bar[n++] = px[i + 2]; }
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bar))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  if (!hash.startsWith(BAR.sha256)) throw new Error("the map's colour bar has changed");
+  if (BORDER.filter(([x, y]) => top(x, y) < DARK).length < BORDER.length * 0.9) throw new Error("the map's borders have moved");
+
+  const [issued] = readTimes(img, 58, 103), [s, e] = readTimes(img, 104, 150);
+  const fits = e - s === 12 * HOUR_MS && s % HOUR_MS === 0 && s >= issued - 12 * HOUR_MS && s <= issued + 48 * HOUR_MS
+    && published >= issued - HOUR_MS / 2 && published <= issued + 24 * HOUR_MS;
+  if (!fits) throw new Error(`the times on the map do not fit together: ${[issued, s, e, published].join(" ")}`);
+
+  // Pixels on or next to a line
+  const line = new Uint8Array(WIDTH * HEIGHT);
+  for (let y = 1; y < HEIGHT - 1; y++) for (let x = 1; x < WIDTH - 1; x++) {
+    if (top(x, y) < DARK) for (let j = -WIDTH; j <= WIDTH; j += WIDTH) { const k = y * WIDTH + x + j; line[k - 1] = line[k] = line[k + 1] = 1; }
+  }
+  const known = new Map();
+  const classOf = (i) => {
+    const key = (px[i] << 16) | (px[i + 1] << 8) | px[i + 2];
+    if (!known.has(key)) known.set(key, COLOURS.findIndex((c) => Math.abs(c[0] - px[i]) <= NEAR && Math.abs(c[1] - px[i + 1]) <= NEAR && Math.abs(c[2] - px[i + 2]) <= NEAR));
+    return known.get(key);
+  };
+  const towns = perTown(({ runs }) => {
+    const count = new Array(BOUNDS.length).fill(0);
+    let blends = 0;
+    for (let r = 0; r < runs.length; r += 3) {
+      const y = runs[r];
+      if (y >= HEIGHT) return null; // not on the map
+      for (let x = runs[r + 1], end = x + runs[r + 2]; x < end; x++) {
+        const k = classOf(at(x, y)), rim = line[y * WIDTH + x];
+        if (k >= 0 && !(rim && SHADES.has(k))) count[k]++;
+        else if (!rim) blends++;
+      }
+    }
+    return mapAmount(count, blends);
+  });
+  return { issued: iso(issued), s: iso(s), e: iso(e), towns };
+}
+
+/** Points per class -> [largest from, to, average from, to]; `to` is null for 300 mm and up. Null when too little of the township is readable. */
+export function mapAmount(count, blends = 0) {
+  const n = count.reduce((a, b) => a + b, 0);
+  if (n < MIN_POINTS || blends > n) return null;
+  let k = count.length, above = 0;
+  while (above < MIN_POINTS) above += count[--k];
+  const upper = (i) => BOUNDS[i + 1] ?? null;
+  const lo = count.reduce((s, c, i) => s + c * BOUNDS[i], 0) / n;
+  const hi = count.at(-1) ? null : count.reduce((s, c, i) => s + c * (upper(i) ?? 0), 0) / n;
+  return [BOUNDS[k], upper(k), tenth(lo), hi == null ? null : tenth(hi)];
+}
+
+// ===================== Grids =====================
+
+// The grids use TWD67 coordinates, the township points TWD97. Across Taiwan the difference varies by less than 20 m.
+const TWD67 = { lon: -0.0082, lat: 0.0018 };
+const COVERED = 0.9; // share of a township that a grid must cover
+
+/** grid: { lon, lat, dx, dy, nx, ny, v } with v from west to east, then south to north, and NaN where there is no data -> { county: { township: [largest, largest, average, average] } } */
+export function gridTowns({ lon, lat, dx, dy, nx, ny, v }) {
+  return perTown(({ zone, runs }) => {
+    const [a, b, c, d] = ZONES[zone];
+    // Half a point's spacing, in grid steps: a point this close to a grid point takes its value unchanged, so a peak is not flattened
+    const hx = 0.5 / a / dx, hy = 0.5 / -c / dy;
+    let n = 0, all = 0, sum = 0, max = 0;
+    for (let r = 0; r < runs.length; r += 3) {
+      const fy = ((runs[r] - d) / c + TWD67.lat - lat) / dy;
+      for (let x = runs[r + 1], end = x + runs[r + 2]; x < end; x++) {
+        all++;
+        const fx = ((x - b) / a + TWD67.lon - lon) / dx, nearX = Math.round(fx), nearY = Math.round(fy);
+        if (nearX < 0 || nearY < 0 || nearX >= nx || nearY >= ny) continue;
+        const nearest = v[nearY * nx + nearX];
+        if (Number.isNaN(nearest)) continue;
+        let value = nearest;
+        if (Math.abs(fx - nearX) > hx || Math.abs(fy - nearY) > hy) {
+          const i = Math.min(Math.max(Math.floor(fx), 0), nx - 2), j = Math.min(Math.max(Math.floor(fy), 0), ny - 2);
+          const p = Math.min(Math.max(fx - i, 0), 1), q = Math.min(Math.max(fy - j, 0), 1), k = j * nx + i;
+          let w = 0; value = 0;
+          const add = (part, u) => { if (!Number.isNaN(u)) { w += part; value += part * u; } };
+          add((1 - p) * (1 - q), v[k]); add(p * (1 - q), v[k + 1]); add((1 - p) * q, v[k + nx]); add(p * q, v[k + nx + 1]);
+          value /= w;
+        }
+        n++; sum += value; if (value > max) max = value;
+      }
+    }
+    return n < all * COVERED ? null : [tenth(max), tenth(max), tenth(sum / n), tenth(sum / n)];
+  });
+}
+
+const numbers = (text) => Float64Array.from(String(text).split(","), Number);
+
+/** F-B0046-001 or O-B0045-001 -> { time, lon, lat, dx, dy, nx, ny, v } with CWA's own codes in v */
+function radarGrid(data) {
+  const { datasetInfo: { parameterSet: p }, contents } = data.cwaopendata.dataset, step = Number(p.GridResolution);
+  const g = { time: Date.parse(p.DateTime), lon: Number(p.StartPointLongitude), lat: Number(p.StartPointLatitude), dx: step, dy: step, nx: Number(p.GridDimensionX), ny: Number(p.GridDimensionY), v: numbers(contents.content) };
+  if (!(g.nx > 1 && step > 0 && g.time > 0) || g.v.length !== g.nx * g.ny || p.Precipitation !== "mm") throw new Error("unexpected radar grid");
+  return g;
+}
+
+/**
+ * The next hour. The forecast writes -99 both where no rain is expected and where the radar cannot tell. The estimate for
+ * the past hour comes on the same grid and tells them apart: 0 is no rain and -1 is no data.
+ */
+export function readRadar(forecast, past) {
+  const f = radarGrid(forecast), o = radarGrid(past);
+  if (["lon", "lat", "dx", "nx", "ny"].some((k) => f[k] !== o[k]) || Math.abs(f.time - o.time) > HOUR_MS) throw new Error("the radar grids do not match");
+  const v = f.v.map((x, i) => (x >= 0 ? x : o.v[i] < 0 ? NaN : x === -99 ? 0 : NaN));
+  return { issued: iso(f.time), s: iso(f.time), e: iso(f.time + HOUR_MS), towns: gridTowns({ ...f, v }) };
+}
+
+/** One F-C0041 file -> { issued, s, e, towns }, with towns null when the period is over (the files stay up after the typhoon) */
+export function readTyphoon(data, now) {
+  const { DatasetInfo: info, Contents } = data.cwaopendata.Dataset, about = String(Contents.ContentDescription);
+  const [issued, s, e] = [info.IssueTime, info.StartTime, info.EndTime].map(Date.parse);
+  if (!(e > s && issued > 0)) throw new Error("unexpected times in the typhoon grid");
+  const out = { issued: iso(issued), s: iso(s), e: iso(e), towns: null };
+  if (e <= now) return out;
+  // The grid's position is given only in words
+  if (!["130行 X 130列", "20.8度", "26.65度", "117.56", "123.91度", "TWD67"].every((t) => about.includes(t))) throw new Error("unexpected typhoon grid");
+  const v = numbers(Contents.Content.ContentText.trim().replace(/[,\s]+/g, ",")).map((x) => (x >= 0 ? x : NaN));
+  if (v.length !== 130 * 130) throw new Error("incomplete typhoon grid");
+  out.towns = gridTowns({ lon: 117.56, lat: 20.8, dx: (123.91 - 117.56) / 129, dy: (26.65 - 20.8) / 129, nx: 130, ny: 130, v });
+  return out;
+}
+
+// ===================== Durable Object =====================
+
+/** Keeps the latest result per file, so a file is worked through only once however many visitors ask */
+export class RainForecast {
+  constructor(state) {
+    this.storage = state.storage;
+    this.files = new Map(); // file -> { etag, issued, s, e, towns }
+    this.nextCheck = 0;
+    this.running = null;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname !== "/rain") return new Response("Not found", { status: 404 });
+    if (Date.now() >= this.nextCheck) this.running ||= this.refresh().finally(() => { this.running = null; });
+    if (this.running) await this.running;
+    return Response.json(this.forecast(url.searchParams.get("county") || ""));
+  }
+
+  /** Looks at each source; one that fails keeps its last result, which stays right until its period ends */
+  async refresh(now = Date.now()) {
+    // One file at a time, because an unpacked map takes some 10 MB; a failure does not stop the files after it
+    const each = async (ids, read) => {
+      let error = null;
+      for (const id of ids) { try { await read(id); } catch (e) { error ||= e; } }
+      if (error) throw error;
+    };
+    const jobs = {
+      map: () => each(MAPS, (id) => this.update(id, `Forecast/${id}.png`, async (res) =>
+        readMap(new Uint8Array(await res.arrayBuffer()), Date.parse(res.headers.get("Last-Modified"))))),
+      radar: () => this.update("F-B0046-001", "Forecast/F-B0046-001.json", async (res) =>
+        readRadar(await res.json(), await (await this.get("Observation/O-B0045-001.json")).json())),
+      // The last period ends last, so while it is over the other seven files need no look
+      typhoon: async () => {
+        const read = (id) => this.update(id, `Forecast/${id}.json`, async (res) => readTyphoon(await res.json(), now));
+        const last = await read(TYPHOON.at(-1));
+        if (Date.parse(last.e) > now) await each(TYPHOON.slice(0, -1), read);
+      },
+    };
+    let failed = false;
+    await Promise.all(Object.entries(jobs).map(async ([name, job]) => {
+      try { await job(); } catch (e) {
+        failed = true;
+        console.error({ where: `rain:${name}`, message: String((e && e.message) || e) });
+      }
+    }));
+    this.failed = failed;
+    this.nextCheck = Date.now() + (failed ? RETRY_MS : RECHECK_MS);
+  }
+
+  async get(path, etag) {
+    // Without no-store, Cloudflare could hand out a stored copy of a picture for two hours
+    const res = await fetch(FILES + path, { headers: etag ? { "If-None-Match": etag } : {}, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok && !(etag && res.status === 304)) throw new Error(`${path}: HTTP ${res.status}`);
+    return res;
+  }
+
+  async update(id, path, read) {
+    const old = this.files.get(id) || await this.storage.get(id);
+    if (old) this.files.set(id, old);
+    const res = await this.get(path, old && old.etag);
+    if (res.status === 304) return old;
+    const file = { etag: res.headers.get("ETag"), ...await read(res) };
+    this.files.set(id, file);
+    await this.storage.put(id, file);
+    return file;
+  }
+
+  /** The periods of one county that are not over yet: { county, periods: [{ k, issued, s, e, v: { township: amounts } }] } */
+  forecast(county, now = Date.now()) {
+    const of = (k, ids) => ids.map((id) => this.files.get(id)).filter((f) => f && f.towns && Date.parse(f.e) > now)
+      .map((f) => ({ k, issued: f.issued, s: f.s, e: f.e, v: f.towns[county] || {} }))
+      // While CWA replaces the files one by one, periods of two issues can overlap: the newer issue counts
+      .sort((a, b) => Date.parse(b.issued) - Date.parse(a.issued))
+      .filter((p, i, all) => !all.slice(0, i).some((q) => p.s < q.e && q.s < p.e))
+      .sort((a, b) => Date.parse(a.s) - Date.parse(b.s));
+    return { county, failed: !!this.failed, periods: [...of("radar", ["F-B0046-001"]), ...of("typhoon", TYPHOON), ...of("map", MAPS)] };
+  }
+}
+
+// ===================== Access from the Worker =====================
+
+export async function rainForecast(env, county) {
+  if (!env.RAIN) throw new UserError("伺服器還沒設定雨量預報。");
+  const stub = env.RAIN.get(env.RAIN.idFromName("taiwan"), { locationHint: "apac" });
+  const res = await stub.fetch(`https://rain/rain?county=${encodeURIComponent(county)}`);
+  if (!res.ok) throw new Error(`rain forecast: HTTP ${res.status}`);
+  const { failed, ...data } = await res.json();
+  // An empty answer after a failure is not kept, so the next visitor gets a new try
+  if (failed && !data.periods.length) throw new UserError("氣象署的雨量預報暫時讀不到，請稍後再試。");
+  return { fetched: new Date().toISOString(), ...data };
+}
