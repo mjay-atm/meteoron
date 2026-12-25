@@ -866,7 +866,7 @@ async function openRain(rain, { town = "中壢區", now = () => RAIN_NOW } = {})
   const answer = (u) => {
     if (u.pathname !== "/api/rain") return undefined;
     const now = typeof rain === "function" ? rain(u) : rain;
-    return now instanceof Error ? Response.json({ error: now.message }, { status: 502 }) : Response.json({ county: u.searchParams.get("county"), periods: now });
+    return now instanceof Error ? Response.json({ error: now.message }, { status: 502 }) : Response.json({ county: u.searchParams.get("county"), ...(Array.isArray(now) ? { periods: now } : now) });
   };
   const p = openPage({ local: { wxPick: { c: "桃園市", town } }, periods: periodsOf([["2026-12-24T12:00", "2026-12-24T18:00", 16, 25], ["2026-12-24T18:00", "2026-12-25T06:00", 12, 18]]), now, answer });
   await p.until(() => p.$("town").value === town && p.$("town").options.length > 1);
@@ -950,11 +950,14 @@ test("forecast map: rain has its own periods and CWA's colours", async () => {
   assert.notEqual(fill("中壢區"), fill("新屋區"));
   assert.match(p.$("mMsg").textContent, /有 10 個鄉鎮沒有這個時段的雨量資料/);
   const colours = legendColors(p);
-  assert.equal(colours.length, 17);
-  assert.equal(fill("復興區"), colours[2]);
+  assert.equal(colours.length, 18);
+  assert.match(p.$("mLeg").textContent, /^00\.5125/);
+  assert.deepEqual([fill("中壢區"), fill("復興區")], [colours[0], colours[3]]);
+  assert.ok(!colours.includes(fill("新屋區")), "no data has a colour of its own");
+  assert.match([...p.$("tmap").querySelectorAll("g.lab")].find((g) => g.textContent === "中壢").getAttribute("class"), /ink/, "dark letters on white");
   p.$("mNext").click();
   assert.deepEqual([labels()["中壢"], labels()["大溪"]], ["15–20", "≥300"]);
-  assert.equal(fill("大溪區"), colours[16]);
+  assert.equal(fill("大溪區"), colours[17]);
   assert.match(p.$("mPick").textContent, /^中壢區12\/24\(四\) 20:00–08:00 最大 15–20 mm · 平均 6–11 mm$/);
   assert.ok(p.$("mNext").disabled);
   // The other items keep their own periods and choice
@@ -970,6 +973,7 @@ test("forecast map: rain has its own periods and CWA's colours", async () => {
 /** The distribution over 桃園市: class 1 everywhere, class 4 east of 121.2; x is 0.001 degrees from 120.9, y 0.001 degrees from 25.2 southwards */
 const H_MAP = JSON.parse(readFileSync(new URL("geo/H.json", geoDir)));
 const areaOf = (extra) => [{ towns: H_MAP.towns.map((t) => t.n), t: [120.9, 0.001, 25.2, -0.001], d: { 1: "M0 0l700 0 0 700 -700 0z", 4: "M300 0l400 0 0 700 -400 0z" }, ...extra }];
+const LAND = { t: [120.8, 0.001, 25.3, -0.001], d: "M0 0l900 0 0 900 -900 0z" }, NO_DATA = "#33414f";
 const modeButtons = (p) => [...p.$("mMode").querySelectorAll("button")];
 
 test("forecast map: rain switches between one amount per township and the distribution", async () => {
@@ -977,7 +981,7 @@ test("forecast map: rain switches between one amount per township and the distri
   const hour = { ...RAIN_PERIODS[0], v: Object.fromEntries(H_MAP.towns.map((t) => [t.n, [0, 0, 0, 0]])) }, periods = [hour, ...RAIN_PERIODS.slice(1)];
   const p = await openRain((u) => {
     const full = u.searchParams.has("map"); asked.push(full);
-    return full ? periods.map((x) => ({ ...x, a: areaOf(x === hour ? { none: "M0 0l9 0 0 9z" } : {}) })) : periods;
+    return full ? { land: LAND, periods: periods.map((x) => ({ ...x, a: areaOf(x === hour ? { none: "M0 0l9 0 0 9z" } : {}) })) } : periods;
   });
   assert.ok(p.$("mMode").hidden, "only for rain");
   setVar(p, "rain");
@@ -992,7 +996,12 @@ test("forecast map: rain switches between one amount per township and the distri
   assert.deepEqual(asked, [false, true]);
   // Colours of the classes, clipped to the townships; the layers cover each other from the lowest up
   const layers = [...p.$("tmap").querySelectorAll("defs path")], colours = legendColors(p);
-  assert.deepEqual(layers.map((x) => x.getAttribute("fill")), [colours[0], colours[3]]);
+  assert.deepEqual(layers.map((x) => x.getAttribute("fill")), [colours[1], colours[4]]);
+  // Below 0.5 mm: white under the layers, in the townships and, fainter, on the land around them
+  const around = p.$("tmap").querySelector("g.fld[opacity] path");
+  assert.deepEqual([around.getAttribute("d"), around.getAttribute("fill")], [LAND.d, colours[0]]);
+  assert.ok([...p.$("tmap").querySelectorAll("path[data-n]")].every((x) => x.getAttribute("fill") === (/中壢|大溪|復興/.test(x.getAttribute("data-n")) ? colours[0] : NO_DATA)));
+  assert.ok([...p.$("tmap").querySelectorAll("g.lab")].filter((g) => /中壢|大溪|復興/.test(g.textContent)).every((g) => /ink/.test(g.getAttribute("class"))));
   assert.equal(p.$("tmap").querySelectorAll("clipPath").length, 1);
   assert.match(p.$("tmap").querySelector("clipPath path").getAttribute("d"), /^M.*M/);
   // The place: longitude 120.9 and latitude 25.2 in the map's own units
@@ -1008,7 +1017,7 @@ test("forecast map: rain switches between one amount per township and the distri
   await p.until(() => /^大溪區/.test(p.$("mPick").textContent));
   assert.ok(p.$("tmap").querySelector("clipPath"), "stays in this mode for another township");
   p.$("mPrev").click();
-  assert.equal(p.$("mMsg").textContent, "灰色的地方沒有資料。");
+  assert.equal(p.$("mMsg").textContent, "深灰色的地方沒有資料。");
   assert.match(p.$("mLeg").textContent, /雷達外延的網格/);
   // Back, and to another item and back: no new request
   modeButtons(p)[0].click();
@@ -1038,7 +1047,7 @@ test("forecast map: without the distribution the amounts stay, and pressing the 
   full = () => RAIN_PERIODS.map((x) => ({ ...x, a: areaOf() }));
   p.$("again").click();
   await p.until(() => p.$("tmap").querySelector("clipPath"));
-  assert.equal(p.$("mMsg").textContent, "有 10 個鄉鎮沒有這個時段的雨量資料（灰色，標 —）。");
+  assert.equal(p.$("mMsg").textContent, "有 10 個鄉鎮沒有這個時段的雨量資料（深灰色，標 —）。");
   assert.deepEqual(p.errors, []);
   p.close();
 });
@@ -1083,7 +1092,7 @@ test("forecast map: the small townships of western 新北市 are one block; tapp
   }
   // The colours carry the data on the county map too
   setVar(p, "rain");
-  assert.ok([...p.$("tmap").querySelectorAll("path.in")].every((x) => x.getAttribute("fill") === legendColors(p)[3]));
+  assert.ok([...p.$("tmap").querySelectorAll("path.in")].every((x) => x.getAttribute("fill") === legendColors(p)[4]));
   assert.deepEqual(p.errors, []);
   p.close();
 });

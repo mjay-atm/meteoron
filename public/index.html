@@ -172,13 +172,14 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #tmap>path.in{stroke-width:1.2}
 #tmap>path.far{stroke:var(--line)}
 #tmap>path.rim{stroke-width:5}
+#tmap>path.wide{stroke-width:7}
 #tmap>path.line{fill:none;pointer-events:none;stroke:rgba(10,20,30,.8);stroke-width:1.2}
 #tmap .fld{pointer-events:none}
 #tmap>path.on{stroke:#fff;stroke-width:2.4}
 #tmap .frame{fill:none;stroke:var(--line);stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
 #tmap text{fill:#fff;font-weight:600;pointer-events:none;paint-order:stroke;stroke:rgba(10,20,30,.75);stroke-linejoin:round}
 #tmap .lab{pointer-events:none}
-#tmap .ink text{fill:#0b1520;stroke:rgba(255,255,255,.6)}
+#tmap .ink text{fill:#0b1520;stroke:rgba(255,255,255,.85)}
 #mZoom{display:flex;flex-wrap:wrap;gap:8px}
 #mZoom:not(:empty){margin-bottom:8px}
 #mZoom button{display:flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border:1px solid var(--acc);border-radius:20px;background:var(--card);font-size:14px;cursor:pointer}
@@ -238,7 +239,7 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .legend.steps .k{text-align:left;margin-right:6px}
 .legend.steps .all{grid-column:1/-1;text-align:left;margin-top:3px;white-space:normal}
 .legend.mm{display:block}
-.legend.mm div{display:grid;grid-template-columns:repeat(17,minmax(0,1fr));gap:3px 1px;margin-bottom:3px;font-size:10px;letter-spacing:-.3px;font-variant-numeric:tabular-nums}
+.legend.mm div{display:grid;grid-template-columns:repeat(18,minmax(0,1fr));gap:3px 1px;margin-bottom:3px;font-size:10px;letter-spacing:-.3px;font-variant-numeric:tabular-nums}
 .legend.mm i{border-radius:2px}
 #mMode{margin-bottom:8px}
 #mMode[hidden]{display:none}
@@ -759,7 +760,7 @@ const slotList = () => {
 /* ---------- Forecast rain amounts per township (/api/rain) ---------- */
 /* Lower bounds and colours of the classes on CWA's rain map; below 0.5 mm it forecasts no amount */
 const RSTEPS = [[.5,'#c2c2c2'],[1,'#9cfcff'],[2,'#03c8ff'],[5,'#059bff'],[10,'#0363ff'],[15,'#059902'],[20,'#39ff03'],[30,'#fffb03'],[40,'#ffc800'],[50,'#ff9500'],[70,'#ff0000'],[90,'#cc0000'],[110,'#990000'],[130,'#960099'],[150,'#c900cc'],[200,'#fb00ff'],[300,'#fdc9ff']];
-const DRY = '#22364a';
+const DRY = '#edf9fe';      // below 0.5 mm: white, as on CWA's map. Places without data have NOWIND
 const RAIN = new Map();      // county -> { d: /api/rain, full: asked with the distribution, done, err, mapErr: only the distribution failed }
 async function loadRain(c, full){
   const old = RAIN.get(c), r = { d: full && old ? old.d : null, full, done: false, err: '', mapErr: '' };     // the amounts stay while the distribution loads
@@ -804,16 +805,18 @@ function drawRain(){
 
 /* The rain distribution as SVG. a: [{ towns, t: [lon0, dlon, lat0, dlat], d: { class: path }, none: path }], one entry for each group of townships
    with its own projection. A path point (x, y) lies at lon0 + dlon * x, lat0 + dlat * y; each path covers its class and all higher ones.
+   land: { t, d }, the land in and around the county, white where no class covers it; the sea stays dark.
    -> { defs, dim: faintly over the whole map, over(townships, id): inside these townships } */
-function fieldSvg(G, a){
+function fieldSvg(G, a, land){
+  const layer = (path, fill, at) => `<path d="${esc(path)}" fill="${fill}" fill-rule="evenodd"${at ? ` transform="${at}"` : ''}/>`;
+  const place = (t, [px, x0, py, y0]) => `matrix(${px * t[1]} 0 0 ${py * t[3]} ${px * t[0] + x0} ${py * t[2] + y0})`;
   const list = a.map(({ towns, t, d, none }) => {
-    const own = G.towns.find(x => towns.includes(x.n)), [px, x0, py, y0] = (own && own.p) || G.p;
-    const layer = (path, fill) => `<path d="${esc(path)}" fill="${fill}" fill-rule="evenodd"/>`;
-    return { towns, at: `matrix(${px * t[1]} 0 0 ${py * t[3]} ${px * t[0] + x0} ${py * t[2] + y0})`, layers: Object.keys(d).map(k => layer(d[k], RSTEPS[k-1][1])).join('') + (none ? layer(none, NOWIND) : '') };
+    const own = G.towns.find(x => towns.includes(x.n));
+    return { towns, at: place(t, (own && own.p) || G.p), layers: Object.keys(d).map(k => layer(d[k], RSTEPS[k-1][1])).join('') + (none ? layer(none, NOWIND) : '') };
   });
   return {
     defs: `<defs>${list.map((f, i) => `<g id="rf${i}" transform="${f.at}">${f.layers}</g>`).join('')}</defs>`,
-    dim: list.length === 1 ? '<g class="fld" opacity=".28"><use href="#rf0"/></g>' : '',      // not where islands are drawn apart
+    dim: list.length === 1 ? `<g class="fld" opacity=".28">${land ? layer(land.d, DRY, place(land.t, G.p)) : ''}<use href="#rf0"/></g>` : '',      // not where islands are drawn apart
     over: (towns, id) => list.map((f, i) => {
       const clip = towns.filter(t => f.towns.includes(t.n)).map(t => t.d).join('');
       return clip && `<clipPath id="${id}${i}"><path d="${clip}" clip-rule="evenodd"/></clipPath><g class="fld" clip-path="url(#${id}${i})"><use href="#rf${i}"/></g>`;
@@ -950,11 +953,13 @@ function drawMap(){
     if (rain) { const k = v && !field ? rainStep(v) : 0; fill = !v ? NOWIND : k ? RSTEPS[k-1][1] : DRY; noMm += !v; }
     // Wind and rain colours are read against the legend's steps, so the selected township keeps its own and relies on the outline
     if (v && st.mvar !== 'wx' && !wind && !rain && on) fill = rgb(mix(fill.match(/\d+/g).map(Number), [255,255,255], .18));
-    const el = `<path d="${t.d}" fill="${fill}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on && !field ? 'on' : dense ? 'in' : ''}"><title>${esc(t.n)}${rain ? ` 最大 ${esc(rainTxt(v))}${v ? ' mm' : ''}` : v ? ` ${esc(v.wx || '')} ${nv(v.lo)}–${nv(v.hi)}°C 降雨 ${nv(v.pop,'%')} ${esc(windTxt(v))}`.trimEnd() : ''}</title></path>`;
+    const el = `<path d="${t.d}" fill="${fill}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on && !rain ? 'on' : dense ? 'in' : ''}"><title>${esc(t.n)}${rain ? ` 最大 ${esc(rainTxt(v))}${v ? ' mm' : ''}` : v ? ` ${esc(v.wx || '')} ${nv(v.lo)}–${nv(v.hi)}°C 降雨 ${nv(v.pop,'%')} ${esc(windTxt(v))}`.trimEnd() : ''}</title></path>`;
     if (dense) edges += `<path d="${t.d}" class="edge"/>`;      // drawn under the part's townships, so only its outer half shows
     if (field) lines += `<path d="${t.d}" class="line"/>`;      // the distribution covers the borders of the townships below it
-    if (on) top = `<path d="${t.d}" class="rim"/>${field ? `<path d="${t.d}" class="on line"/>` : el}`;
-    if (on && !field) {} else if (dense) small += el; else paths += el;   // draw the selected township last so neighbours do not cover its white outline; the dark rim sets it off from light colours
+    // The selected township's white outline comes last, so neighbours do not cover it; the dark rim sets it off from light colours.
+    // Rain can be white itself: there the rim is wider and shows on both sides of the outline.
+    if (on) top = rain ? `<path d="${t.d}" class="rim wide"/><path d="${t.d}" class="on line"/>` : `<path d="${t.d}" class="rim"/>${el}`;
+    if (on && !rain) {} else if (dense) small += el; else paths += el;
     if (t.f) frames += `<rect class="frame" x="${t.f[0]}" y="${t.f[1]}" width="${t.f[2]}" height="${t.f[3]}" rx="${u(6)}"/>`;
     if (!dense || on) specs.push({ t, v, on, dense, r: t.r * px });     // r: room for a label in this area (pixels)
   }
@@ -996,7 +1001,7 @@ function drawMap(){
     // Wind mark at (cx, cy), size d: an arrow, or a dot without a direction
     const to = wind && v ? windTo(v.wd) : null;
     const arrow = (cx, cy, d) => `<g transform="translate(${u(cx)} ${u(cy)})">${to == null ? `<circle r="${u(d * .22)}" fill="#fff" stroke="#0f1a24" stroke-width="${u(d * .1)}"/>` : dart(to, u(d / 16), '#fff')}</g>`;
-    const ink = rain && !field && v && r > Math.max(w, h) / 2 && [1, 2, 7, 8, 9, 17].includes(rainStep(v)) ? ' ink' : '';   // dark letters on the light colours, where the label stays inside the area
+    const ink = rain && v && (field || [0, 1, 2, 7, 8, 9, 17].includes(rainStep(v))) ? ' ink' : '';   // dark letters on the light rain colours, and on the distribution, whose colours change under a label
     if (line) {
       if (mtxt) noNum++;
       labs += `<g class="lab${ink}">${wind && mtxt ? arrow(x - w/2 + 6, y, 12) : ''}<text x="${u(x - w/2 + (wind && mtxt ? 14 : 0))}" y="${u(y + nf * .36)}" font-size="${u(nf)}" stroke-width="${u(3)}">${esc(name)}</text></g>`;
@@ -1008,7 +1013,7 @@ function drawMap(){
     else if (mtxt) mark = `<text x="${u(x)}" y="${u(top0 + mh * .85)}" font-size="${u(mh)}" text-anchor="middle" stroke-width="${u(3)}">${esc(mtxt)}</text>`;
     labs += `<g class="lab${on ? ' on' : ''}${ink}">${mark}<text x="${u(x)}" y="${u(top0 + mh + nf * .95)}" font-size="${u(nf)}" text-anchor="middle" stroke-width="${u(3)}">${esc(name)}</text></g>`;
   }
-  const R = RAIN.get(st.c), F = field ? fieldSvg(G, cur.a) : null, block = t => !part && !!partOf(st.c, t.n);
+  const R = RAIN.get(st.c), F = field ? fieldSvg(G, cur.a, R.d.land) : null, block = t => !part && !!partOf(st.c, t.n);
   svg.innerHTML = !F ? paths + edges + small + lines + top + frames + labs
     : F.defs + F.dim + paths + F.over(G.towns.filter(t => !block(t) && (!part || part.towns.includes(t.n))), 'rm') + edges + small + F.over(G.towns.filter(block), 'rb') + lines + top + frames + labs;
   $('mZoom').innerHTML = part ? `<button type="button" data-p="">‹ 回${esc(st.c)}</button>`
@@ -1017,7 +1022,7 @@ function drawMap(){
   const missing = G.towns.filter(t => (!part || part.towns.includes(t.n)) && !mapTown(m, t.n)).length;
   $('mMsg').textContent = rain ? (!cur ? (!R || (!R.d && !R.err) ? '雨量預報載入中…' : R.err || '目前沒有讀得到的雨量預報。')
     : asField() && !field ? (R.mapErr || (R.full && R.done ? '雨量分布還沒準備好，請過幾分鐘按右上的 ↻ 再看。' : '雨量分布載入中…'))
-    : noMm ? `有 ${noMm} 個鄉鎮沒有這個時段的雨量資料（灰色，標 —）。` : field && cur.a.some(a => a.none) ? '灰色的地方沒有資料。' : '')
+    : noMm ? `有 ${noMm} 個鄉鎮沒有這個時段的雨量資料（深灰色，標 —）。` : field && cur.a.some(a => a.none) ? '深灰色的地方沒有資料。' : '')
     : !m.fc ? (m.err || '鄉鎮預報載入中…') : old ? '風的預報還沒準備好，請過幾分鐘按右上的 ↻ 再看。'
     : (missing ? `有 ${missing} 個鄉鎮沒有對到預報資料。` : '') + (noWs ? `有 ${noWs} 個鄉鎮沒有風速預報（灰色）。` : '');
   $('mMsg').hidden = !$('mMsg').textContent;
@@ -1025,7 +1030,7 @@ function drawMap(){
   leg.classList.toggle('steps', wind); leg.classList.toggle('mm', rain);
   if (rain) {
     leg.hidden = !cur;
-    leg.innerHTML = `<div>${RSTEPS.map(s => `<i style="background:${s[1]}"></i>`).join('')}${RSTEPS.map(s => `<span>${s[0]}</span>`).join('')}</div><span class="all">${field ? `顏色是各地的雨量（mm），${cur && cur.k === 'map' ? '依氣象署定量降水預報圖的分級重新繪製' : `由氣象署${cur && cur.k === 'radar' ? '雷達外延' : '每 6 小時預報'}的網格繪製，分級同定量降水預報圖`}。不到 0.5 mm 不上色` : '數字是區內最大雨量（mm），顏色和分級同氣象署定量降水預報圖'}${noNum && !field ? '。太擠的地方不標數字，看顏色或點一下' : ''}</span>`;
+    leg.innerHTML = `<div>${[[0, DRY], ...RSTEPS].map(s => `<i style="background:${s[1]}"></i>`).join('')}${[0, ...RSTEPS.map(s => s[0])].map(s => `<span>${s}</span>`).join('')}</div><span class="all">${field ? `顏色是各地的雨量（mm），${cur && cur.k === 'map' ? '依氣象署定量降水預報圖的分級重新繪製' : `由氣象署${cur && cur.k === 'radar' ? '雷達外延' : '每 6 小時預報'}的網格繪製，分級同定量降水預報圖`}` : '數字是區內最大雨量（mm），顏色和分級同氣象署定量降水預報圖'}${noNum && !field ? '。太擠的地方不標數字，看顏色或點一下' : ''}</span>`;
   }
   else if (wind) {
     leg.hidden = !m.fc || old;

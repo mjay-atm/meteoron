@@ -370,6 +370,27 @@ export async function areas(field, county) {
   return field.classes ? mapAreas(await inflated(field.classes), county) : gridAreas(await unpackGrid(field.grid), field.finer, county);
 }
 
+let ground = null; // 1 for the pixels of the main map that lie in a township
+/**
+ * The land around one county, its neighbours included: { t, d }, a path with points as in areas(). The page shows by it where
+ * there is land without rain. Undefined for a county with islands drawn apart, as nothing is drawn around those.
+ */
+export function land(county) {
+  const zones = zonesOf(county);
+  if (zones.length !== 1 || zones[0].zone !== 0) return undefined;
+  if (!ground) {
+    ground = new Uint8Array(WIDTH * HEIGHT);
+    for (const towns of Object.values(POINTS)) for (const text of Object.values(towns)) {
+      const { zone, runs } = unpack(text);
+      if (zone === 0) for (let r = 0; r < runs.length; r += 3) ground.fill(1, runs[r] * WIDTH + runs[r + 1], runs[r] * WIDTH + runs[r + 1] + runs[r + 2]);
+    }
+  }
+  const { t, d } = mapAreas(ground, county)[0];
+  return { t: short(t), d: d[1] };
+}
+
+const short = (t) => t.map((v) => Number(v.toPrecision(9)));
+
 function mapAreas(classes, county) {
   return zonesOf(county).filter((z) => z.box[1] < HEIGHT).map(({ zone, towns, box: [x0, y0, x1, y1] }) => {
     const [a, b, c, d] = ZONES[zone], nx = x1 - x0 + 3, ny = y1 - y0 + 3, v = new Int16Array(nx * ny).fill(-1); // with an empty rim, so that outlines close
@@ -430,7 +451,10 @@ export class RainForecast {
     if (Date.now() >= this.nextCheck) this.running ||= this.refresh().finally(() => { this.running = null; });
     if (this.running) await this.running;
     const county = url.searchParams.get("county") || "", out = this.forecast(county);
-    if (url.searchParams.has("map")) for (const p of out.periods) if (p.field) p.a = (await areas(p.field, county)).map((a) => ({ ...a, t: a.t.map((v) => Number(v.toPrecision(9))) }));
+    if (url.searchParams.has("map")) {
+      out.land = land(county);
+      for (const p of out.periods) if (p.field) p.a = (await areas(p.field, county)).map((a) => ({ ...a, t: short(a.t) }));
+    }
     for (const p of out.periods) delete p.field;
     return Response.json(out);
   }

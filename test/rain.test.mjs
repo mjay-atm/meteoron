@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { RainForecast, areas, decodePng, gridTowns, mapAmount, readDigit, readMap, readRadar, readTyphoon, unpack } from "../src/rain.js";
+import { RainForecast, areas, decodePng, gridTowns, land, mapAmount, readDigit, readMap, readRadar, readTyphoon, unpack } from "../src/rain.js";
 import { POINTS, ZONES } from "../src/rain-points.js";
 import { outline } from "../src/contours.js";
 import { _resetForTests } from "../src/api.js";
@@ -231,6 +231,13 @@ test("distribution: grids are drawn at the same place as the townships' amounts,
   assert.equal(drawn(first)(121.1, 22.8), 5);
 });
 
+test("distribution: the land around a county is known, and the sea is not land", () => {
+  const { t, d } = land("花蓮縣"), list = rings(d), at = (lon, lat) => inside(list, (lon - t[0]) / t[1], (lat - t[2]) / t[3]);
+  assert.deepEqual([at(121.4, 23.9), at(121.0, 24.1), at(121.25, 23.1)], [true, true, true], "花蓮縣 and its neighbours 南投縣 and 臺東縣");
+  assert.deepEqual([at(121.75, 23.9), at(121.6, 23.4)], [false, false], "east of the coast");
+  assert.equal(land("連江縣"), undefined, "islands drawn apart have nothing around them");
+});
+
 /** The Durable Object with mocked files: name -> () => Response; anything else is 404 */
 function setup(files) {
   const calls = [], saved = new Map();
@@ -306,9 +313,10 @@ test("/api/rain: one county per request, cached; failures and unknown names are 
   const d = await res.json(), hour = d.periods.find((p) => p.k === "radar");
   assert.equal(d.county, "桃園市");
   assert.deepEqual([Object.keys(hour.v).length, hour.v["中壢區"]], [13, [1.5, 1.5, 1.5, 1.5]]);
-  assert.deepEqual(Object.keys(hour).sort(), ["e", "issued", "k", "s", "v"], "without the distribution unless asked for");
+  assert.deepEqual([d.land, Object.keys(hour).sort()], [undefined, ["e", "issued", "k", "s", "v"]], "without the distribution unless asked for");
   const n = calls.length;
-  const full = (await (await get(`/api/rain?county=${encodeURIComponent("桃園市")}&map=1`, env)).json()).periods.find((p) => p.k === "radar");
+  const more = await (await get(`/api/rain?county=${encodeURIComponent("桃園市")}&map=1`, env)).json(), full = more.periods.find((p) => p.k === "radar");
+  assert.match(more.land.d, /^M.*z$/);
   assert.deepEqual(Object.keys(full).sort(), ["a", "e", "issued", "k", "s", "v"]);
   assert.deepEqual([full.a.length, full.a[0].towns.length, Object.keys(full.a[0].d), drawn(full.a[0])(121.2, 24.9)], [1, 13, ["1", "2"], 2]);
   assert.equal((await get(`/api/rain?county=${encodeURIComponent("臺北市")}`, env)).status, 200);
