@@ -1409,7 +1409,7 @@ function warnBox(w, i){
   const range = L.map(l => esc(`${l.lamp ? `${l.lamp}燈號` : '發布範圍'}：${l.towns.join('、')}`)).join('<br>');
   const text = OV.warnText[w.name]?.text;
   const more = (text ? `<p>${esc(text)}</p>` : '') + (range ? `<p>${esc(st.c)}的發布範圍<br>${range}</p>` : '');
-  const title = `<i class="${LAMP[lamp] || ''}"></i><span><b>${esc(key)}</b>${head}</span>`;
+  const title = `<i class="${LAMP[lamp] || ''}"></i><span><b>${esc(w.name)}</b>${head}</span>`;
   if (!more) return `<div class="warn"><div class="warnT">${title}</div></div>`;
   return `<div class="warn"><button class="warnT" type="button" data-k="${esc(key)}" aria-expanded="${open}" aria-controls="warn${i}">${title}${INFO_ICON}</button>`
     + `<div class="warnX" id="warn${i}"${open ? '' : ' hidden'}>${more}</div></div>`;
