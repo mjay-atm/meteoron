@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { JSDOM, VirtualConsole } from "jsdom";
 import worker from "../src/index.js";
-import { installMockCwa, samples } from "./fixtures.mjs";
+import { installMockCwa, samples, texts, townAlert, H, start3h, tIso } from "./fixtures.mjs";
 import { _resetForTests } from "../src/api.js";
 
 installMockCwa();
@@ -140,6 +140,92 @@ test("control bar: one row of five controls; the tabs show only on the detail pa
   assert.deepEqual([p.$("info").hidden, p.$("infoBtn").getAttribute("aria-expanded")], [true, "false"]);
   assert.deepEqual(p.errors, []);
   p.close();
+});
+
+/** The warnings on the entry page: [dot class, title] and, when open, the paragraphs of the text */
+const warnings = (p) => [...p.$("warnHome").children].map((box) => {
+  const panel = box.querySelector(".warnX");
+  return [box.querySelector("i").className.trim(), box.querySelector("span").textContent, ...(panel && !panel.hidden ? [...panel.querySelectorAll("p")].map((x) => x.innerHTML.replace(/<br>/g, "\n")) : [])];
+});
+const warnButtons = (p) => [...p.$("warnHome").querySelectorAll("button")];
+
+test("warnings: titles only, the info button opens CWA's own text; the lamp is the chosen township's", async () => {
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } } });
+  await p.until(() => p.$("obT").textContent !== "—" && p.towns().length === TAOYUAN.length);
+  const until = tIso(start3h + 24 * H), end = `到 ${+until.slice(5, 7)}/${+until.slice(8, 10)} ${until.slice(11, 16)}`;
+  const range = "桃園市的發布範圍\n橙色燈號：桃園區、中壢區\n黃色燈號：大溪區";
+  assert.deepEqual(warnings(p), [["orange", `桃園市低溫特報 · 中壢區橙色燈號 · ${end}`]]);
+  const button = warnButtons(p)[0], panel = p.$(button.getAttribute("aria-controls"));
+  assert.equal(button.getAttribute("type"), "button");
+  assert.ok(button.querySelector("svg[aria-hidden=true]"));
+  assert.deepEqual([button.getAttribute("aria-expanded"), panel.hidden], ["false", true]);
+
+  button.click();
+  assert.deepEqual([button.getAttribute("aria-expanded"), panel.hidden], ["true", false]);
+  assert.deepEqual(warnings(p), [["orange", `桃園市低溫特報 · 中壢區橙色燈號 · ${end}`, texts.cold, range]]);
+  pickIn(p, "town", "中壢區"); // the same place: the page is drawn again
+  assert.equal(warnButtons(p)[0], button, "not redrawn without a change, so the focus stays");
+  pickIn(p, "town", "大溪區");
+  assert.deepEqual(warnings(p), [["yellow", `桃園市低溫特報 · 大溪區黃色燈號 · ${end}`, texts.cold, range]], "stays open for another township");
+  pickIn(p, "town", "");
+  assert.deepEqual(warnings(p), [["orange", `桃園市低溫特報 · 最高橙色燈號 · ${end}`, texts.cold, range]]);
+  warnButtons(p)[0].click();
+  assert.deepEqual(warnings(p), [["orange", `桃園市低溫特報 · 最高橙色燈號 · ${end}`]]);
+  assert.equal(warnButtons(p)[0].getAttribute("aria-expanded"), "false");
+
+  warnButtons(p)[0].click();
+  pickIn(p, "cty", "臺北市");
+  await p.until(() => p.$("place").textContent.startsWith("臺北市"));
+  assert.deepEqual(warnings(p).map((w) => w.length), [2], "another county starts with titles only");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("warnings: several at once open one by one; one that leaves out the chosen township is not shown", async () => {
+  const end = "2026-10-24T17:00:00+08:00";
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: async (u) => {
+    if (u.pathname !== "/api/overview") return undefined;
+    const d = await (await worker.fetch(new Request(u, { headers: { "Sec-Fetch-Site": "same-origin" } }), env, { waitUntil() {} })).json();
+    d.counties["桃園市"].warnings = [
+      { name: "陸上強風特報", end, lamp: "紅色", levels: [{ lamp: "紅色", end, towns: ["大溪區"] }] },
+      { name: "濃霧特報", end },
+      { name: "大雨特報", end: null },
+    ];
+    d.warnText = { 濃霧特報: { text: "霧<b>" }, 陸上強風特報: { text: "風" } };
+    return Response.json(d);
+  } });
+  await p.until(() => p.$("obT").textContent !== "—" && p.towns().length === TAOYUAN.length);
+  const wind = "桃園市陸上強風特報", fog = ["", "桃園市濃霧特報 · 到 10/24 17:00"], rain = ["", "桃園市大雨特報"];
+  const range = "桃園市的發布範圍\n紅色燈號：大溪區";
+  assert.deepEqual(warnings(p), [fog, rain], "no township list: shown for the whole county; no text: no button");
+  assert.equal(warnButtons(p).length, 1);
+  warnButtons(p)[0].click();
+  assert.deepEqual(warnings(p), [[...fog, "霧&lt;b&gt;"], rain]);
+  pickIn(p, "town", "大溪區");
+  assert.deepEqual(warnings(p), [["red", `${wind} · 大溪區紅色燈號 · 到 10/24 17:00`], [...fog, "霧&lt;b&gt;"], rain]);
+  warnButtons(p)[0].click();
+  assert.deepEqual(warnings(p)[0], ["red", `${wind} · 大溪區紅色燈號 · 到 10/24 17:00`, "風", range]);
+  pickIn(p, "town", "");
+  assert.deepEqual(warnings(p)[0], ["red", `${wind} · 紅色燈號 · 到 10/24 17:00`, "風", range], "no township chosen: any part of the county counts");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("warnings: nothing is left on the page when the only one leaves out the chosen township", async () => {
+  const saved = samples["W-C0033-004"];
+  samples["W-C0033-004"] = townAlert("低溫特報", texts.cold, start3h, start3h + 24 * H, [["橙色", "桃園市中壢區"]]);
+  _resetForTests();
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } } });
+  try {
+    await p.until(() => p.$("obT").textContent !== "—" && p.towns().length === TAOYUAN.length);
+    assert.equal(warnings(p).length, 1);
+    pickIn(p, "town", "大溪區");
+    assert.equal(p.$("place").textContent, "桃園市大溪區");
+    assert.equal(p.$("warnHome").innerHTML, "");
+    pickIn(p, "town", "中壢區");
+    assert.equal(warnings(p).length, 1);
+    assert.deepEqual(p.errors, []);
+  } finally { samples["W-C0033-004"] = saved; _resetForTests(); p.close(); }
 });
 
 /** A position in 中壢區 that is nearer to 新屋 station, in 新屋區, than to 中壢 station */

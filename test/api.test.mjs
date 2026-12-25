@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import worker from "../src/index.js";
-import { installMockCwa, calls as mockCalls, H, start3h, start12h, week, town3day, TOWNS } from "./fixtures.mjs";
-import { _resetForTests, taipeiDate, parseTownDetail, parseWeek, summarizeWarning, toIso, isAllowedRequest, clientKey } from "../src/api.js";
+import { installMockCwa, samples, townAlert, calls as mockCalls, H, start3h, start12h, tIso, week, town3day, TOWNS, texts } from "./fixtures.mjs";
+import { parseTownAlerts } from "../src/cwa.js";
+import { _resetForTests, taipeiDate, townWarnings, parseTownDetail, parseWeek, summarizeWarning, toIso, isAllowedRequest, clientKey } from "../src/api.js";
 
 const KEY = "FAKE-KEY-FOR-TEST";
 const base = "https://cwa-mcp.example.workers.dev";
@@ -143,6 +144,77 @@ test("次數限制", async () => {
   assert.equal((await get("/api/overview", undefined, limited, "7.7.7.7")).status, 429);
 });
 
+test("overview: low temperature per township, without the warnings that are lifted or over", async () => {
+  _resetForTests();
+  const d = await (await get("/api/overview")).json();
+  const [w, ...others] = d.counties["桃園市"].warnings;
+  assert.deepEqual(others, []);
+  assert.deepEqual({ ...w, levels: w.levels.map(({ lamp, towns }) => [lamp, ...towns]) }, {
+    name: "低溫特報", start: tIso(start3h), end: tIso(start3h + 24 * H), lamp: "橙色", levels: [["橙色", "桃園區", "中壢區"], ["黃色", "大溪區"]],
+  });
+  assert.equal(d.counties["臺北市"].warnings[0].lamp, "黃色");
+  assert.equal(d.warnText["低溫特報"].text, texts.cold);
+});
+
+test("overview: heavy rain and strong wind get township lamps only from a file of the same issue; one failing dataset leaves the others", async () => {
+  const saved = { ...samples }, now = Date.parse("2026-10-24T18:00:00+08:00"), end = "2026-10-24T23:00:00+08:00";
+  const real = Date.now;
+  const gale = (text, ...levels) => ({ success: "true", records: { info: levels.flatMap(([lamp, ...towns]) => townAlert(`陸上強風特報(${lamp}燈號)`, text, now - H, Date.parse(end), [[lamp, ...towns]]).records.info) } });
+  const ask = async () => { _resetForTests(); return (await get("/api/overview", undefined, env, "5.5.5.5")).json(); };
+  const wind = (d, county) => d.counties[county].warnings.find((w) => w.name === "陸上強風特報");
+  const plain = { name: "陸上強風特報", start: "2026-10-23T22:00:00+08:00", end };
+  try {
+    Date.now = () => now;
+    samples["W-C0033-001"] = { success: "true", records: { location: ["桃園市", "臺北市"].map((locationName) => ({ locationName, hazardConditions: { hazards: [
+      { info: { phenomena: "陸上強風", significance: "特報" }, validTime: { startTime: "2026-10-23 22:00:00", endTime: "2026-10-24 23:00:00" } }] } })) } };
+    samples["W-C0033-002"] = { success: "true", records: { record: [{ datasetInfo: { datasetDescription: "陸上強風特報" }, contents: { content: { contentText: `一、概述：${texts.wind}\n\n二、注意(警戒)事項` } },
+      hazardConditions: { hazards: { hazard: [{ info: { phenomena: "陸上強風", significance: "特報", affectedAreas: { location: [{ locationName: "桃園市" }] } } }] } } }] } };
+    samples["W-C0033-006"] = gale(texts.wind, ["黃色", "桃園市中壢區", "屏東縣恆春鎮"], ["橙色", "桃園市觀音區", "桃園市新屋區"]);
+
+    const d = await ask(), { levels, ...title } = wind(d, "桃園市");
+    assert.deepEqual(title, { ...plain, lamp: "橙色" });
+    assert.deepEqual(levels.map((l) => [l.lamp, ...l.towns]), [["橙色", "觀音區", "新屋區"], ["黃色", "中壢區"]]);
+    assert.deepEqual(d.counties["桃園市"].warnings.map((w) => w.name), ["陸上強風特報", "低溫特報"]);
+    assert.deepEqual(wind(d, "臺北市"), plain, "in the county list but not in the township file");
+    assert.equal(wind(d, "屏東縣"), undefined, "not in the county list");
+    assert.equal(d.warnText["陸上強風特報"].text, texts.wind, "the whole text, however long");
+
+    samples["W-C0033-006"] = gale("上一次發布的特報", ["紅色", "桃園市中壢區"]);
+    assert.deepEqual(wind(await ask(), "桃園市"), plain, "a township file of another issue is not used");
+
+    samples["W-C0033-006"] = gale(texts.wind, ["橙色", "桃園市觀音區"]);
+    for (const [broken, name, names, lamp, text] of [
+      ["W-C0033-001", "warn", ["低溫特報"], undefined, texts.wind],
+      ["W-C0033-002", "warnDetail", ["陸上強風特報", "低溫特報"], undefined, undefined],
+      ["W-C0033-004", "W-C0033-004", ["陸上強風特報"], "橙色", texts.wind],
+      ["W-C0033-006", "W-C0033-006", ["陸上強風特報", "低溫特報"], undefined, texts.wind],
+    ]) {
+      const sample = samples[broken];
+      delete samples[broken];
+      const { value, log } = await muted(ask);
+      assert.ok(log.includes(`"overview:${name}"`), log);
+      assert.deepEqual(value.counties["桃園市"].warnings.map((w) => w.name), names, broken);
+      assert.equal(wind(value, "桃園市")?.lamp, lamp, broken);
+      assert.equal(value.warnText["陸上強風特報"]?.text, text, broken);
+      samples[broken] = sample;
+    }
+  } finally { Date.now = real; Object.assign(samples, saved); _resetForTests(); }
+});
+
+test("township alerts: lifted and ended ones are left out; one lamp with two criteria counts once", () => {
+  const now = Date.parse("2026-12-25T08:00:00+08:00"), at = (h) => now + h * H;
+  const make = (...a) => parseTownAlerts(townAlert(...a), now);
+  assert.equal(make("低溫特報", "文字", at(-9), at(0), [["黃色", "桃園市中壢區"]]).length, 0);
+  assert.equal(make("解除低溫特報", "文字", at(-9), at(9), [["黃色", "桃園市中壢區"]]).length, 0);
+  assert.equal(make("低溫特報", "文字", at(-9), at(9), [["黃色", "桃園市中壢區"]], { urgency: "Past" }).length, 0);
+  assert.equal(parseTownAlerts({ success: "true", records: {} }, now).length, 0);
+  const alerts = make("豪雨特報", "文字", at(2), at(9), [["黃色", "新竹縣竹北市"], ["紅色", "新竹縣關西鎮"], ["紅色", "新竹縣尖石鄉", "新竹縣關西鎮", "不明地區"], ["橙色", "新竹縣竹東鎮"]]);
+  const w = townWarnings(alerts);
+  assert.deepEqual(Object.keys(w), ["新竹縣"]);
+  assert.deepEqual(w["新竹縣"][0].levels.map((l) => [l.lamp, ...l.towns]), [["紅色", "關西鎮", "尖石鄉"], ["橙色", "竹東鎮"], ["黃色", "竹北市"]]);
+  assert.equal(w["新竹縣"][0].lamp, "紅色");
+});
+
 test("沒有授權碼時回清楚的錯誤", async () => {
   _resetForTests();
   const r = await get("/api/overview", undefined, { ...env, CWA_API_KEY: "" });
@@ -197,7 +269,7 @@ test("氣象署失敗時短暫記住，不會每次重試", async () => {
     const { log } = await muted(async () => {
       for (let i = 0; i < 10; i++) assert.equal((await get("/api/overview")).status, 502);
     });
-    assert.ok(n <= 6, `打了 ${n} 次`);
+    assert.ok(n <= 10, `打了 ${n} 次`);
     assert.match(log, /overview/);
     assert.ok(!log.includes("1.1.1.1") && !log.includes(base), "紀錄不含訪客 IP 和網址");
   } finally { globalThis.fetch = real; }

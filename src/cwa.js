@@ -312,6 +312,26 @@ export function parseHazardDetails(data) {
   }));
 }
 
+/**
+ * Warnings that CWA issues per township as CAP files: heavy rain (W-C0033-003), low temperature (-004), high
+ * temperature (-005) and strong wind on land (-006). One entry per lamp level:
+ * { name, lamp, start, end, text, places: [{ county, town }] }. A file can stay online after its warning is over or
+ * lifted, so those are left out.
+ */
+export function parseTownAlerts(data, now = Date.now()) {
+  return arr(get(data, "records", "info")).map((x) => ({
+    name: String(get(x, "headline") ?? "").trim().replace(/[(（].色燈號[)）]$/, ""), // strong wind: 陸上強風特報(黃色燈號)
+    lamp: arr(get(x, "parameter")).filter((p) => get(p, "valueName") === "alert_color").map((p) => get(p, "value"))[0] ?? null,
+    start: get(x, "onset") ?? get(x, "effective") ?? null,
+    end: get(x, "expires") ?? null,
+    text: String(get(x, "description") ?? "").trim().replace(/\s+/g, " "),
+    places: arr(get(x, "area")).map((a) => normalizeName(get(a, "areaDesc")))
+      .map((s) => ({ county: s.slice(0, 3), town: s.slice(3) })).filter((p) => COUNTIES.includes(p.county) && p.town),
+    past: get(x, "urgency") === "Past",
+  })).filter((x) => x.name && !x.name.startsWith("解除") && !x.past && Date.parse(x.end) > now)
+    .map(({ past, ...x }) => x);
+}
+
 export function parseCounty36h(data) {
   return arr(get(data, "records", "location")).map((l) => {
     const elements = {};

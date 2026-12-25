@@ -13,7 +13,7 @@
 import {
   TOWNSHIP_DATASETS, COUNTIES, UserError, cwaFetch, get, arr, num, clean, numClean,
   normalizeCounty, normalizeName, parseStations, parseCountyHazards, parseHazardDetails,
-  parseCounty36h, distanceKm, round,
+  parseTownAlerts, parseCounty36h, distanceKm, round,
 } from "./cwa.js";
 import { stationHistory } from "./archive.js";
 import { rainForecast } from "./rain.js";
@@ -216,7 +216,7 @@ async function once(key, ttl, build, ctx) {
 async function cached(key, build, ctx) {
   const m = memory.get(key);
   const cache = typeof caches !== "undefined" && caches.default ? caches.default : null;
-  const cacheKey = new Request(`https://meteoron.internal/api-cache/${encodeURIComponent(key)}?v=2`); // raise v when a result gains or loses fields
+  const cacheKey = new Request(`https://meteoron.internal/api-cache/${encodeURIComponent(key)}?v=3`); // raise v when a result gains or loses fields
   if (cache && !(m && m.expires > Date.now())) {
     try {
       const hit = await cache.match(cacheKey);
@@ -249,16 +249,24 @@ export function _resetForTests() { memory.clear(); hits.clear(); inflight.clear(
 
 // ===================== Nationwide overview =====================
 
+// Township files with lamp colours
+const LAMP_FILES = ["W-C0033-003", "W-C0033-006"]; // heavy rain and strong wind on land, also in W-C0033-001/-002
+const TEMP_FILES = ["W-C0033-004", "W-C0033-005"]; // low and high temperature, in no other dataset
+const TOWN_FILES = [...LAMP_FILES, ...TEMP_FILES];
+const LAMPS = ["黃色", "橙色", "紅色"]; // lowest first
+
 export async function buildOverview(env, ctx) {
-  const [week, p36, warn, warnDetail, obs] = await Promise.allSettled([
+  const [week, p36, warn, warnDetail, obs, ...town] = await Promise.allSettled([
     cwaFetch(env, ctx, "F-D0047-091", { ElementName: WEEK_ELEMENTS }, 600),
     cwaFetch(env, ctx, "F-C0032-001", {}, 600),
     cwaFetch(env, ctx, "W-C0033-001", {}, 120),
     cwaFetch(env, ctx, "W-C0033-002", {}, 120),
     stationList(env, ctx),
+    ...TOWN_FILES.map((id) => cwaFetch(env, ctx, id, {}, 120)),
   ]);
   if (week.status !== "fulfilled") throw week.reason;
-  for (const [name, r] of Object.entries({ p36, warn, warnDetail })) if (r.status !== "fulfilled") logFailure(`overview:${name}`, r.reason);
+  const townFiles = Object.fromEntries(TOWN_FILES.map((id, i) => [id, town[i]]));
+  for (const [name, r] of Object.entries({ p36, warn, warnDetail, ...townFiles })) if (r.status !== "fulfilled") logFailure(`overview:${name}`, r.reason);
 
   const weekByCounty = parseWeek(week.value);
   const p36ByCounty = {};
@@ -271,7 +279,7 @@ export async function buildOverview(env, ctx) {
         .map((h) => ({ name: `${h.phenomena}${h.significance || ""}`, start: toIso(h.start), end: toIso(h.end) }));
     }
   }
-  const warnText = {};
+  const warnText = {}; // by warning name: CWA's text for all counties
   if (warnDetail.status === "fulfilled") {
     for (const d of parseHazardDetails(warnDetail.value)) {
       const names = d.hazards.map((h) => `${h.phenomena || ""}${h.significance || ""}`).filter(Boolean);
@@ -280,6 +288,19 @@ export async function buildOverview(env, ctx) {
       for (const n of names) if (summary && !warnText[n]) warnText[n] = { text: summary, issued: d.issue_time, end: d.end };
     }
   }
+  const alertsOf = (ids) => ids.flatMap((id) => (townFiles[id].status === "fulfilled" ? parseTownAlerts(townFiles[id].value) : []));
+  // Heavy rain and strong wind: W-C0033-001 decides what is in force. The township file can be an issue behind, so its
+  // lamp colours are used only when its text is the one shown.
+  const lamps = townWarnings(alertsOf(LAMP_FILES).filter((a) => warnText[a.name] && a.text.startsWith(warnText[a.name].text)));
+  for (const [county, list] of Object.entries(warnByCounty)) {
+    for (const w of list) {
+      const x = lamps[county]?.find((l) => l.name === w.name && Date.parse(l.end) === Date.parse(w.end));
+      if (x) Object.assign(w, { lamp: x.lamp, levels: x.levels });
+    }
+  }
+  const temps = alertsOf(TEMP_FILES);
+  for (const a of temps) warnText[a.name] ??= { text: a.text, end: a.end };
+  for (const [county, list] of Object.entries(townWarnings(temps))) (warnByCounty[county] ??= []).push(...list);
   const stations = obs.status === "fulfilled" ? obs.value : [];
 
   const counties = {};
@@ -365,12 +386,35 @@ export function toIso(s) {
   return str.replace(" ", "T") + "+08:00";
 }
 
-/** From the advisory text, keep only the summary section (概述) */
+/** From the advisory text, keep only the summary section (概述), in full */
 export function summarizeWarning(text) {
   if (!text) return null;
-  let t = String(text).trim();
-  const first = t.split(/\n\s*\n/)[0].trim();
-  return first.replace(/^一、\s*概述[：:]\s*/, "").replace(/\s+/g, " ").slice(0, 300) || null;
+  const first = String(text).trim().split(/\n\s*\n/)[0].trim();
+  return first.replace(/^一、\s*概述[：:]\s*/, "").replace(/\s+/g, " ") || null;
+}
+
+/**
+ * Warnings per county from the township alerts of parseTownAlerts:
+ * { name, start, end, lamp, levels: [{ lamp, start, end, towns }] }, with the county's highest lamp first in levels.
+ */
+export function townWarnings(alerts) {
+  const out = {};
+  for (const list of Map.groupBy(alerts, (a) => a.name).values()) {
+    for (const county of new Set(list.flatMap((a) => a.places.map((p) => p.county)))) {
+      const levels = [];
+      for (const a of list) {
+        const towns = a.places.filter((p) => p.county === county).map((p) => p.town);
+        if (!towns.length) continue;
+        const same = levels.find((l) => l.lamp === a.lamp && l.end === a.end && l.start === a.start); // one lamp can have two criteria
+        if (same) same.towns = [...new Set([...same.towns, ...towns])];
+        else levels.push({ lamp: a.lamp, start: a.start, end: a.end, towns });
+      }
+      levels.sort((a, b) => LAMPS.indexOf(b.lamp) - LAMPS.indexOf(a.lamp));
+      const byTime = (key) => levels.map((l) => l[key]).sort((a, b) => Date.parse(a) - Date.parse(b));
+      (out[county] ??= []).push({ name: list[0].name, start: byTime("start")[0], end: byTime("end").at(-1), lamp: levels[0].lamp, levels });
+    }
+  }
+  return out;
 }
 
 /** Automatic stations (O-A0001-001) plus staffed stations (O-A0003-001, which add max 10-min mean wind and gust); automatic only if the staffed request fails */
