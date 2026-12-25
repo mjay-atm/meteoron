@@ -723,7 +723,7 @@ test("3-hourly chart: wind marks have one size per group of levels, a shade per 
   assert.equal(fill[3], fill[2], "CWA's open-ended top class is drawn as level 6, never higher");
   assert.equal(new Set(fill).size, 7, "none, 6, 7, 8, 9, 11, 12 and up");
   assert.equal(fill[9], fill[8]);
-  assert.equal(p.$("wLeg").textContent, "5 級以下6、≥6 級7 級8 級9 級11 級12、17 級箭頭指向風吹去的方向");
+  assert.equal(p.$("wLeg").textContent, "平均風5 級以下6、≥6 級7 級8 級9 級11 級12、17 級箭頭指向風吹去的方向");
   assert.match(p.$("chart").getAttribute("aria-label"), /降雨機率與風勢，風力最強 17 級$/);
 
   // The selected slot says its wind in words
@@ -741,7 +741,7 @@ test("3-hourly chart: a missing wind direction or level is shown as missing", as
   const m = chartMarks(p);
   assert.deepEqual(m.slice(0, 5).map((x) => x.shape), ["arrow", "circle", "dash", "dash", "arrow"]);
   assert.equal(m[1].fill, "none");
-  assert.equal(p.$("wLeg").textContent, "5 級以下≥6 級沒有風向沒有風級箭頭指向風吹去的方向");
+  assert.equal(p.$("wLeg").textContent, "平均風5 級以下≥6 級沒有風向沒有風級箭頭指向風吹去的方向");
   const tds = [...p.$("grid3").querySelectorAll("td[data-s]")].slice(-10);
   for (const [i, words] of [[1, "風 3 級"], [2, "偏北風 —"], [3, "風 —"]]) { tds[i].click(); assert.ok(p.$("chart").getAttribute("aria-label").endsWith(`、${words}`)); }
   assert.deepEqual(p.errors, []);
