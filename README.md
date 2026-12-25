@@ -12,7 +12,7 @@
 - 入口頁列出所選縣市的警特報：颱風、豪（大）雨、陸上強風、濃霧、低溫特報和高溫資訊。平常只有標題（名稱、燈號、結束時間），按標題右邊的資訊鈕（或標題本身）展開氣象署的原文，再按一次收合。豪（大）雨、強風、低溫和高溫有逐鄉鎮的燈號：標題寫所選鄉鎮的燈號，圓點用同一個顏色；所選鄉鎮不在發布範圍的特報不顯示，沒選鄉鎮時整個縣市的都顯示；過了結束時間的特報也不顯示；展開後另外列出縣市內各燈號的鄉鎮。白色圓點表示沒有鄉鎮資料可用，這時縣市有特報就會顯示：颱風、濃霧，或氣象署的鄉鎮資料和目前這則特報不是同一次發布。
 - 預報頁的各行政區地圖可切換天氣狀況、溫度、降雨機率、雨量和風勢。風勢的箭頭指向風吹去的方向，數字是風速（m/s），底色依風級分六階；氣象署的一週預報最強只寫到 ≥11 m/s（≥6 級）。新北市西側 11 區太小，全市地圖上只畫顏色並用藍框圈起來，點一下就放大，看每一區的名稱和數值。
 - 「未來每三小時」圖表有溫度、降雨機率和風勢。風勢每個時段一個箭頭，指向風吹去的方向，大小和顏色依蒲福風級：5 級以下空心；6、7 級較大、黃色系；8 級以上最大、紅色系，風級越高顏色越深，12 級以上同一色。氣象署的三天預報最強也只寫到 ≥6 級，用 6 級的黃色表示，所以目前不會出現 7 級以上的顏色。
-- 「預報雨量」列出鄉鎮在每個時段的累積雨量（mm）：未來 1 小時、未來 48 小時每 12 小時一段，陸上颱風警報期間另有每 6 小時一段。大字是區內最大雨量，下面是整區平均；沒選鄉鎮時列出縣市裡最大的鄉鎮。地圖的雨量顏色和分級同氣象署的定量降水預報圖。算法見[預報雨量的算法](#預報雨量的算法)。
+- 「預報雨量」列出鄉鎮在每個時段的累積雨量（mm）：未來 1 小時、未來 48 小時每 12 小時一段，陸上颱風警報期間另有每 6 小時一段。大字是區內最大雨量，下面是整區平均；沒選鄉鎮時列出縣市裡最大的鄉鎮。地圖的雨量顏色和分級同氣象署的定量降水預報圖，並可切換兩種畫法：「各區最大雨量」每個鄉鎮一個值；「雨量分布」依氣象署的資料把雨區重新畫成色塊，疊上鄉鎮界線，縣市外的部分畫得較淡。算法見[預報雨量的算法](#預報雨量的算法)。
 - 觀測頁把縣市裡的每個測站畫在鄉鎮地圖上，點測站看它的讀數和歷史（溫度、溼度、風、雨量、氣壓、日照、紫外線；24 小時到 30 天）。
 - 每次打開都向氣象署抓最新資料：縣市一週與今明 36 小時預報、鄉鎮逐三小時與一週預報、預報雨量、最近測站的觀測、天氣警特報、日出日沒。
 - 氣象署授權碼只存在 Cloudflare 的 Secret 裡，不在這個 repo、不在頁面，也不會出現在任何回應裡。
@@ -26,7 +26,7 @@
 | `/api/overview` | 全台各縣市預報、觀測、警特報（頁面用） |
 | `/api/town?county=桃園市&town=桃園區` | 鄉鎮逐三小時預報、附近測站、日出日沒（頁面用） |
 | `/api/towns?county=桃園市` | 縣市內各鄉鎮的一週逐 12 小時預報（各行政區地圖用） |
-| `/api/rain?county=桃園市` | 縣市內各鄉鎮每個時段的預報雨量（頁面用） |
+| `/api/rain?county=桃園市` | 縣市內各鄉鎮每個時段的預報雨量（頁面用）；加上 `&map=1` 另外附上雨量分布的輪廓 |
 | `/api/stations?county=桃園市` | 縣市內每個測站的目前觀測（測站地圖用） |
 | `/api/points` | 全台有氣溫觀測的測站代碼與位置（頁面用來在裝置上挑最近的測站） |
 | `/api/history?station=467050` | 一個測站最近 31 天的逐時觀測（頁面用） |
@@ -45,6 +45,7 @@ src/api.js          頁面用的資料 API（來源檢查、次數限制、快�
 src/archive.js      逐時觀測存檔（Durable Object）
 src/rain.js         判讀雨量圖和網格，算出各鄉鎮的預報雨量（Durable Object）
 src/rain-points.js  各鄉鎮的取樣點，由 scripts/build-rain-points.mjs 產生
+src/contours.js     把網格變成各級雨量的輪廓（雨量分布用）
 src/mcp.js          Claude 連接器（MCP）
 src/cwa.js          氣象署 API 用戶端與資料整理（兩邊共用）
 test/               用模擬資料的測試（npm test）
@@ -115,6 +116,8 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 3. 最大雨量是這些點的最大值，平均雨量是這些點的平均。
 
 所以比一個網格還小的鄉鎮也有值，網格只沾到邊的鄉鎮也不會直接套用整格的雨量。
+
+「雨量分布」用同一份資料，不貼氣象署的圖片：雨量圖取每個像素的分級，界線蓋住的像素補上旁邊最多的分級；網格資料用上面第 2 步的內插。再描出每一級的輪廓，由頁面畫成色塊。雨量圖的輪廓略微修圓，去掉像素的鋸齒，邊緣約有半個像素（150 公尺）的誤差。
 
 - **準確度**：網格的值代表一整格，局部的雨可能更大。在雨量圖上，一個分級至少要有 3 個點（約 0.25 平方公里）才算數，避免雜點決定最大值。
 - **判讀**：每張圖先核對色階、界線位置和圖上寫的時間，任何一項不符就不採用，不猜。氣象署不預報 0.5 mm 以下的雨量，圖上沒有顏色的地方顯示 `<0.5`。
@@ -208,7 +211,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 - The entry page lists the county's warnings: typhoon, heavy rain, strong wind on land, dense fog, low temperature and high temperature. Each shows only its title (name, lamp colour, end time); the info button on the right, or the title itself, opens CWA's original text, and a second press closes it. Heavy rain, strong wind, low and high temperature have a lamp colour per township: the title gives the chosen township's, with the dot in the same colour. A warning that does not cover the chosen township is not shown; without a township, all of the county's are. Nor is one past its end time. The opened part also lists the county's townships by lamp colour. A white dot means that there is no township data, and the warning then shows for the whole county: typhoon, dense fog, or CWA's township data is not from the same issue as the warning.
 - The forecast page's township map switches between weather, temperature, rain chance, rain amount and wind. Wind arrows point where the wind blows to, the number is the speed in m/s, and the colour has six steps by Beaufort number; CWA's week forecast goes no higher than ≥11 m/s (Beaufort ≥6). Eleven districts in western 新北市 are too small for labels on the county map, so they show only their colours inside a blue outline; tap it for an enlarged map with each district's name and value.
 - The 3-hourly chart shows temperature, rain chance and wind. Each slot has a wind arrow that points where the wind blows to, sized and coloured by Beaufort level: hollow up to 5; larger and yellow for 6 and 7; largest and red from 8, darker with each level, with one colour from 12 up. CWA's 3-day forecast also goes no higher than ≥6, drawn in the yellow of level 6, so the colours from 7 up do not appear at present.
-- "Forecast rain" (預報雨量) lists the township's total rain in mm for each period: the next hour, 12-hour periods over the next 48 hours and, during land typhoon warnings, 6-hour periods too. The large figure is the largest amount within the township, with its average below; without a township it is the county's wettest one. On the map, rain has the colours and classes of CWA's quantitative precipitation forecast map. See [How forecast rain is worked out](#how-forecast-rain-is-worked-out).
+- "Forecast rain" (預報雨量) lists the township's total rain in mm for each period: the next hour, 12-hour periods over the next 48 hours and, during land typhoon warnings, 6-hour periods too. The large figure is the largest amount within the township, with its average below; without a township it is the county's wettest one. On the map, rain has the colours and classes of CWA's quantitative precipitation forecast map, drawn in either of two ways: "largest per township" (各區最大雨量), one value each, or "distribution" (雨量分布), CWA's rain areas redrawn as colours under the township borders, fainter outside the county. See [How forecast rain is worked out](#how-forecast-rain-is-worked-out).
 - The observation page puts every station of the county on a township map; tap one for its readings and history (temperature, humidity, wind, rain, pressure, sunshine, UV; 24 hours to 30 days).
 - Every visit fetches fresh CWA data: county week and 36-hour forecasts, township 3-hourly and week forecasts, forecast rain, the nearest station's observations, weather warnings, and sunrise/sunset.
 - The CWA key lives only in a Cloudflare secret: never in this repo, the page, or any response.
@@ -222,7 +225,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 | `/api/overview` | Nationwide county forecasts, observations and warnings (for the page) |
 | `/api/town?county=桃園市&town=桃園區` | Township 3-hourly forecast, nearby stations, sunrise/sunset (for the page) |
 | `/api/towns?county=桃園市` | 12-hourly week forecast for every township in a county (for the map) |
-| `/api/rain?county=桃園市` | Forecast rain of every township in a county for each period (for the page) |
+| `/api/rain?county=桃園市` | Forecast rain of every township in a county for each period (for the page); `&map=1` adds the outlines of the distribution |
 | `/api/stations?county=桃園市` | Current observations of every station in a county (for the station map) |
 | `/api/points` | IDs and positions of all stations reporting a temperature (the page finds the nearest one on the device) |
 | `/api/history?station=467050` | One station's hourly observations for the last 31 days (for the page) |
@@ -241,6 +244,7 @@ src/api.js          Data API for the page (origin check, rate limit, cache)
 src/archive.js      Hourly observation archive (Durable Object)
 src/rain.js         Reads the rain maps and grids and works out each township's forecast rain (Durable Object)
 src/rain-points.js  Sample points of every township, built by scripts/build-rain-points.mjs
+src/contours.js     Turns a grid into outlines per rain class (for the distribution)
 src/mcp.js          Claude connector (MCP)
 src/cwa.js          CWA API client and parsing (shared)
 test/               Tests with mocked data (npm test)
@@ -311,6 +315,8 @@ From a grid to one value per township:
 3. The largest amount is the largest of these points, and the average is their average.
 
 So a township smaller than a grid cell still gets a value, and one that a cell only touches does not simply take that cell's rain.
+
+The distribution uses the same data, not CWA's picture. On a rain map every pixel has its class, and a pixel under a border line takes the commonest class beside it; a grid is interpolated as in step 2. Each class is then traced as an outline, which the page fills with its colour. Outlines from the rain maps are rounded slightly to remove the steps between pixels, so an edge can be off by about half a pixel (150 m).
 
 - **Accuracy**: a grid value stands for a whole cell, so local rain can be heavier. On the rain map a class counts only with at least 3 points (about 0.25 km²), so a stray pixel cannot set the largest amount.
 - **Reading the maps**: the colour bar, the position of the borders and the times written on each map are checked first. If any of them does not fit, the map is not used and nothing is guessed. CWA does not forecast amounts below 0.5 mm; places without a colour show `<0.5`.

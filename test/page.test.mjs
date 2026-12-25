@@ -865,7 +865,7 @@ const RAIN_PERIODS = [
 async function openRain(rain, { town = "中壢區", now = () => RAIN_NOW } = {}) {
   const answer = (u) => {
     if (u.pathname !== "/api/rain") return undefined;
-    const now = typeof rain === "function" ? rain() : rain;
+    const now = typeof rain === "function" ? rain(u) : rain;
     return now instanceof Error ? Response.json({ error: now.message }, { status: 502 }) : Response.json({ county: u.searchParams.get("county"), periods: now });
   };
   const p = openPage({ local: { wxPick: { c: "桃園市", town } }, periods: periodsOf([["2026-12-24T12:00", "2026-12-24T18:00", 16, 25], ["2026-12-24T18:00", "2026-12-25T06:00", 12, 18]]), now, answer });
@@ -963,6 +963,82 @@ test("forecast map: rain has its own periods and CWA's colours", async () => {
   assert.ok(!p.$("mLeg").classList.contains("mm"));
   setVar(p, "rain");
   assert.match(p.$("mCap").textContent, /20:00–08:00/);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+/** The distribution over 桃園市: class 1 everywhere, class 4 east of 121.2; x is 0.001 degrees from 120.9, y 0.001 degrees from 25.2 southwards */
+const H_MAP = JSON.parse(readFileSync(new URL("geo/H.json", geoDir)));
+const areaOf = (extra) => [{ towns: H_MAP.towns.map((t) => t.n), t: [120.9, 0.001, 25.2, -0.001], d: { 1: "M0 0l700 0 0 700 -700 0z", 4: "M300 0l400 0 0 700 -400 0z" }, ...extra }];
+const modeButtons = (p) => [...p.$("mMode").querySelectorAll("button")];
+
+test("forecast map: rain switches between one amount per township and the distribution", async () => {
+  const asked = [];
+  const hour = { ...RAIN_PERIODS[0], v: Object.fromEntries(H_MAP.towns.map((t) => [t.n, [0, 0, 0, 0]])) }, periods = [hour, ...RAIN_PERIODS.slice(1)];
+  const p = await openRain((u) => {
+    const full = u.searchParams.has("map"); asked.push(full);
+    return full ? periods.map((x) => ({ ...x, a: areaOf(x === hour ? { none: "M0 0l9 0 0 9z" } : {}) })) : periods;
+  });
+  assert.ok(p.$("mMode").hidden, "only for rain");
+  setVar(p, "rain");
+  assert.ok(!p.$("mMode").hidden);
+  assert.deepEqual(modeButtons(p).map((b) => [b.textContent, b.getAttribute("aria-pressed")]), [["各區最大雨量", "true"], ["雨量分布", "false"]]);
+  assert.deepEqual(asked, [false], "the distribution is fetched only when it is asked for");
+  modeButtons(p)[1].click();
+  assert.equal(p.$("mMsg").textContent, "雨量分布載入中…");
+  assert.equal(rainRows(p).length, 3, "the amounts stay meanwhile, on the map too");
+  assert.match(p.$("tmap").textContent, /2–5復興/);
+  await p.until(() => p.$("tmap").querySelector("clipPath"));
+  assert.deepEqual(asked, [false, true]);
+  // Colours of the classes, clipped to the townships; the layers cover each other from the lowest up
+  const layers = [...p.$("tmap").querySelectorAll("defs path")], colours = legendColors(p);
+  assert.deepEqual(layers.map((x) => x.getAttribute("fill")), [colours[0], colours[3]]);
+  assert.equal(p.$("tmap").querySelectorAll("clipPath").length, 1);
+  assert.match(p.$("tmap").querySelector("clipPath path").getAttribute("d"), /^M.*M/);
+  // The place: longitude 120.9 and latitude 25.2 in the map's own units
+  const [px, x0, py, y0] = H_MAP.p, m = p.$("tmap").querySelector("defs g").getAttribute("transform").match(/-?[\d.e-]+/g).map(Number);
+  assert.ok(Math.abs(m[4] - (px * 120.9 + x0)) < 1e-6 && Math.abs(m[5] - (py * 25.2 + y0)) < 1e-6 && Math.abs(m[0] - px / 1000) < 1e-9 && Math.abs(m[3] + py / 1000) < 1e-9);
+  // Names without amounts; the chosen township keeps its outline and its line below the map
+  assert.deepEqual([...p.$("tmap").querySelectorAll("g.lab")].filter((g) => /復興|中壢/.test(g.textContent)).map((g) => g.textContent).sort(), ["中壢", "復興"]);
+  assert.equal(p.$("tmap").querySelectorAll("path.on").length, 1);
+  assert.match(p.$("tmap").getAttribute("aria-label"), /雨量分布地圖$/);
+  assert.match(p.$("mPick").textContent, /^中壢區.*最大 <0.5 mm/);
+  assert.match(p.$("mLeg").textContent, /顏色是各地的雨量（mm），依氣象署定量降水預報圖的分級重新繪製/);
+  mapTap(p, "大溪區");
+  await p.until(() => /^大溪區/.test(p.$("mPick").textContent));
+  assert.ok(p.$("tmap").querySelector("clipPath"), "stays in this mode for another township");
+  p.$("mPrev").click();
+  assert.equal(p.$("mMsg").textContent, "灰色的地方沒有資料。");
+  assert.match(p.$("mLeg").textContent, /雷達外延的網格/);
+  // Back, and to another item and back: no new request
+  modeButtons(p)[0].click();
+  assert.equal(p.$("tmap").querySelector("clipPath"), null);
+  setVar(p, "t");
+  assert.ok(p.$("mMode").hidden);
+  setVar(p, "rain");
+  modeButtons(p)[1].click();
+  assert.ok(p.$("tmap").querySelector("clipPath"));
+  assert.deepEqual(asked, [false, true]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("forecast map: without the distribution the amounts stay, and pressing the button again asks again", async () => {
+  let full = () => new Error("連線逾時");
+  const p = await openRain((u) => (u.searchParams.has("map") ? full() : RAIN_PERIODS));
+  setVar(p, "rain");
+  modeButtons(p)[1].click();
+  await p.until(() => /暫時抓不到/.test(p.$("mMsg").textContent));
+  assert.equal(p.$("mMsg").textContent, "雨量分布暫時抓不到：連線逾時");
+  assert.match(p.$("mLeg").textContent, /數字是區內最大雨量/, "the map still shows the townships' amounts");
+  assert.equal(rainRows(p).length, 3);
+  full = () => RAIN_PERIODS; // a Worker that does not know map=1 yet, as in the minutes after an update
+  modeButtons(p)[1].click();
+  await p.until(() => /還沒準備好/.test(p.$("mMsg").textContent));
+  full = () => RAIN_PERIODS.map((x) => ({ ...x, a: areaOf() }));
+  p.$("again").click();
+  await p.until(() => p.$("tmap").querySelector("clipPath"));
+  assert.equal(p.$("mMsg").textContent, "有 10 個鄉鎮沒有這個時段的雨量資料（灰色，標 —）。");
   assert.deepEqual(p.errors, []);
   p.close();
 });

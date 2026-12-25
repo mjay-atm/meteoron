@@ -73,10 +73,12 @@ test("workerd: /api/rain reads the rain maps and the radar grid", { skip: minifl
     return new Response(name === "F-B0046-001.json" ? grid("1.500E+00") : name === "O-B0045-001.json" ? grid("0.000E+00") : over);
   });
   try {
-    const res = await mf.dispatchFetch(`http://localhost/api/rain?county=${encodeURIComponent("桃園市")}`, { headers: { "Sec-Fetch-Site": "same-origin" } });
+    const res = await mf.dispatchFetch(`http://localhost/api/rain?county=${encodeURIComponent("桃園市")}&map=1`, { headers: { "Sec-Fetch-Site": "same-origin" } });
     assert.equal(res.status, 200);
     const d = await res.json();
-    assert.deepEqual(d.periods.find((p) => p.k === "radar").v["中壢區"], [1.5, 1.5, 1.5, 1.5]);
+    const hour = d.periods.find((p) => p.k === "radar");
+    assert.deepEqual(hour.v["中壢區"], [1.5, 1.5, 1.5, 1.5]);
+    assert.deepEqual(hour.a.map((a) => Object.keys(a.d)), [["1", "2"]], "with the distribution, stored compressed and read back");
     // The map's period has ended by the time this test runs, so ask the Durable Object whether every file could be read
     const ns = await mf.getDurableObjectNamespace("RAIN");
     const own = await (await ns.get(ns.idFromName("taiwan")).fetch("https://rain/rain?county=")).json();

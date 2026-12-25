@@ -172,6 +172,8 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #tmap>path.in{stroke-width:1.2}
 #tmap>path.far{stroke:var(--line)}
 #tmap>path.rim{stroke-width:5}
+#tmap>path.line{fill:none;pointer-events:none;stroke:rgba(10,20,30,.8);stroke-width:1.2}
+#tmap .fld{pointer-events:none}
 #tmap>path.on{stroke:#fff;stroke-width:2.4}
 #tmap .frame{fill:none;stroke:var(--line);stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
 #tmap text{fill:#fff;font-weight:600;pointer-events:none;paint-order:stroke;stroke:rgba(10,20,30,.75);stroke-linejoin:round}
@@ -238,6 +240,9 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .legend.mm{display:block}
 .legend.mm div{display:grid;grid-template-columns:repeat(17,minmax(0,1fr));gap:3px 1px;margin-bottom:3px;font-size:10px;letter-spacing:-.3px;font-variant-numeric:tabular-nums}
 .legend.mm i{border-radius:2px}
+#mMode{margin-bottom:8px}
+#mMode[hidden]{display:none}
+#mMode button{min-height:40px;font-size:14px}
 .pick{font-size:14px;margin-top:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .pick svg{width:22px;height:22px}
 .pick b{margin-right:6px}
@@ -309,6 +314,7 @@ footer p{margin:0 0 6px}
         <select id="mTime" aria-label="預報時段"></select>
         <select id="mVar" aria-label="顯示項目"><option value="wx">天氣狀況</option><option value="t">溫度</option><option value="pop">降雨機率</option><option value="rain">雨量（mm）</option><option value="ws">風勢（m/s）</option></select>
       </div>
+      <div class="chips" id="mMode" role="group" aria-label="雨量地圖的畫法" hidden><button type="button" data-m="town">各區最大雨量</button><button type="button" data-m="field">雨量分布</button></div>
       <div class="mhd"><p class="cap" id="mCap"></p>
         <button class="btn" id="mPrev" type="button" aria-label="上一個時段">‹</button>
         <button class="btn" id="mNext" type="button" aria-label="下一個時段">›</button></div>
@@ -404,7 +410,7 @@ const nv = (v, unit='') => v == null ? '—' : `${v}${unit}`;
 function dist(a,b){ const R=6371, r=x=>x*Math.PI/180, dLa=r(b[0]-a[0]), dLo=r(b[1]-a[1]); const h=Math.sin(dLa/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(h)); }
 
 /* ---------- State ---------- */
-const st = { c:'桃園市', town:'', view:'home', tab:'fc', nOpen:false, gOpen:false, slotS:null, rainS:null, mvar:'wx', part:'', sel:null, sta:null, ovar:'t', hr:0, hel:'t', hs:null };
+const st = { c:'桃園市', town:'', view:'home', tab:'fc', nOpen:false, gOpen:false, slotS:null, rainS:null, mvar:'wx', rmode:'town', part:'', sel:null, sta:null, ovar:'t', hr:0, hel:'t', hs:null };
 let OV = null;               // /api/overview
 const TOWN = new Map();      // "county|township" -> /api/town result
 const TOWNS = new Map();     // county -> [{n,lat,lon}]
@@ -754,14 +760,17 @@ const slotList = () => {
 /* Lower bounds and colours of the classes on CWA's rain map; below 0.5 mm it forecasts no amount */
 const RSTEPS = [[.5,'#c2c2c2'],[1,'#9cfcff'],[2,'#03c8ff'],[5,'#059bff'],[10,'#0363ff'],[15,'#059902'],[20,'#39ff03'],[30,'#fffb03'],[40,'#ffc800'],[50,'#ff9500'],[70,'#ff0000'],[90,'#cc0000'],[110,'#990000'],[130,'#960099'],[150,'#c900cc'],[200,'#fb00ff'],[300,'#fdc9ff']];
 const DRY = '#22364a';
-const RAIN = new Map();      // county -> { d: /api/rain, err }
-async function loadRain(c){
-  const r = { d: null, err: '' };
+const RAIN = new Map();      // county -> { d: /api/rain, full: asked with the distribution, done, err, mapErr: only the distribution failed }
+async function loadRain(c, full){
+  const old = RAIN.get(c), r = { d: full && old ? old.d : null, full, done: false, err: '', mapErr: '' };     // the amounts stay while the distribution loads
   RAIN.set(c, r);
-  try { r.d = await api(`/api/rain?county=${encodeURIComponent(c)}`); } catch(e) { r.err = `雨量預報暫時抓不到：${e.message}`; }
+  try { r.d = await api(`/api/rain?county=${encodeURIComponent(c)}${full ? '&map=1' : ''}`); }
+  catch(e) { if (r.d) r.mapErr = `雨量分布暫時抓不到：${e.message}`; else r.err = `雨量預報暫時抓不到：${e.message}`; }
+  r.done = true;
   if (st.c === c && RAIN.get(c) === r) render();
 }
-/* Periods not over yet: { k: radar, typhoon or map, issued, s, e, v }. An amount v[township] is [largest from, to, average from, to] in mm:
+const asField = () => st.mvar === 'rain' && st.rmode === 'field';     // the distribution is chosen for the rain map; until it is there, the map keeps the townships' amounts
+/* Periods not over yet: { k: radar, typhoon or map, issued, s, e, v, a: the distribution, see fieldSvg() }. An amount v[township] is [largest from, to, average from, to] in mm:
    from = to for a grid, a class for a map, to = null for 300 mm and up; null without data */
 const rainList = () => { const r = RAIN.get(st.c); return r && r.d ? r.d.periods.filter(p => Date.parse(p.e) > Date.now()) : []; };
 /* How many classes an amount reaches, 0 when dry */
@@ -793,6 +802,25 @@ function drawRain(){
     + (hour ? `1 小時雨量由雷達回波外延（${hm(hour.issued)} 起算）。` : '1 小時雨量目前讀不到。');
 }
 
+/* The rain distribution as SVG. a: [{ towns, t: [lon0, dlon, lat0, dlat], d: { class: path }, none: path }], one entry for each group of townships
+   with its own projection. A path point (x, y) lies at lon0 + dlon * x, lat0 + dlat * y; each path covers its class and all higher ones.
+   -> { defs, dim: faintly over the whole map, over(townships, id): inside these townships } */
+function fieldSvg(G, a){
+  const list = a.map(({ towns, t, d, none }) => {
+    const own = G.towns.find(x => towns.includes(x.n)), [px, x0, py, y0] = (own && own.p) || G.p;
+    const layer = (path, fill) => `<path d="${esc(path)}" fill="${fill}" fill-rule="evenodd"/>`;
+    return { towns, at: `matrix(${px * t[1]} 0 0 ${py * t[3]} ${px * t[0] + x0} ${py * t[2] + y0})`, layers: Object.keys(d).map(k => layer(d[k], RSTEPS[k-1][1])).join('') + (none ? layer(none, NOWIND) : '') };
+  });
+  return {
+    defs: `<defs>${list.map((f, i) => `<g id="rf${i}" transform="${f.at}">${f.layers}</g>`).join('')}</defs>`,
+    dim: list.length === 1 ? '<g class="fld" opacity=".28"><use href="#rf0"/></g>' : '',      // not where islands are drawn apart
+    over: (towns, id) => list.map((f, i) => {
+      const clip = towns.filter(t => f.towns.includes(t.n)).map(t => t.d).join('');
+      return clip && `<clipPath id="${id}${i}"><path d="${clip}" clip-rule="evenodd"/></clipPath><g class="fld" clip-path="url(#${id}${i})"><use href="#rf${i}"/></g>`;
+    }).join(''),
+  };
+}
+
 /* ---------- Period and item shown on the township map: rain amounts have periods of their own ---------- */
 const mapList = () => st.mvar === 'rain' ? rainList() : slotList();
 const pid = p => (p.k || '') + p.s;
@@ -800,6 +828,12 @@ const mapPid = () => st.mvar === 'rain' ? st.rainS : st.slotS;
 const setPid = v => { if (st.mvar === 'rain') st.rainS = v; else st.slotS = v; };
 $('mTime').addEventListener('change', e => { setPid(e.target.value); render(); });
 $('mVar').addEventListener('change', e => { st.mvar = e.target.value; render(); });
+$('mMode').addEventListener('click', e => {
+  const b = e.target.closest('button'), R = RAIN.get(st.c); if (!b) return;
+  st.rmode = b.dataset.m;
+  if (R && R.mapErr) R.full = false;     // pressed again after a failure: ask again
+  render();
+});
 function stepSlot(d){ const L = mapList(); const i = Math.max(0, L.findIndex(p => pid(p) === mapPid())); const j = i + d; if (j >= 0 && j < L.length) { setPid(pid(L[j])); render(); } }
 $('mPrev').addEventListener('click', () => stepSlot(-1));
 $('mNext').addEventListener('click', () => stepSlot(1));
@@ -889,13 +923,13 @@ function drawMap(){
   svg.classList.toggle('wait', !m || !m.geo);
   if (!m || !m.geo) { if (!svg.firstChild) svg.removeAttribute('viewBox');   /* new county loading: keep the old map so the layout does not shrink */ $('mMsg').textContent = m && m.err ? m.err : '地圖載入中…'; $('mLeg').hidden = true; return; }
   const parts = PARTS[st.c] || [], part = parts.find(p => p.n === st.part);      // part: the one shown enlarged
-  const rain = st.mvar === 'rain', G = m.geo, L = mapList(), cur = L.find(p => pid(p) === mapPid()) || L[0], night = cur ? isNight(cur.s) : false;
+  const rain = st.mvar === 'rain', G = m.geo, L = mapList(), cur = L.find(p => pid(p) === mapPid()) || L[0], field = asField() && !!cur && !!cur.a, night = cur ? isNight(cur.s) : false;
   const box = part ? partBox(G, part) : [0, 0, G.w, G.h];
   svg.setAttribute('viewBox', box.join(' '));
   mapW = svg.clientWidth || 340;
   const px = Math.min(mapW / box[2], (window.innerHeight * 0.72) / box[3]);   // screen pixels per coordinate unit
   const u = v => v / px;                                                // screen pixels to coordinate units
-  let paths = '', edges = '', small = '', top = '', labs = '', frames = '';
+  let paths = '', edges = '', small = '', lines = '', top = '', labs = '', frames = '';
   const specs = [];
   const wind = st.mvar === 'ws';
   let old = false, noWs = 0, noWd = 0, noNum = 0, noMm = 0;   // wind: response without wind fields; townships without a speed, without a direction; wind and rain: with the number left out; rain: without an amount
@@ -913,12 +947,14 @@ function drawMap(){
       if (v && v.ws === undefined) old = true;
       else if (v) { noWs += v.ws == null; noWd += windTo(v.wd) == null; }
     }
-    if (rain) { const k = v ? rainStep(v) : 0; fill = !v ? NOWIND : k ? RSTEPS[k-1][1] : DRY; noMm += !v; }
+    if (rain) { const k = v && !field ? rainStep(v) : 0; fill = !v ? NOWIND : k ? RSTEPS[k-1][1] : DRY; noMm += !v; }
     // Wind and rain colours are read against the legend's steps, so the selected township keeps its own and relies on the outline
     if (v && st.mvar !== 'wx' && !wind && !rain && on) fill = rgb(mix(fill.match(/\d+/g).map(Number), [255,255,255], .18));
-    const el = `<path d="${t.d}" fill="${fill}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on ? 'on' : dense ? 'in' : ''}"><title>${esc(t.n)}${rain ? ` 最大 ${esc(rainTxt(v))}${v ? ' mm' : ''}` : v ? ` ${esc(v.wx || '')} ${nv(v.lo)}–${nv(v.hi)}°C 降雨 ${nv(v.pop,'%')} ${esc(windTxt(v))}`.trimEnd() : ''}</title></path>`;
+    const el = `<path d="${t.d}" fill="${fill}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on && !field ? 'on' : dense ? 'in' : ''}"><title>${esc(t.n)}${rain ? ` 最大 ${esc(rainTxt(v))}${v ? ' mm' : ''}` : v ? ` ${esc(v.wx || '')} ${nv(v.lo)}–${nv(v.hi)}°C 降雨 ${nv(v.pop,'%')} ${esc(windTxt(v))}`.trimEnd() : ''}</title></path>`;
     if (dense) edges += `<path d="${t.d}" class="edge"/>`;      // drawn under the part's townships, so only its outer half shows
-    if (on) top = `<path d="${t.d}" class="rim"/>${el}`; else if (dense) small += el; else paths += el;   // draw the selected township last so neighbours do not cover its white outline; the dark rim sets it off from light colours
+    if (field) lines += `<path d="${t.d}" class="line"/>`;      // the distribution covers the borders of the townships below it
+    if (on) top = `<path d="${t.d}" class="rim"/>${field ? `<path d="${t.d}" class="on line"/>` : el}`;
+    if (on && !field) {} else if (dense) small += el; else paths += el;   // draw the selected township last so neighbours do not cover its white outline; the dark rim sets it off from light colours
     if (t.f) frames += `<rect class="frame" x="${t.f[0]}" y="${t.f[1]}" width="${t.f[2]}" height="${t.f[3]}" rx="${u(6)}"/>`;
     if (!dense || on) specs.push({ t, v, on, dense, r: t.r * px });     // r: room for a label in this area (pixels)
   }
@@ -938,7 +974,7 @@ function drawMap(){
       let mw = 0, mh = 0, mtxt = '', mf = 0;     // mark: width, height, text and its font size
       if (st.mvar === 'wx') { mw = mh = tight ? 15 : 20; }
       else if (wind) { if (v && v.ws !== undefined) { mtxt = v.ws == null ? '—' : sign(v.ws); mf = tight ? 11 : 13.5; mh = tight ? 15 : 20; mw = mh + 2 + tw(mtxt, mf); } }
-      else if (rain) { if (!v || isWet(v)) { mtxt = rainTxt(v); mh = tight ? 11 : 13.5; mw = tw(mtxt, mh); } }   // dry: the name only
+      else if (rain) { if (!v || (!field && isWet(v))) { mtxt = rainTxt(v); mh = tight ? 11 : 13.5; mw = tw(mtxt, mh); } }   // dry: the name only
       else if (v) { mtxt = st.mvar === 't' ? (tight ? `${nv(v.hi)}°` : `${nv(v.lo)}–${nv(v.hi)}°`) : nv(v.pop, '%'); mh = tight ? 11 : 13.5; mw = tw(mtxt, mh); }
       const w = Math.max(mw, tw(name, nf)), h = mh + nf + 2;
       opt.push({ name, nf, mw, mh, mtxt, mf, w, h });
@@ -960,7 +996,7 @@ function drawMap(){
     // Wind mark at (cx, cy), size d: an arrow, or a dot without a direction
     const to = wind && v ? windTo(v.wd) : null;
     const arrow = (cx, cy, d) => `<g transform="translate(${u(cx)} ${u(cy)})">${to == null ? `<circle r="${u(d * .22)}" fill="#fff" stroke="#0f1a24" stroke-width="${u(d * .1)}"/>` : dart(to, u(d / 16), '#fff')}</g>`;
-    const ink = rain && v && r > Math.max(w, h) / 2 && [1, 2, 7, 8, 9, 17].includes(rainStep(v)) ? ' ink' : '';   // dark letters on the light colours, where the label stays inside the area
+    const ink = rain && !field && v && r > Math.max(w, h) / 2 && [1, 2, 7, 8, 9, 17].includes(rainStep(v)) ? ' ink' : '';   // dark letters on the light colours, where the label stays inside the area
     if (line) {
       if (mtxt) noNum++;
       labs += `<g class="lab${ink}">${wind && mtxt ? arrow(x - w/2 + 6, y, 12) : ''}<text x="${u(x - w/2 + (wind && mtxt ? 14 : 0))}" y="${u(y + nf * .36)}" font-size="${u(nf)}" stroke-width="${u(3)}">${esc(name)}</text></g>`;
@@ -972,12 +1008,16 @@ function drawMap(){
     else if (mtxt) mark = `<text x="${u(x)}" y="${u(top0 + mh * .85)}" font-size="${u(mh)}" text-anchor="middle" stroke-width="${u(3)}">${esc(mtxt)}</text>`;
     labs += `<g class="lab${on ? ' on' : ''}${ink}">${mark}<text x="${u(x)}" y="${u(top0 + mh + nf * .95)}" font-size="${u(nf)}" text-anchor="middle" stroke-width="${u(3)}">${esc(name)}</text></g>`;
   }
-  svg.innerHTML = paths + edges + small + top + frames + labs;
+  const R = RAIN.get(st.c), F = field ? fieldSvg(G, cur.a) : null, block = t => !part && !!partOf(st.c, t.n);
+  svg.innerHTML = !F ? paths + edges + small + lines + top + frames + labs
+    : F.defs + F.dim + paths + F.over(G.towns.filter(t => !block(t) && (!part || part.towns.includes(t.n))), 'rm') + edges + small + F.over(G.towns.filter(block), 'rb') + lines + top + frames + labs;
   $('mZoom').innerHTML = part ? `<button type="button" data-p="">‹ 回${esc(st.c)}</button>`
     : parts.map(p => `<button type="button" data-p="${p.n}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="M10.8 10.8 14.5 14.5M7 4.8v4.4M4.8 7h4.4"/></svg>放大${p.n} ${p.towns.length} 區</button>`).join('');
-  svg.setAttribute('aria-label', `${st.c}${part ? part.n : ''}各鄉鎮市區${cur ? (rain ? rainName(cur) : periodName(cur)) : ''}預報${rain ? '雨量' : ''}地圖`);
-  const missing = G.towns.filter(t => (!part || part.towns.includes(t.n)) && !mapTown(m, t.n)).length, R = RAIN.get(st.c);
-  $('mMsg').textContent = rain ? (!cur ? (!R || (!R.d && !R.err) ? '雨量預報載入中…' : R.err || '目前沒有讀得到的雨量預報。') : noMm ? `有 ${noMm} 個鄉鎮沒有這個時段的雨量資料（灰色，標 —）。` : '')
+  svg.setAttribute('aria-label', `${st.c}${part ? part.n : ''}各鄉鎮市區${cur ? (rain ? rainName(cur) : periodName(cur)) : ''}預報${rain ? '雨量' : ''}${field ? '分布' : ''}地圖`);
+  const missing = G.towns.filter(t => (!part || part.towns.includes(t.n)) && !mapTown(m, t.n)).length;
+  $('mMsg').textContent = rain ? (!cur ? (!R || (!R.d && !R.err) ? '雨量預報載入中…' : R.err || '目前沒有讀得到的雨量預報。')
+    : asField() && !field ? (R.mapErr || (R.full && R.done ? '雨量分布還沒準備好，請過幾分鐘按右上的 ↻ 再看。' : '雨量分布載入中…'))
+    : noMm ? `有 ${noMm} 個鄉鎮沒有這個時段的雨量資料（灰色，標 —）。` : field && cur.a.some(a => a.none) ? '灰色的地方沒有資料。' : '')
     : !m.fc ? (m.err || '鄉鎮預報載入中…') : old ? '風的預報還沒準備好，請過幾分鐘按右上的 ↻ 再看。'
     : (missing ? `有 ${missing} 個鄉鎮沒有對到預報資料。` : '') + (noWs ? `有 ${noWs} 個鄉鎮沒有風速預報（灰色）。` : '');
   $('mMsg').hidden = !$('mMsg').textContent;
@@ -985,7 +1025,7 @@ function drawMap(){
   leg.classList.toggle('steps', wind); leg.classList.toggle('mm', rain);
   if (rain) {
     leg.hidden = !cur;
-    leg.innerHTML = `<div>${RSTEPS.map(s => `<i style="background:${s[1]}"></i>`).join('')}${RSTEPS.map(s => `<span>${s[0]}</span>`).join('')}</div><span class="all">數字是區內最大雨量（mm），顏色和分級同氣象署定量降水預報圖${noNum ? '。太擠的地方不標數字，看顏色或點一下' : ''}</span>`;
+    leg.innerHTML = `<div>${RSTEPS.map(s => `<i style="background:${s[1]}"></i>`).join('')}${RSTEPS.map(s => `<span>${s[0]}</span>`).join('')}</div><span class="all">${field ? `顏色是各地的雨量（mm），${cur && cur.k === 'map' ? '依氣象署定量降水預報圖的分級重新繪製' : `由氣象署${cur && cur.k === 'radar' ? '雷達外延' : '每 6 小時預報'}的網格繪製，分級同定量降水預報圖`}。不到 0.5 mm 不上色` : '數字是區內最大雨量（mm），顏色和分級同氣象署定量降水預報圖'}${noNum && !field ? '。太擠的地方不標數字，看顏色或點一下' : ''}</span>`;
   }
   else if (wind) {
     leg.hidden = !m.fc || old;
@@ -1494,7 +1534,7 @@ function render(){
     $('sumTxt').textContent = summary(t);
   }
 
-  if (st.tab === 'fc' && st.view !== 'home') { if (!RAIN.has(st.c)) loadRain(st.c); drawRain(); }
+  if (st.tab === 'fc' && st.view !== 'home') { const R = RAIN.get(st.c), full = asField(); if (!R || (full && !R.full)) loadRain(st.c, full); drawRain(); }
 
   /* Summary */
   $('ovTitle').textContent = `${st.c}天氣概況`;
@@ -1518,6 +1558,8 @@ function render(){
     const k = L.findIndex(p => pid(p) === mapPid()), cur = L[k];
     $('mTime').innerHTML = L.map(p => `<option value="${esc(pid(p))}">${rain ? `${rainName(p)} ${periodTime(p)}` : `${periodName(p)} ${md(p.s)}`}</option>`).join('');
     $('mTime').value = mapPid() || ''; $('mVar').value = st.mvar;
+    $('mMode').hidden = !rain;
+    for (const b of $('mMode').children) { b.classList.toggle('on', b.dataset.m === st.rmode); b.setAttribute('aria-pressed', b.dataset.m === st.rmode); }
     $('mPrev').disabled = k <= 0; $('mNext').disabled = k < 0 || k >= L.length - 1;
     $('mCap').innerHTML = cur && rain ? `累積雨量：<b>${md(cur.s)}(${wk(cur.s)}) ${periodTime(cur)}</b> · ${cur.k === 'radar' ? '雷達外延' : `${hm(cur.issued)} 發布`}` : cur ? `預測：<b>${md(cur.s)}(${wk(cur.s)}) ${dayPart(cur.s)}</b>` : '';
     drawMap();

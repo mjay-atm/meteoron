@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { RainForecast, decodePng, gridTowns, mapAmount, readDigit, readMap, readRadar, readTyphoon, unpack } from "../src/rain.js";
+import { RainForecast, areas, decodePng, gridTowns, mapAmount, readDigit, readMap, readRadar, readTyphoon, unpack } from "../src/rain.js";
 import { POINTS, ZONES } from "../src/rain-points.js";
+import { outline } from "../src/contours.js";
 import { _resetForTests } from "../src/api.js";
 import worker from "../src/index.js";
 
@@ -145,23 +146,89 @@ test("grid: largest and average of the points, with TWD67 grid positions", () =>
   assert.ok(gap["桃園市"]["中壢區"]);
 });
 
-test("radar: -99 is no rain only where the radar has data", () => {
+test("radar: -99 is no rain only where the radar has data", async () => {
   const t = NOON, east = (lon) => lon > 120.6;
-  const r = readRadar(radar(t, (lon) => (lon > 121.4 ? 3 : -99)), radar(t, (lon) => (east(lon) ? 0 : -1)));
+  const r = await readRadar(radar(t, (lon) => (lon > 121.4 ? 3 : -99)), radar(t, (lon) => (east(lon) ? 0 : -1)));
   assert.deepEqual([r.s, r.e], ["2026-12-24T12:00:00+08:00", "2026-12-24T13:00:00+08:00"]);
   assert.deepEqual(r.towns["宜蘭縣"]["宜蘭市"], [3, 3, 3, 3]);
   assert.deepEqual(r.towns["桃園市"]["新屋區"], [0, 0, 0, 0]);
   assert.equal(r.towns["金門縣"]["金城鎮"], null);
-  assert.throws(() => readRadar(radar(t, () => 0), radar(t, () => 0, 0.5)), /do not match/);
-  assert.throws(() => readRadar(radar(t, () => 0), radar(t - 2 * HOUR, () => 0)), /do not match/);
+  await assert.rejects(readRadar(radar(t, () => 0), radar(t, () => 0, 0.5)), /do not match/);
+  await assert.rejects(readRadar(radar(t, () => 0), radar(t - 2 * HOUR, () => 0)), /do not match/);
 });
 
-test("typhoon: read while its period lasts, ignored once it is over", () => {
-  const y = readTyphoon(typhoon(NOON, NOON + 3 * HOUR, 12.34), NOON);
+test("typhoon: read while its period lasts, ignored once it is over", async () => {
+  const y = await readTyphoon(typhoon(NOON, NOON + 3 * HOUR, 12.34), NOON);
   assert.deepEqual([y.s, y.towns["臺東縣"]["綠島鄉"]], ["2026-12-24T15:00:00+08:00", [12.3, 12.3, 12.3, 12.3]]);
-  assert.equal(readTyphoon(typhoon(NOON - 90 * HOUR, NOON - 80 * HOUR, 5), NOON).towns, null);
+  assert.equal((await readTyphoon(typhoon(NOON - 90 * HOUR, NOON - 80 * HOUR, 5), NOON)).towns, null);
   const odd = typhoon(NOON, NOON, 1); odd.cwaopendata.Dataset.Contents.ContentDescription = "260行 X 260列";
-  assert.throws(() => readTyphoon(odd, NOON), /unexpected typhoon grid/);
+  await assert.rejects(readTyphoon(odd, NOON), /unexpected typhoon grid/);
+});
+
+/** The closed outlines of a path, as lists of [x, y] */
+const rings = (path) => [...path.matchAll(/M(-?\d+) (-?\d+)l([^z]*)z/g)].map(([, x, y, rest]) => {
+  const v = rest.match(/-?\d+/g).map(Number), ring = [[+x, +y]];
+  for (let i = 0; i < v.length; i += 2) ring.push([ring.at(-1)[0] + v[i], ring.at(-1)[1] + v[i + 1]]);
+  return ring;
+});
+/** Whether a point lies inside a path, by the even-odd rule that the page fills with */
+const inside = (list, x, y) => list.reduce((odd, ring) => {
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) if ((ring[i][1] > y) !== (ring[j][1] > y) && x < ((ring[j][0] - ring[i][0]) * (y - ring[i][1])) / (ring[j][1] - ring[i][1]) + ring[i][0]) odd = !odd;
+  return odd;
+}, false);
+/** The class drawn at a place: the highest one whose outline holds it */
+const drawn = ({ t, d }) => {
+  const paths = Object.entries(d).map(([k, path]) => [Number(k), rings(path)]);
+  return (lon, lat) => Math.max(0, ...paths.filter(([, list]) => inside(list, (lon - t[0]) / t[1], (lat - t[2]) / t[3])).map(([k]) => k));
+};
+const FROM = [0, 0.5, 1, 2, 5, 10, 15, 20, 30, 40, 50, 70, 90, 110, 130, 150, 200, 300]; // mm per class
+
+test("outlines: closed, with holes, cut where the value is reached, small ones left out", () => {
+  const grid = (rows) => [rows.flat(), rows[0].length, rows.length];
+  const ring = grid([[0, 0, 0, 0, 0], [0, 1, 1, 1, 0], [0, 1, 0, 1, 0], [0, 1, 1, 1, 0], [0, 0, 0, 0, 0]]);
+  const list = rings(outline(...ring, 1, { steps: true, scale: 10 }));
+  assert.equal(list.length, 2, "the area and its hole");
+  assert.deepEqual([inside(list, 10, 20), inside(list, 20, 20), inside(list, 2, 2)], [true, false, false]);
+  // Halfway between classes; for amounts, where the straight line between two points reaches the level
+  const peak = grid([[0, 0, 0], [0, 8, 0], [0, 0, 0]]);
+  const right = (path) => Math.max(...rings(path)[0].map((p) => p[0]));
+  assert.equal(right(outline(...peak, 2, { steps: true, scale: 100 })), 150);
+  assert.equal(right(outline(...peak, 2, { scale: 100 })), 175);
+  assert.equal(outline(...peak, 9), "");
+  assert.equal(outline(...peak, 2, { minArea: 5 }), "");
+  // Two points that touch at a corner: one area when the middle between them reaches the level, else two
+  const corner = grid([[0, 0, 0, 0], [0, 4, 1, 0], [0, 1, 4, 0], [0, 0, 0, 0]]);
+  assert.deepEqual([2, 3].map((level) => rings(outline(...corner, level, { scale: 100 })).length), [1, 2]);
+});
+
+test("distribution: the areas drawn for a county show the class read at the points of its townships", async () => {
+  const m = await readMap(PNG, Date.parse(PUBLISHED));
+  for (const [county, parts] of [["臺北市", 1], ["臺東縣", 1], ["連江縣", 4]]) { // the maps draw the islands of 連江縣 apart
+    const list = await areas(m.field, county);
+    assert.equal(list.length, parts);
+    for (const [town, text] of Object.entries(POINTS[county])) {
+      const { zone, runs } = unpack(text), [a, b, c, d] = ZONES[zone], at = drawn(list.find((x) => x.towns.includes(town))), count = Array(FROM.length).fill(0);
+      for (let r = 0; r < runs.length; r += 3) for (let x = runs[r + 1]; x < runs[r + 1] + runs[r + 2]; x++) count[at((x - b) / a, (runs[r] - d) / c)]++;
+      const largest = FROM.indexOf(m.towns[county][town][0]);
+      assert.ok(count[largest] > 0, `${town}: its largest class is drawn`);
+      // Under a border line the class comes from beside it, so a neighbour's higher class can reach a few points
+      assert.ok(count.slice(largest + 1).every((n) => n < 10), `${town}: ${count}`);
+    }
+  }
+});
+
+test("distribution: grids are drawn at the same place as the townships' amounts, with the places without data apart", async () => {
+  const r = await readRadar(radar(NOON, (lon) => (lon > 121.3 ? 3 : -99), 0.125), radar(NOON, (lon) => (lon > 120.6 ? 0 : -1), 0.125));
+  const [coast] = await areas(r.field, "宜蘭縣"), at = drawn(coast);
+  assert.deepEqual([at(121.75, 24.75), at(121.33, 24.6)], [3, 2], "3 mm; less between 0 at 121.25 and 3 at 121.375");
+  assert.equal(coast.none, undefined);
+  for (const a of await areas(r.field, "金門縣")) {
+    assert.deepEqual(a.d, {});
+    const [lon, lat] = a.towns.includes("烏坵鄉") ? [119.45, 24.99] : [118.35, 24.45];
+    assert.ok(inside(rings(a.none), (lon - a.t[0]) / a.t[1], (lat - a.t[2]) / a.t[3]), `${a.towns}`);
+  }
+  const y = await readTyphoon(typhoon(NOON, NOON + 3 * HOUR, 12.34), NOON), [first] = await areas(y.field, "臺東縣");
+  assert.equal(drawn(first)(121.1, 22.8), 5);
 });
 
 /** The Durable Object with mocked files: name -> () => Response; anything else is 404 */
@@ -174,7 +241,7 @@ function setup(files) {
     return etag && init.headers["If-None-Match"] === etag ? new Response(null, { status: 304 }) : res;
   };
   const storage = { get: async (k) => saved.get(k), put: async (k, v) => { saved.set(k, structuredClone(v)); } };
-  return { calls, make: () => new RainForecast({ storage }) };
+  return { calls, saved, make: () => new RainForecast({ storage }) };
 }
 const png = (etag = "a", published = PUBLISHED) => () => new Response(PNG, { headers: { ETag: etag, "Last-Modified": published } });
 const over = () => Response.json(typhoon(NOON - 90 * HOUR, NOON - 80 * HOUR, 5), { headers: { ETag: "old" } });
@@ -183,7 +250,7 @@ const all = { "F-C0035-015.png": png(), "F-C0035-017.png": png(), "F-C0035-023.p
 const quiet = async (run) => { const real = console.error, log = []; console.error = (x) => log.push(JSON.stringify(x)); try { return { value: await run(), log: log.join("\n") }; } finally { console.error = real; } };
 
 test("Durable Object: periods in order, each file worked through once, ended periods dropped", async () => {
-  const { calls, make } = setup(all), rain = make();
+  const { calls, saved, make } = setup(all), rain = make();
   await rain.refresh(NOON);
   const d = rain.forecast("花蓮縣", NOON);
   assert.deepEqual(d.periods.map((p) => [p.k, p.s]), [["radar", "2026-12-24T12:00:00+08:00"], ["map", "2026-12-25T20:00:00+08:00"]], "the same period from four files is listed once");
@@ -196,6 +263,11 @@ test("Durable Object: periods in order, each file worked through once, ended per
   const next = make();
   await next.refresh(NOON);
   assert.deepEqual(next.forecast("花蓮縣", NOON).periods[1], d.periods[1]);
+  // Results stored by an older version, without the distribution, are worked out again although the file is unchanged
+  for (const f of saved.values()) { delete f.format; delete f.field; }
+  const later = make();
+  await later.refresh(NOON);
+  assert.deepEqual(later.forecast("花蓮縣", NOON).periods[1], d.periods[1]);
 });
 
 test("Durable Object: a source that fails keeps its last result and does not affect the others", async () => {
@@ -234,7 +306,11 @@ test("/api/rain: one county per request, cached; failures and unknown names are 
   const d = await res.json(), hour = d.periods.find((p) => p.k === "radar");
   assert.equal(d.county, "桃園市");
   assert.deepEqual([Object.keys(hour.v).length, hour.v["中壢區"]], [13, [1.5, 1.5, 1.5, 1.5]]);
+  assert.deepEqual(Object.keys(hour).sort(), ["e", "issued", "k", "s", "v"], "without the distribution unless asked for");
   const n = calls.length;
+  const full = (await (await get(`/api/rain?county=${encodeURIComponent("桃園市")}&map=1`, env)).json()).periods.find((p) => p.k === "radar");
+  assert.deepEqual(Object.keys(full).sort(), ["a", "e", "issued", "k", "s", "v"]);
+  assert.deepEqual([full.a.length, full.a[0].towns.length, Object.keys(full.a[0].d), drawn(full.a[0])(121.2, 24.9)], [1, 13, ["1", "2"], 2]);
   assert.equal((await get(`/api/rain?county=${encodeURIComponent("臺北市")}`, env)).status, 200);
   assert.equal(calls.length, n, "another county needs no new look at the files");
   assert.equal((await get("/api/rain?county=x", env)).status, 400);
