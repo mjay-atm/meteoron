@@ -15,7 +15,6 @@ import {
   normalizeCounty, normalizeName, parseStations, parseCountyHazards, parseHazardDetails,
   parseTownAlerts, parseCounty36h, distanceKm, round,
 } from "./cwa.js";
-import { countyWarning, levelRank } from "./warning-text.js";
 import { stationHistory } from "./archive.js";
 import { rainForecast } from "./rain.js";
 
@@ -250,18 +249,22 @@ export function _resetForTests() { memory.clear(); hits.clear(); inflight.clear(
 
 // ===================== Nationwide overview =====================
 
+/** Warnings with a lamp colour per township: heavy rain, low temperature, high temperature, strong wind on land */
+const TOWN_ALERTS = ["W-C0033-003", "W-C0033-004", "W-C0033-005", "W-C0033-006"];
+const LAMPS = ["黃色", "橙色", "紅色"]; // lowest first
+
 export async function buildOverview(env, ctx) {
-  const [week, p36, warn, warnDetail, cold, heat, obs] = await Promise.allSettled([
+  const [week, p36, warn, warnDetail, obs, ...townAlerts] = await Promise.allSettled([
     cwaFetch(env, ctx, "F-D0047-091", { ElementName: WEEK_ELEMENTS }, 600),
     cwaFetch(env, ctx, "F-C0032-001", {}, 600),
     cwaFetch(env, ctx, "W-C0033-001", {}, 120),
     cwaFetch(env, ctx, "W-C0033-002", {}, 120),
-    cwaFetch(env, ctx, "W-C0033-004", {}, 120),
-    cwaFetch(env, ctx, "W-C0033-005", {}, 120),
     stationList(env, ctx),
+    ...TOWN_ALERTS.map((id) => cwaFetch(env, ctx, id, {}, 120)),
   ]);
   if (week.status !== "fulfilled") throw week.reason;
-  for (const [name, r] of Object.entries({ p36, warn, warnDetail, cold, heat })) if (r.status !== "fulfilled") logFailure(`overview:${name}`, r.reason);
+  const alerts = Object.fromEntries(TOWN_ALERTS.map((id, i) => [id, townAlerts[i]]));
+  for (const [name, r] of Object.entries({ p36, warn, warnDetail, ...alerts })) if (r.status !== "fulfilled") logFailure(`overview:${name}`, r.reason);
 
   const weekByCounty = parseWeek(week.value);
   const p36ByCounty = {};
@@ -274,25 +277,22 @@ export async function buildOverview(env, ctx) {
         .map((h) => ({ name: `${h.phenomena}${h.significance || ""}`, start: toIso(h.start), end: toIso(h.end) }));
     }
   }
-  const warnText = {}, warnAreas = {}; // by warning name: CWA's text for all counties, and the areas it affects
+  const warnText = {}; // by warning name: CWA's text for all counties
   if (warnDetail.status === "fulfilled") {
     for (const d of parseHazardDetails(warnDetail.value)) {
       const names = d.hazards.map((h) => `${h.phenomena || ""}${h.significance || ""}`).filter(Boolean);
       if (d.description) names.push(d.description);
       const summary = summarizeWarning(d.text);
-      const areas = d.hazards.flatMap((h) => h.areas.map((a) => ({ name: normalizeName(a), level: /雨$/.test(h.phenomena || "") ? h.phenomena : null })));
-      for (const n of names) if (summary && !warnText[n]) { warnText[n] = { text: summary, issued: d.issue_time, end: d.end }; warnAreas[n] = areas; }
+      for (const n of names) if (summary && !warnText[n]) warnText[n] = { text: summary, issued: d.issue_time, end: d.end };
     }
   }
-  for (const [county, list] of Object.entries(warnByCounty)) {
-    for (const w of list) if (warnText[w.name]) Object.assign(w, countyWarning(warnText[w.name].text, county, warnAreas[w.name]));
-  }
-  for (const r of [cold, heat]) {
-    if (r.status !== "fulfilled") continue;
-    const alerts = parseTownAlerts(r.value);
-    for (const a of alerts) warnText[a.name] ??= { text: a.text, end: a.end };
-    for (const [county, list] of Object.entries(townWarnings(alerts))) {
-      warnByCounty[county] = [...(warnByCounty[county] || []).filter((w) => !list.some((x) => x.name === w.name)), ...list];
+  const byTown = townAlerts.flatMap((r) => (r.status === "fulfilled" ? parseTownAlerts(r.value) : []));
+  for (const a of byTown) warnText[a.name] ??= { text: a.text, end: a.end };
+  for (const [county, list] of Object.entries(townWarnings(byTown))) {
+    const all = (warnByCounty[county] ??= []);
+    for (const w of list) {
+      const i = all.findIndex((x) => x.name === w.name);
+      if (i < 0) all.push(w); else all[i] = w; // the same warning, with its townships
     }
   }
   const stations = obs.status === "fulfilled" ? obs.value : [];
@@ -380,7 +380,7 @@ export function toIso(s) {
   return str.replace(" ", "T") + "+08:00";
 }
 
-/** From the advisory text, keep only the summary section (概述), in full: a cut could drop some counties */
+/** From the advisory text, keep only the summary section (概述), in full */
 export function summarizeWarning(text) {
   if (!text) return null;
   const first = String(text).trim().split(/\n\s*\n/)[0].trim();
@@ -389,13 +389,11 @@ export function summarizeWarning(text) {
 
 /**
  * Warnings per county from the township alerts of parseTownAlerts:
- * { name, start, end, text, lamp, levels: [{ lamp, start, end, towns }] }, highest lamp first.
+ * { name, start, end, lamp, levels: [{ lamp, start, end, towns }] }, with the county's highest lamp first in levels.
  */
 export function townWarnings(alerts) {
   const out = {};
-  const warnings = Map.groupBy(alerts, (a) => `${a.name}|${a.text}`);
-  for (const list of warnings.values()) {
-    const { name, text } = list[0];
+  for (const list of Map.groupBy(alerts, (a) => a.name).values()) {
     for (const county of new Set(list.flatMap((a) => a.places.map((p) => p.county)))) {
       const levels = [];
       for (const a of list) {
@@ -405,13 +403,9 @@ export function townWarnings(alerts) {
         if (same) same.towns = [...new Set([...same.towns, ...towns])];
         else levels.push({ lamp: a.lamp, start: a.start, end: a.end, towns });
       }
-      levels.sort((a, b) => levelRank(b.lamp) - levelRank(a.lamp));
+      levels.sort((a, b) => LAMPS.indexOf(b.lamp) - LAMPS.indexOf(a.lamp));
       const byTime = (key) => levels.map((l) => l[key]).sort((a, b) => Date.parse(a) - Date.parse(b));
-      (out[county] ??= []).push({
-        name, start: byTime("start")[0], end: byTime("end").at(-1),
-        ...countyWarning(text, county, levels.map((l) => ({ name: county, level: l.lamp }))),
-        levels,
-      });
+      (out[county] ??= []).push({ name: list[0].name, start: byTime("start")[0], end: byTime("end").at(-1), lamp: levels[0].lamp, levels });
     }
   }
   return out;

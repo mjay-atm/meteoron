@@ -1,7 +1,5 @@
 // Mocked CWA responses (field layout matches real CWA data fetched 2026-12-22)
 // Times are generated on 3-hour boundaries in Taiwan time
-import { texts } from "./warning-samples.mjs";
-
 export const H = 3600e3;
 export const start3h = (() => { const tw = Date.now() + 8 * H; return tw - (tw % (3 * H)) - 8 * H; })();
 export const tIso = (ms) => new Date(ms + 8 * H).toISOString().replace(/\.\d+Z$/, "+08:00");
@@ -48,6 +46,13 @@ const station = (name, county, town, lat, lon, t) => ({
     DailyExtreme: { DailyHigh: { TemperatureInfo: { AirTemperature: "20.5", Occurred_at: { DateTime: tIso(start3h - 2 * H) } } }, DailyLow: { TemperatureInfo: { AirTemperature: "15.2", Occurred_at: { DateTime: tIso(start3h - 10 * H) } } } } },
 });
 
+/** Texts issued by CWA: strong wind on 2026-10-23 (373 characters), low temperature on 2026-12-24, high temperature on 2026-10-24 */
+export const texts = {
+  wind: "颱風及其外圍環流影響，23日晚上至24日清晨基隆市、新北市、宜蘭縣局部地區有平均風12級以上或陣風14級以上發生的機率(紅色燈號)，臺北市、桃園市、新竹市、新竹縣、苗栗縣、臺中市、南投縣、彰化縣、雲林縣、嘉義縣、臺南市、屏東縣、花蓮縣、臺東縣(含蘭嶼、綠島)、澎湖縣、連江縣局部地區有平均風9級以上或陣風11級以上發生的機率(橙色燈號)，嘉義市、高雄市、金門縣局部地區有平均風6級以上或陣風8級以上發生的機率(黃色燈號)；24日白天起風力稍減，屏東縣、蘭嶼、綠島、連江縣局部地區仍有平均風9級以上或陣風11級以上發生的機率(橙色燈號)，基隆市、新北市、桃園市、新竹市、新竹縣、苗栗縣、臺中市、南投縣、彰化縣、雲林縣、嘉義縣、臺南市、高雄市、宜蘭縣、花蓮縣、臺東縣局部地區有平均風6級以上或陣風8級以上發生的機率(黃色燈號)，請嚴加防範。",
+  cold: "25日寒流南下，中部以北及東北部天氣明顯轉冷，26日、27日寒流影響，各地天氣非常寒冷；25日晚起至26日臺中以北、宜蘭局部地區有持續10度左右或以下氣溫(橙色燈號)發生的機率，彰化至臺南、南投及花蓮局部地區及金門有10度左右或以下氣溫、連江有6度左右氣溫(黃色燈號)發生的機率。",
+  heat: "颱風外圍環流沉降影響，花蓮縣及臺東縣已有焚風發生，今(24)日臺東縣為橙色燈號，有38度極端高溫出現的機率；花蓮縣為黃色燈號，請注意。",
+};
+
 /** A CAP file with one entry per level: [lamp colour, ...township names]; `more` replaces fields of every entry */
 export const townAlert = (headline, description, start, end, levels, more = {}) => ({ success: "true", records: { info: levels.map(([lamp, ...towns]) => ({
   language: "zh-TW", urgency: "Future", effective: tIso(start), onset: tIso(start), expires: tIso(end), headline, description,
@@ -71,9 +76,11 @@ export const samples = {
   "W-C0033-002": { success: "true", records: { record: [{ datasetInfo: { datasetDescription: "陸上強風特報", validTime: { startTime: "2026-12-22 04:18:00", endTime: "2026-12-22 23:00:00" }, issueTime: "2026-12-22 04:18:00" },
     contents: { content: { contentLanguage: "zh-TW", contentText: "\n   一、概述：東北風偏強，屏東縣局部地區有平均風6級以上的機率(黃色燈號)，請注意。\n\n二、注意(警戒)事項\n黃色燈號：注意！\n  " } },
     hazardConditions: { hazards: { hazard: [{ info: { language: "zh-TW", phenomena: "陸上強風", significance: "特報", affectedAreas: { location: [{ locationName: "恆春半島" }] } } }] } } }] } },
-  // Low temperature: in force until tomorrow. High temperature: over since October, still online as CWA leaves it.
-  "W-C0033-004": townAlert("低溫特報", texts.cold.text, start3h, start3h + 24 * H, [["橙色", "桃園市桃園區"], ["橙色", "桃園市中壢區"], ["黃色", "桃園市大溪區", "臺北市信義區"]]),
-  "W-C0033-005": townAlert("高溫資訊", texts.heat.text, Date.parse("2026-10-24T14:22:00+08:00"), Date.parse("2026-10-24T17:00:00+08:00"), [["橙色", "臺東縣關山鎮"], ["黃色", "桃園市桃園區"]]),
+  // Heavy rain: lifted. Low temperature: in force until tomorrow. High temperature: over since October, still online. Strong wind: none.
+  "W-C0033-003": townAlert("解除大雨特報", "由於降雨趨於緩和，發生大雨的機率降低，故解除大雨特報。", start3h, start3h + 24 * H, [["黃色", "桃園市"]], { urgency: "Past" }),
+  "W-C0033-004": townAlert("低溫特報", texts.cold, start3h, start3h + 24 * H, [["橙色", "桃園市桃園區"], ["橙色", "桃園市中壢區"], ["黃色", "桃園市大溪區", "臺北市信義區"]]),
+  "W-C0033-005": townAlert("高溫資訊", texts.heat, Date.parse("2026-10-24T14:22:00+08:00"), Date.parse("2026-10-24T17:00:00+08:00"), [["橙色", "臺東縣關山鎮"], ["黃色", "桃園市桃園區"]]),
+  "W-C0033-006": { success: "true", records: { info: [] } },
   "O-A0001-001": { success: "true", records: { Station: [
     station("桃園", "桃園市", "桃園區", 24.992425, 121.323172, 20.3),
     station("中德", "桃園市", "桃園區", 24.98, 121.30, 19.1),
