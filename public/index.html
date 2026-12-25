@@ -925,13 +925,13 @@ function windMark(n, to, f, on){
   const line = n < 6 ? (on ? '#fff' : '#b5c6d4') : n < 8 ? fill : '#ffc9c2', lw = n < 6 ? 1.3 : .8;   // the light edge keeps the deep reds visible
   return to == null ? `<circle r="${(d*.3).toFixed(1)}" fill="${fill}" stroke="${line}" stroke-width="${lw}"/>` : dart(to, (d/16).toFixed(3), fill, line, (lw*16/d).toFixed(2));
 }
-/* Key of the marks on the chart: only the levels and gaps it shows */
+/* Key of the marks on the chart: 平均風 first, as the levels are average wind and not gusts, then only the levels and gaps it shows */
 function windLegend(P){
   const by = new Map(), add = (k, txt, mark) => { if (!by.has(k)) by.set(k, { mark, txt: new Set() }); by.get(k).txt.add(txt); };
   for (const p of [...P].sort((a, b) => a.n - b.n)) if (p.n != null) add(p.n < 6 ? 5 : Math.min(p.n, 12), p.n < 6 ? '5 級以下' : sign(p.bf), windMark(p.n, 0, 1));
   if (P.some(p => p.n != null && p.to == null)) add('dir', '沒有風向', windMark(0, null, 1));
   if (P.some(p => p.n == null)) add('lv', '沒有風級', windMark(null, null, 1));
-  return [...by].map(([k, x]) => `<span><svg viewBox="-12 -12 24 24" aria-hidden="true">${x.mark}</svg>${esc([...x.txt].join('、'))}${k > 5 ? ' 級' : ''}</span>`).join('') + '<span>箭頭指向風吹去的方向</span>';
+  return '<span>平均風</span>' + [...by].map(([k, x]) => `<span><svg viewBox="-12 -12 24 24" aria-hidden="true">${x.mark}</svg>${esc([...x.txt].join('、'))}${k > 5 ? ' 級' : ''}</span>`).join('') + '<span>箭頭指向風吹去的方向</span>';
 }
 const BASE = '#3d5f85', BASE_ON = '#6fa8dc';
 
