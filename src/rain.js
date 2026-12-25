@@ -12,8 +12,12 @@
  * of its points; the average of its points is given beside it. So a township smaller than a grid cell still gets a
  * value, and a cell that only touches a township counts for no more than it adds there.
  *
+ * The distribution itself is kept too (class or amount per point) and handed out per county as outlines, which the page
+ * draws in its own way.
+ *
  * Whatever cannot be read with certainty is left out, never estimated. The files are public and need no key.
  */
+import { outline } from "./contours.js";
 import { UserError } from "./cwa.js";
 import { POINTS, ZONES } from "./rain-points.js";
 
@@ -55,6 +59,26 @@ function perTown(value) {
 
 const tenth = (v) => Math.round(v * 10) / 10;
 
+/** The county's townships by zone, with the box around their points: [{ zone, towns, box: [left, top, right, bottom] }] */
+function zonesOf(county) {
+  const out = [];
+  for (const [town, text] of Object.entries(POINTS[county] || {})) {
+    const { zone, runs } = unpack(text);
+    let z = out.find((o) => o.zone === zone);
+    if (!z) out.push(z = { zone, towns: [], box: [Infinity, Infinity, -Infinity, -Infinity] });
+    z.towns.push(town);
+    for (let r = 0; r < runs.length; r += 3) {
+      z.box = [Math.min(z.box[0], runs[r + 1]), Math.min(z.box[1], runs[r]), Math.max(z.box[2], runs[r + 1] + runs[r + 2] - 1), Math.max(z.box[3], runs[r])];
+    }
+  }
+  // Room around the townships: the page's map has a margin of 2.4 %
+  for (const z of out) { const m = Math.ceil(Math.max(z.box[2] - z.box[0], z.box[3] - z.box[1]) * 0.05) + 3; z.box = [z.box[0] - m, z.box[1] - m, z.box[2] + m, z.box[3] + m]; }
+  return out;
+}
+
+const deflated = async (bytes) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+const inflated = async (bytes) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+
 // ===================== 12-hour maps =====================
 
 const WIDTH = 1245, HEIGHT = 1500;
@@ -69,6 +93,7 @@ const NEAR = 8; // largest difference per channel from a class colour; the edge 
 const DARK = 110; // border lines are black, with a shaded rim one pixel wide; the darkest class colour is 153
 // In the rim a shaded colour can look like another class: the background like 0.5 to 1 mm, red and purple like their darker neighbours
 const SHADES = new Set([1, 12, 13, 14, 15]);
+const NONE = 255;
 const MIN_POINTS = 3; // points a class needs before it can be the largest, about 0.25 km²: a stray pixel cannot set the value
 // The colour bar with its numbers is the same in every map, so any change of colours or amounts shows here
 const BAR = { box: [1070, 685, 1200, 1470], sha256: "d2d572686c9cd3261a98160f32d0371c" };
@@ -196,12 +221,14 @@ export async function readMap(bytes, published) {
   for (let y = 1; y < HEIGHT - 1; y++) for (let x = 1; x < WIDTH - 1; x++) {
     if (top(x, y) < DARK) for (let j = -WIDTH; j <= WIDTH; j += WIDTH) { const k = y * WIDTH + x + j; line[k - 1] = line[k] = line[k + 1] = 1; }
   }
-  const known = new Map();
-  const classOf = (i) => {
-    const key = (px[i] << 16) | (px[i + 1] << 8) | px[i + 2];
-    if (!known.has(key)) known.set(key, COLOURS.findIndex((c) => Math.abs(c[0] - px[i]) <= NEAR && Math.abs(c[1] - px[i + 1]) <= NEAR && Math.abs(c[2] - px[i + 2]) <= NEAR));
-    return known.get(key);
-  };
+  // Class of every pixel; NONE for a blend, a line, and beside a line for the classes that a shaded colour can imitate
+  const classes = new Uint8Array(WIDTH * HEIGHT), known = new Map();
+  for (let y = 0, n = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++, n++) {
+    const i = at(x, y), key = (px[i] << 16) | (px[i + 1] << 8) | px[i + 2];
+    let k = known.get(key);
+    if (k === undefined) known.set(key, k = COLOURS.findIndex((c) => Math.abs(c[0] - px[i]) <= NEAR && Math.abs(c[1] - px[i + 1]) <= NEAR && Math.abs(c[2] - px[i + 2]) <= NEAR));
+    classes[n] = k < 0 || (line[n] && SHADES.has(k)) ? NONE : k;
+  }
   const towns = perTown(({ runs }) => {
     const count = new Array(BOUNDS.length).fill(0);
     let blends = 0;
@@ -209,14 +236,32 @@ export async function readMap(bytes, published) {
       const y = runs[r];
       if (y >= HEIGHT) return null; // not on the map
       for (let x = runs[r + 1], end = x + runs[r + 2]; x < end; x++) {
-        const k = classOf(at(x, y)), rim = line[y * WIDTH + x];
-        if (k >= 0 && !(rim && SHADES.has(k))) count[k]++;
-        else if (!rim) blends++;
+        const n = y * WIDTH + x, k = classes[n];
+        if (k !== NONE) count[k]++;
+        else if (!line[n]) blends++;
       }
     }
     return mapAmount(count, blends);
   });
-  return { issued: iso(issued), s: iso(s), e: iso(e), towns };
+  return { issued: iso(issued), s: iso(s), e: iso(e), towns, field: { classes: await deflated(filled(classes)) } };
+}
+
+/** Gives the pixels without a class, such as those under the border lines, the commonest class beside them, working inwards from their edges */
+function filled(classes) {
+  let open = [];
+  for (let y = 1; y < HEIGHT - 1; y++) for (let x = 1; x < WIDTH - 1; x++) if (classes[y * WIDTH + x] === NONE) open.push(y * WIDTH + x);
+  const around = [-WIDTH - 1, -WIDTH, -WIDTH + 1, -1, 1, WIDTH - 1, WIDTH, WIDTH + 1];
+  for (let round = 0; open.length && round < 12; round++) {
+    const found = [], left = [];
+    for (const n of open) {
+      const votes = new Map();
+      for (const d of around) { const k = classes[n + d]; if (k !== NONE) votes.set(k, (votes.get(k) || 0) + 1); }
+      if (votes.size) found.push([n, [...votes].reduce((a, b) => (b[1] > a[1] ? b : a))[0]]); else left.push(n);
+    }
+    for (const [n, k] of found) classes[n] = k;
+    open = left;
+  }
+  return classes.map((k) => (k === NONE ? 0 : k)); // what is left lies inside the title and the lettering
 }
 
 /** Points per class -> [largest from, to, average from, to]; `to` is null for 300 mm and up. Null when too little of the township is readable. */
@@ -268,6 +313,10 @@ export function gridTowns({ lon, lat, dx, dy, nx, ny, v }) {
   });
 }
 
+/** Amounts as 16-bit numbers in steps of 0.02 mm, with NaN as the highest number */
+const packGrid = async ({ lon, lat, dx, dy, nx, ny, v }) => ({ lon, lat, dx, dy, nx, ny, v: await deflated(Uint16Array.from(v, (x) => (Number.isNaN(x) ? 65535 : Math.min(Math.round(x * 50), 65534)))) });
+const unpackGrid = async (g) => ({ ...g, v: Float32Array.from(new Uint16Array((await inflated(g.v)).buffer), (x) => (x === 65535 ? NaN : x / 50)) });
+
 const numbers = (text) => Float64Array.from(String(text).split(","), Number);
 
 /** F-B0046-001 or O-B0045-001 -> { time, lon, lat, dx, dy, nx, ny, v } with CWA's own codes in v */
@@ -282,15 +331,16 @@ function radarGrid(data) {
  * The next hour. The forecast writes -99 both where no rain is expected and where the radar cannot tell. The estimate for
  * the past hour comes on the same grid and tells them apart: 0 is no rain and -1 is no data.
  */
-export function readRadar(forecast, past) {
+export async function readRadar(forecast, past) {
   const f = radarGrid(forecast), o = radarGrid(past);
   if (["lon", "lat", "dx", "nx", "ny"].some((k) => f[k] !== o[k]) || Math.abs(f.time - o.time) > HOUR_MS) throw new Error("the radar grids do not match");
   const v = f.v.map((x, i) => (x >= 0 ? x : o.v[i] < 0 ? NaN : x === -99 ? 0 : NaN));
-  return { issued: iso(f.time), s: iso(f.time), e: iso(f.time + HOUR_MS), towns: gridTowns({ ...f, v }) };
+  const grid = { ...f, v };
+  return { issued: iso(f.time), s: iso(f.time), e: iso(f.time + HOUR_MS), towns: gridTowns(grid), field: { grid: await packGrid(grid), finer: 2 } };
 }
 
 /** One F-C0041 file -> { issued, s, e, towns }, with towns null when the period is over (the files stay up after the typhoon) */
-export function readTyphoon(data, now) {
+export async function readTyphoon(data, now) {
   const { DatasetInfo: info, Contents } = data.cwaopendata.Dataset, about = String(Contents.ContentDescription);
   const [issued, s, e] = [info.IssueTime, info.StartTime, info.EndTime].map(Date.parse);
   if (!(e > s && issued > 0)) throw new Error("unexpected times in the typhoon grid");
@@ -300,17 +350,97 @@ export function readTyphoon(data, now) {
   if (!["130行 X 130列", "20.8度", "26.65度", "117.56", "123.91度", "TWD67"].every((t) => about.includes(t))) throw new Error("unexpected typhoon grid");
   const v = numbers(Contents.Content.ContentText.trim().replace(/[,\s]+/g, ",")).map((x) => (x >= 0 ? x : NaN));
   if (v.length !== 130 * 130) throw new Error("incomplete typhoon grid");
-  out.towns = gridTowns({ lon: 117.56, lat: 20.8, dx: (123.91 - 117.56) / 129, dy: (26.65 - 20.8) / 129, nx: 130, ny: 130, v });
+  const grid = { lon: 117.56, lat: 20.8, dx: (123.91 - 117.56) / 129, dy: (26.65 - 20.8) / 129, nx: 130, ny: 130, v };
+  out.towns = gridTowns(grid);
+  out.field = { grid: await packGrid(grid), finer: 6 };
   return out;
 }
 
+// ===================== Distribution as outlines =====================
+
+const PER_PIXEL = 10, PER_STEP = 20; // path units per map pixel and per step of a refined grid
+
+/**
+ * The distribution over one county: [{ towns, t: [lon0, dlon, lat0, dlat], d: { class: path }, none }].
+ * A path covers all places that reach its class, so the classes are drawn on top of each other from the lowest up.
+ * A path point (x, y) lies at longitude lon0 + dlon * x and latitude lat0 + dlat * y (TWD97). none: the places without data.
+ * There is one entry per zone, because islands drawn apart have a position and a scale of their own.
+ */
+export async function areas(field, county) {
+  return field.classes ? mapAreas(await inflated(field.classes), county) : gridAreas(await unpackGrid(field.grid), field.finer, county);
+}
+
+let ground = null; // 1 for the pixels of the main map that lie in a township
+/**
+ * The land around one county, its neighbours included: { t, d }, a path with points as in areas(). The page shows by it where
+ * there is land without rain. Undefined for a county with islands drawn apart, as nothing is drawn around those.
+ */
+export function land(county) {
+  const zones = zonesOf(county);
+  if (zones.length !== 1 || zones[0].zone !== 0) return undefined;
+  if (!ground) {
+    ground = new Uint8Array(WIDTH * HEIGHT);
+    for (const towns of Object.values(POINTS)) for (const text of Object.values(towns)) {
+      const { zone, runs } = unpack(text);
+      if (zone === 0) for (let r = 0; r < runs.length; r += 3) ground.fill(1, runs[r] * WIDTH + runs[r + 1], runs[r] * WIDTH + runs[r + 1] + runs[r + 2]);
+    }
+  }
+  const { t, d } = mapAreas(ground, county)[0];
+  return { t: short(t), d: d[1] };
+}
+
+const short = (t) => t.map((v) => Number(v.toPrecision(9)));
+
+function mapAreas(classes, county) {
+  return zonesOf(county).filter((z) => z.box[1] < HEIGHT).map(({ zone, towns, box: [x0, y0, x1, y1] }) => {
+    const [a, b, c, d] = ZONES[zone], nx = x1 - x0 + 3, ny = y1 - y0 + 3, v = new Int16Array(nx * ny).fill(-1); // with an empty rim, so that outlines close
+    let top = 0;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const k = x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT ? classes[y * WIDTH + x] : 0;
+      v[(y - y0 + 1) * nx + x - x0 + 1] = k; if (k > top) top = k;
+    }
+    const out = { towns, t: [(x0 - 1 - b) / a, 1 / (PER_PIXEL * a), (y0 - 1 - d) / c, 1 / (PER_PIXEL * c)], d: {} };
+    for (let k = 1; k <= top; k++) {
+      const path = outline(v, nx, ny, k, { steps: true, smooth: 2, minArea: MIN_POINTS - 0.5, tolerance: 0.2, scale: PER_PIXEL });
+      if (path) out.d[k] = path;
+    }
+    return out;
+  });
+}
+
+function gridAreas(g, finer, county) {
+  return zonesOf(county).map(({ zone, towns, box: [x0, y0, x1, y1] }) => {
+    const [a, b, c, d] = ZONES[zone];
+    const col = (x) => ((x - b) / a + TWD67.lon - g.lon) / g.dx, row = (y) => ((y - d) / c + TWD67.lat - g.lat) / g.dy; // pixel -> place in the grid
+    const i0 = Math.max(Math.floor(col(x0)), 0), i1 = Math.min(Math.ceil(col(x1)), g.nx - 1), j0 = Math.max(Math.floor(row(y1)), 0), j1 = Math.min(Math.ceil(row(y0)), g.ny - 1);
+    // The window, refined by the same interpolation that gives the townships' amounts, with an empty rim
+    const nx = (i1 - i0) * finer + 3, ny = (j1 - j0) * finer + 3, v = new Float32Array(nx * ny).fill(-1), gone = new Float32Array(nx * ny).fill(-1);
+    let top = 0, any = false;
+    for (let y = 0; y < ny - 2; y++) for (let x = 0; x < nx - 2; x++) {
+      const i = Math.min(i0 + Math.floor(x / finer), g.nx - 2), j = Math.min(j0 + Math.floor(y / finer), g.ny - 2), p = i0 + x / finer - i, q = j0 + y / finer - j, k = j * g.nx + i;
+      const nearest = g.v[(q > 0.5 ? k + g.nx : k) + (p > 0.5 ? 1 : 0)], n = (y + 1) * nx + x + 1;
+      let w = 0, sum = 0;
+      for (const [part, u] of [[(1 - p) * (1 - q), g.v[k]], [p * (1 - q), g.v[k + 1]], [(1 - p) * q, g.v[k + g.nx]], [p * q, g.v[k + g.nx + 1]]]) if (part && !Number.isNaN(u)) { w += part; sum += part * u; }
+      gone[n] = Number.isNaN(nearest) ? 1 : 0; any ||= gone[n] === 1;
+      v[n] = w ? sum / w : 0; if (v[n] > top) top = v[n];
+    }
+    const step = 1 / (finer * PER_STEP);
+    const out = { towns, t: [g.lon + (i0 - 1 / finer) * g.dx - TWD67.lon, g.dx * step, g.lat + (j0 - 1 / finer) * g.dy - TWD67.lat, g.dy * step], d: {} };
+    BOUNDS.forEach((mm, k) => { if (k && top >= mm) out.d[k] = outline(v, nx, ny, mm, { tolerance: 0.05, scale: PER_STEP }); });
+    if (any) out.none = outline(gone, nx, ny, 0.5, { steps: true, scale: PER_STEP });
+    return out;
+  });
+}
+
 // ===================== Durable Object =====================
+
+const FORMAT = 2; // of the stored results; raise it when they change, so that every file is read again
 
 /** Keeps the latest result per file, so a file is worked through only once however many visitors ask */
 export class RainForecast {
   constructor(state) {
     this.storage = state.storage;
-    this.files = new Map(); // file -> { etag, issued, s, e, towns }
+    this.files = new Map(); // file -> { format, etag, issued, s, e, towns, field }
     this.nextCheck = 0;
     this.running = null;
   }
@@ -320,7 +450,13 @@ export class RainForecast {
     if (url.pathname !== "/rain") return new Response("Not found", { status: 404 });
     if (Date.now() >= this.nextCheck) this.running ||= this.refresh().finally(() => { this.running = null; });
     if (this.running) await this.running;
-    return Response.json(this.forecast(url.searchParams.get("county") || ""));
+    const county = url.searchParams.get("county") || "", out = this.forecast(county);
+    if (url.searchParams.has("map")) {
+      out.land = land(county);
+      for (const p of out.periods) if (p.field) p.a = (await areas(p.field, county)).map((a) => ({ ...a, t: short(a.t) }));
+    }
+    for (const p of out.periods) delete p.field;
+    return Response.json(out);
   }
 
   /** Looks at each source; one that fails keeps its last result, which stays right until its period ends */
@@ -364,18 +500,18 @@ export class RainForecast {
   async update(id, path, read) {
     const old = this.files.get(id) || await this.storage.get(id);
     if (old) this.files.set(id, old);
-    const res = await this.get(path, old && old.etag);
+    const res = await this.get(path, old && old.format === FORMAT ? old.etag : undefined);
     if (res.status === 304) return old;
-    const file = { etag: res.headers.get("ETag"), ...await read(res) };
+    const file = { format: FORMAT, etag: res.headers.get("ETag"), ...await read(res) };
     this.files.set(id, file);
     await this.storage.put(id, file);
     return file;
   }
 
-  /** The periods of one county that are not over yet: { county, periods: [{ k, issued, s, e, v: { township: amounts } }] } */
+  /** The periods of one county that are not over yet: { county, periods: [{ k, issued, s, e, v: { township: amounts }, field }] } */
   forecast(county, now = Date.now()) {
     const of = (k, ids) => ids.map((id) => this.files.get(id)).filter((f) => f && f.towns && Date.parse(f.e) > now)
-      .map((f) => ({ k, issued: f.issued, s: f.s, e: f.e, v: f.towns[county] || {} }))
+      .map((f) => ({ k, issued: f.issued, s: f.s, e: f.e, v: f.towns[county] || {}, field: f.field }))
       // While CWA replaces the files one by one, periods of two issues can overlap: the newer issue counts
       .sort((a, b) => Date.parse(b.issued) - Date.parse(a.issued))
       .filter((p, i, all) => !all.slice(0, i).some((q) => p.s < q.e && q.s < p.e))
@@ -386,10 +522,11 @@ export class RainForecast {
 
 // ===================== Access from the Worker =====================
 
-export async function rainForecast(env, county) {
+/** map: with the distribution as outlines, see areas() */
+export async function rainForecast(env, county, map = false) {
   if (!env.RAIN) throw new UserError("伺服器還沒設定雨量預報。");
   const stub = env.RAIN.get(env.RAIN.idFromName("taiwan"), { locationHint: "apac" });
-  const res = await stub.fetch(`https://rain/rain?county=${encodeURIComponent(county)}`);
+  const res = await stub.fetch(`https://rain/rain?county=${encodeURIComponent(county)}${map ? "&map=1" : ""}`);
   if (!res.ok) throw new Error(`rain forecast: HTTP ${res.status}`);
   const { failed, ...data } = await res.json();
   // An empty answer after a failure is not kept, so the next visitor gets a new try
