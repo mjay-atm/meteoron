@@ -58,7 +58,6 @@ button.warnT{cursor:pointer}
 .warnT i.yellow{--lamp:#f2c100}
 .warnT i.orange{--lamp:#ff8420}
 .warnT i.red{--lamp:#ff4b40}
-.warnT i.none{background:none;border:2px solid var(--lamp)}
 .warnT svg{width:22px;height:22px;flex:none;color:var(--soft)}
 .warnT[aria-expanded=true] svg{color:var(--acc)}
 .warnX{padding:0 12px 12px 32px}
@@ -1401,20 +1400,22 @@ let warnShown = '';
 function warnBox(w, i){
   const key = st.c + w.name, open = openWarns.has(key);
   const L = w.levels || [], mine = st.town && L.find(l => l.towns.includes(st.town));
-  const lamp = mine ? mine.lamp : w.lamp, end = mine ? mine.end : w.end, away = L.length && st.town && !mine;
+  const lamp = mine ? mine.lamp : w.lamp, end = mine ? mine.end : w.end;
   const head = [
-    mine && lamp && `${st.town}${lamp}燈號`, away && `${st.town}不在發布範圍`, !st.town && lamp && `${L.length > 1 ? '最高' : ''}${lamp}燈號`,
+    mine && lamp && `${st.town}${lamp}燈號`, !st.town && lamp && `${L.length > 1 ? '最高' : ''}${lamp}燈號`,
     end && `到 ${md(end)} ${hm(end)}`,
   ].filter(Boolean).map(x => ` · <span>${esc(x)}</span>`).join('');
   const range = L.map(l => esc(`${l.lamp ? `${l.lamp}燈號` : '發布範圍'}：${l.towns.join('、')}`)).join('<br>');
   const text = OV.warnText[w.name]?.text;
   const more = (text ? `<p>${esc(text)}</p>` : '') + (range ? `<p>${esc(st.c)}的發布範圍<br>${range}</p>` : '');
-  const title = `<i class="${LAMP[lamp] || ''}${away ? ' none' : ''}"></i><span><b>${esc(key)}</b>${head}</span>`;
+  const title = `<i class="${LAMP[lamp] || ''}"></i><span><b>${esc(key)}</b>${head}</span>`;
   if (!more) return `<div class="warn"><div class="warnT">${title}</div></div>`;
   return `<div class="warn"><button class="warnT" type="button" data-k="${esc(key)}" aria-expanded="${open}" aria-controls="warn${i}">${title}${INFO_ICON}</button>`
     + `<div class="warnX" id="warn${i}"${open ? '' : ' hidden'}>${more}</div></div>`;
 }
-const warnBoxes = () => (OV.counties[st.c]?.warnings || []).map(warnBox).join('');
+/* A warning whose townships are known and leave out the chosen one is not shown; without a township list it always is */
+const concerns = w => !st.town || !w.levels?.length || w.levels.some(l => l.towns.includes(st.town));
+const warnBoxes = () => (OV.counties[st.c]?.warnings || []).filter(concerns).map(warnBox).join('');
 $('warnHome').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const x = $(b.getAttribute('aria-controls')), open = x.hidden;
