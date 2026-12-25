@@ -186,8 +186,9 @@ export async function readMap(bytes, published) {
   if (BORDER.filter(([x, y]) => top(x, y) < DARK).length < BORDER.length * 0.9) throw new Error("the map's borders have moved");
 
   const [issued] = readTimes(img, 58, 103), [s, e] = readTimes(img, 104, 150);
+  // CWA can store a map before the issue time written on it: 44 minutes on 2026-12-25 at 05:30
   const fits = e - s === 12 * HOUR_MS && s % HOUR_MS === 0 && s >= issued - 12 * HOUR_MS && s <= issued + 48 * HOUR_MS
-    && published >= issued - HOUR_MS / 2 && published <= issued + 24 * HOUR_MS;
+    && published >= issued - 3 * HOUR_MS && published <= issued + 24 * HOUR_MS;
   if (!fits) throw new Error(`the times on the map do not fit together: ${[issued, s, e, published].join(" ")}`);
 
   // Pixels on or next to a line
