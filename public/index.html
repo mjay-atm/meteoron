@@ -54,7 +54,8 @@ button.card:focus-visible,.btn:focus-visible,.warnT:focus-visible,select:focus-v
 button.warnT{cursor:pointer}
 .warnT>span{flex:1;min-width:0}
 .warnT span span{white-space:nowrap}
-.warnT i{--lamp:#f2c100;width:10px;height:10px;border-radius:50%;background:var(--lamp);flex:none;margin-top:6px}
+.warnT i{--lamp:var(--ink);width:10px;height:10px;border-radius:50%;background:var(--lamp);flex:none;margin-top:6px}
+.warnT i.yellow{--lamp:#f2c100}
 .warnT i.orange{--lamp:#ff8420}
 .warnT i.red{--lamp:#ff4b40}
 .warnT i.none{background:none;border:2px solid var(--lamp)}
@@ -1391,9 +1392,9 @@ const placeName = () => st.c + (st.town || '');
 /* The one station behind the entry card and the current-conditions block */
 const mainObs = () => { const t = TD(); return mySta || (t && t.stations && t.stations[0]) || (OV && OV.counties[st.c] && OV.counties[st.c].obs) || null; };
 
-/* One warning of the county: a title line, and a panel with CWA's own text that opens on a press. Most kinds come with a
+/* One warning of the county: a title line, and a panel with CWA's own text that opens on a press. It can come with a
    lamp colour per township (levels, highest first): the title has the chosen township's own, the panel all of them. */
-const LAMP = { '橙色': 'orange', '紅色': 'red' };
+const LAMP = { '黃色': 'yellow', '橙色': 'orange', '紅色': 'red' }; // no lamp colour: a white dot
 const INFO_ICON = $('infoBtn').innerHTML;
 const openWarns = new Set(); // county + warning name; not remembered, so every visit starts with titles only
 let warnShown = '';

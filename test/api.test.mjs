@@ -156,35 +156,46 @@ test("overview: low temperature per township, without the warnings that are lift
   assert.equal(d.warnText["低溫特報"].text, texts.cold);
 });
 
-test("overview: the townships and lamp colours join the county's warning of the same name; the others show when one dataset fails", async () => {
-  const saved = { ...samples }, end = "2026-10-24T23:00:00+08:00", now = Date.parse("2026-10-24T18:00:00+08:00");
-  const real = Date.now, wind = (d, county) => d.counties[county].warnings.find((w) => w.name === "陸上強風特報");
+test("overview: heavy rain and strong wind get township lamps only from a file of the same issue; one failing dataset leaves the others", async () => {
+  const saved = { ...samples }, now = Date.parse("2026-10-24T18:00:00+08:00"), end = "2026-10-24T23:00:00+08:00";
+  const real = Date.now;
+  const gale = (text, ...levels) => ({ success: "true", records: { info: levels.flatMap(([lamp, ...towns]) => townAlert(`陸上強風特報(${lamp}燈號)`, text, now - H, Date.parse(end), [[lamp, ...towns]]).records.info) } });
+  const ask = async () => { _resetForTests(); return (await get("/api/overview", undefined, env, "5.5.5.5")).json(); };
+  const wind = (d, county) => d.counties[county].warnings.find((w) => w.name === "陸上強風特報");
+  const plain = { name: "陸上強風特報", start: "2026-10-23T22:00:00+08:00", end };
   try {
     Date.now = () => now;
     samples["W-C0033-001"] = { success: "true", records: { location: ["桃園市", "臺北市"].map((locationName) => ({ locationName, hazardConditions: { hazards: [
       { info: { phenomena: "陸上強風", significance: "特報" }, validTime: { startTime: "2026-10-23 22:00:00", endTime: "2026-10-24 23:00:00" } }] } })) } };
     samples["W-C0033-002"] = { success: "true", records: { record: [{ datasetInfo: { datasetDescription: "陸上強風特報" }, contents: { content: { contentText: `一、概述：${texts.wind}\n\n二、注意(警戒)事項` } },
       hazardConditions: { hazards: { hazard: [{ info: { phenomena: "陸上強風", significance: "特報", affectedAreas: { location: [{ locationName: "桃園市" }] } } }] } } }] } };
-    const gale = (lamp, ...towns) => townAlert(`陸上強風特報(${lamp}燈號)`, "一樣的特報", now - H, Date.parse(end), [[lamp, ...towns]]).records.info;
-    samples["W-C0033-006"] = { success: "true", records: { info: [...gale("黃色", "桃園市中壢區"), ...gale("橙色", "桃園市觀音區", "桃園市新屋區")] } };
+    samples["W-C0033-006"] = gale(texts.wind, ["黃色", "桃園市中壢區", "屏東縣恆春鎮"], ["橙色", "桃園市觀音區", "桃園市新屋區"]);
 
-    _resetForTests();
-    const d = await (await get("/api/overview", undefined, env, "5.5.5.1")).json();
-    assert.deepEqual(d.counties["桃園市"].warnings.map((w) => [w.name, w.lamp]), [["陸上強風特報", "橙色"], ["低溫特報", "橙色"]]);
-    assert.deepEqual(wind(d, "桃園市").levels.map((l) => [l.lamp, ...l.towns]), [["橙色", "觀音區", "新屋區"], ["黃色", "中壢區"]]);
-    assert.equal(wind(d, "桃園市").end, end);
-    assert.deepEqual(wind(d, "臺北市"), { name: "陸上強風特報", start: "2026-10-23T22:00:00+08:00", end }, "not in the township list: as the county's own list has it");
+    const d = await ask(), { levels, ...title } = wind(d, "桃園市");
+    assert.deepEqual(title, { ...plain, lamp: "橙色" });
+    assert.deepEqual(levels.map((l) => [l.lamp, ...l.towns]), [["橙色", "觀音區", "新屋區"], ["黃色", "中壢區"]]);
+    assert.deepEqual(d.counties["桃園市"].warnings.map((w) => w.name), ["陸上強風特報", "低溫特報"]);
+    assert.deepEqual(wind(d, "臺北市"), plain, "in the county list but not in the township file");
+    assert.equal(wind(d, "屏東縣"), undefined, "not in the county list");
     assert.equal(d.warnText["陸上強風特報"].text, texts.wind, "the whole text, however long");
 
-    for (const [i, broken] of ["W-C0033-001", "W-C0033-002", "W-C0033-004", "W-C0033-006"].entries()) {
+    samples["W-C0033-006"] = gale("上一次發布的特報", ["紅色", "桃園市中壢區"]);
+    assert.deepEqual(wind(await ask(), "桃園市"), plain, "a township file of another issue is not used");
+
+    samples["W-C0033-006"] = gale(texts.wind, ["橙色", "桃園市觀音區"]);
+    for (const [broken, name, names, lamp, text] of [
+      ["W-C0033-001", "warn", ["低溫特報"], undefined, texts.wind],
+      ["W-C0033-002", "warnDetail", ["陸上強風特報", "低溫特報"], undefined, undefined],
+      ["W-C0033-004", "W-C0033-004", ["陸上強風特報"], "橙色", texts.wind],
+      ["W-C0033-006", "W-C0033-006", ["陸上強風特報", "低溫特報"], undefined, texts.wind],
+    ]) {
       const sample = samples[broken];
       delete samples[broken];
-      _resetForTests();
-      const { value, log } = await muted(async () => (await get("/api/overview", undefined, env, `5.5.6.${i}`)).json());
-      assert.match(log, new RegExp({ "W-C0033-001": "overview:warn\\b", "W-C0033-002": "overview:warnDetail" }[broken] || `overview:${broken}`));
-      assert.deepEqual(value.counties["桃園市"].warnings.map((w) => w.name).sort(), broken === "W-C0033-004" ? ["陸上強風特報"] : ["低溫特報", "陸上強風特報"], broken);
-      assert.equal(wind(value, "桃園市").lamp, broken === "W-C0033-006" ? undefined : "橙色");
-      assert.equal(value.warnText["陸上強風特報"].text, broken === "W-C0033-002" ? "一樣的特報" : texts.wind);
+      const { value, log } = await muted(ask);
+      assert.ok(log.includes(`"overview:${name}"`), log);
+      assert.deepEqual(value.counties["桃園市"].warnings.map((w) => w.name), names, broken);
+      assert.equal(wind(value, "桃園市")?.lamp, lamp, broken);
+      assert.equal(value.warnText["陸上強風特報"]?.text, text, broken);
       samples[broken] = sample;
     }
   } finally { Date.now = real; Object.assign(samples, saved); _resetForTests(); }

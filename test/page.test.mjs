@@ -166,7 +166,7 @@ test("warnings: titles only, the info button opens CWA's own text; the lamp is t
   pickIn(p, "town", "中壢區"); // the same place: the page is drawn again
   assert.equal(warnButtons(p)[0], button, "not redrawn without a change, so the focus stays");
   pickIn(p, "town", "大溪區");
-  assert.deepEqual(warnings(p), [["", `桃園市低溫特報 · 大溪區黃色燈號 · ${end}`, texts.cold, range]], "stays open for another township");
+  assert.deepEqual(warnings(p), [["yellow", `桃園市低溫特報 · 大溪區黃色燈號 · ${end}`, texts.cold, range]], "stays open for another township");
   pickIn(p, "town", "");
   assert.deepEqual(warnings(p), [["orange", `桃園市低溫特報 · 最高橙色燈號 · ${end}`, texts.cold, range]]);
   warnButtons(p)[0].click();

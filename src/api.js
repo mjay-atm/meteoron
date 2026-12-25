@@ -249,22 +249,24 @@ export function _resetForTests() { memory.clear(); hits.clear(); inflight.clear(
 
 // ===================== Nationwide overview =====================
 
-/** Warnings with a lamp colour per township: heavy rain, low temperature, high temperature, strong wind on land */
-const TOWN_ALERTS = ["W-C0033-003", "W-C0033-004", "W-C0033-005", "W-C0033-006"];
+// Township files with lamp colours
+const LAMP_FILES = ["W-C0033-003", "W-C0033-006"]; // heavy rain and strong wind on land, also in W-C0033-001/-002
+const TEMP_FILES = ["W-C0033-004", "W-C0033-005"]; // low and high temperature, in no other dataset
+const TOWN_FILES = [...LAMP_FILES, ...TEMP_FILES];
 const LAMPS = ["黃色", "橙色", "紅色"]; // lowest first
 
 export async function buildOverview(env, ctx) {
-  const [week, p36, warn, warnDetail, obs, ...townAlerts] = await Promise.allSettled([
+  const [week, p36, warn, warnDetail, obs, ...town] = await Promise.allSettled([
     cwaFetch(env, ctx, "F-D0047-091", { ElementName: WEEK_ELEMENTS }, 600),
     cwaFetch(env, ctx, "F-C0032-001", {}, 600),
     cwaFetch(env, ctx, "W-C0033-001", {}, 120),
     cwaFetch(env, ctx, "W-C0033-002", {}, 120),
     stationList(env, ctx),
-    ...TOWN_ALERTS.map((id) => cwaFetch(env, ctx, id, {}, 120)),
+    ...TOWN_FILES.map((id) => cwaFetch(env, ctx, id, {}, 120)),
   ]);
   if (week.status !== "fulfilled") throw week.reason;
-  const alerts = Object.fromEntries(TOWN_ALERTS.map((id, i) => [id, townAlerts[i]]));
-  for (const [name, r] of Object.entries({ p36, warn, warnDetail, ...alerts })) if (r.status !== "fulfilled") logFailure(`overview:${name}`, r.reason);
+  const townFiles = Object.fromEntries(TOWN_FILES.map((id, i) => [id, town[i]]));
+  for (const [name, r] of Object.entries({ p36, warn, warnDetail, ...townFiles })) if (r.status !== "fulfilled") logFailure(`overview:${name}`, r.reason);
 
   const weekByCounty = parseWeek(week.value);
   const p36ByCounty = {};
@@ -286,15 +288,19 @@ export async function buildOverview(env, ctx) {
       for (const n of names) if (summary && !warnText[n]) warnText[n] = { text: summary, issued: d.issue_time, end: d.end };
     }
   }
-  const byTown = townAlerts.flatMap((r) => (r.status === "fulfilled" ? parseTownAlerts(r.value) : []));
-  for (const a of byTown) warnText[a.name] ??= { text: a.text, end: a.end };
-  for (const [county, list] of Object.entries(townWarnings(byTown))) {
-    const all = (warnByCounty[county] ??= []);
+  const alertsOf = (ids) => ids.flatMap((id) => (townFiles[id].status === "fulfilled" ? parseTownAlerts(townFiles[id].value) : []));
+  // Heavy rain and strong wind: W-C0033-001 decides what is in force. The township file can be an issue behind, so its
+  // lamp colours are used only when its text is the one shown.
+  const lamps = townWarnings(alertsOf(LAMP_FILES).filter((a) => warnText[a.name] && a.text.startsWith(warnText[a.name].text)));
+  for (const [county, list] of Object.entries(warnByCounty)) {
     for (const w of list) {
-      const i = all.findIndex((x) => x.name === w.name);
-      if (i < 0) all.push(w); else all[i] = w; // the same warning, with its townships
+      const x = lamps[county]?.find((l) => l.name === w.name && Date.parse(l.end) === Date.parse(w.end));
+      if (x) Object.assign(w, { lamp: x.lamp, levels: x.levels });
     }
   }
+  const temps = alertsOf(TEMP_FILES);
+  for (const a of temps) warnText[a.name] ??= { text: a.text, end: a.end };
+  for (const [county, list] of Object.entries(townWarnings(temps))) (warnByCounty[county] ??= []).push(...list);
   const stations = obs.status === "fulfilled" ? obs.value : [];
 
   const counties = {};
