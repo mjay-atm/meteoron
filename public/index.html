@@ -1396,11 +1396,12 @@ const mainObs = () => { const t = TD(); return mySta || (t && t.stations && t.st
 const LAMP = { '黃色': 'yellow', '橙色': 'orange', '紅色': 'red' }; // no lamp colour: a white dot
 const INFO_ICON = $('infoBtn').innerHTML;
 const openWarns = new Set(); // county + warning name; not remembered, so every visit starts with titles only
-let warnShown = '';
+let warnShown = '', warnTimer = 0;
+const ownLevel = w => st.town ? w.levels?.find(l => l.towns.includes(st.town)) : undefined;
+const warnEnd = w => (ownLevel(w) || w).end;
 function warnBox(w, i){
   const key = st.c + w.name, open = openWarns.has(key);
-  const L = w.levels || [], mine = st.town && L.find(l => l.towns.includes(st.town));
-  const lamp = mine ? mine.lamp : w.lamp, end = mine ? mine.end : w.end;
+  const L = w.levels || [], mine = ownLevel(w), lamp = (mine || w).lamp, end = warnEnd(w);
   const head = [
     mine && lamp && `${st.town}${lamp}燈號`, !st.town && lamp && `${L.length > 1 ? '最高' : ''}${lamp}燈號`,
     end && `到 ${md(end)} ${hm(end)}`,
@@ -1408,14 +1409,23 @@ function warnBox(w, i){
   const range = L.map(l => esc(`${l.lamp ? `${l.lamp}燈號` : '發布範圍'}：${l.towns.join('、')}`)).join('<br>');
   const text = OV.warnText[w.name]?.text;
   const more = (text ? `<p>${esc(text)}</p>` : '') + (range ? `<p>${esc(st.c)}的發布範圍<br>${range}</p>` : '');
-  const title = `<i class="${LAMP[lamp] || ''}"></i><span><b>${esc(key)}</b>${head}</span>`;
+  const title = `<i class="${LAMP[lamp] || ''}"></i><span><b>${esc(w.name)}</b>${head}</span>`;
   if (!more) return `<div class="warn"><div class="warnT">${title}</div></div>`;
   return `<div class="warn"><button class="warnT" type="button" data-k="${esc(key)}" aria-expanded="${open}" aria-controls="warn${i}">${title}${INFO_ICON}</button>`
     + `<div class="warnX" id="warn${i}"${open ? '' : ' hidden'}>${more}</div></div>`;
 }
-/* A warning whose townships are known and leave out the chosen one is not shown; without a township list it always is */
-const concerns = w => !st.town || !w.levels?.length || w.levels.some(l => l.towns.includes(st.town));
-const warnBoxes = () => (OV.counties[st.c]?.warnings || []).filter(concerns).map(warnBox).join('');
+/* Not shown: a warning whose townships are known and leave out the chosen one, and one past its end time, which CWA can
+   keep listing for hours. Without a township list or an end time it is shown. */
+const warnsNow = () => (OV.counties[st.c]?.warnings || [])
+  .filter(w => (!st.town || !w.levels?.length || ownLevel(w)) && !(Date.parse(warnEnd(w)) <= Date.now()));
+const warnBoxes = () => warnsNow().map(warnBox).join('');
+function drawWarns(){
+  const boxes = warnBoxes(); // redrawn only when something changed, so that a button keeps the focus
+  if (boxes !== warnShown) $('warnHome').innerHTML = warnShown = boxes;
+  clearTimeout(warnTimer); // draw again when the next one ends, if the page is still open
+  const left = Math.min(...warnsNow().map(w => Date.parse(warnEnd(w)) - Date.now()).filter(ms => ms < 2**31));
+  if (left < Infinity) warnTimer = setTimeout(drawWarns, Math.max(left, 0) + 50);
+}
 $('warnHome').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const x = $(b.getAttribute('aria-controls')), open = x.hidden;
@@ -1435,8 +1445,7 @@ function render(){
 
   $('homeSub').innerHTML = `選擇要看預報，還是測站的觀測。<br>預報 ${stamp(t ? t.issued : OV.issued)} 起 · 觀測 ${o ? hm(o.time) : '—'} · 更新於 ${hm(OV.fetched)}`;
   $('info').textContent = `每次打開頁面都會向中央氣象署抓最新資料（伺服器會快取幾分鐘），按右上的 ↻ 可以重新整理。最後更新：${stamp(OV.fetched)}。「定位」會依鄉鎮界線選你所在的縣市與鄉鎮，現況用離你最近的測站；換了地方請再按一次。沒有允許定位時請用選單；用選單或地圖選的地點，現況用離它的預報點最近的測站。`;
-  const boxes = warnBoxes(); // redrawn only when something changed, so that a button keeps the focus
-  if (boxes !== warnShown) $('warnHome').innerHTML = warnShown = boxes;
+  drawWarns();
 
   /* Entry cards */
   if (s0) {
