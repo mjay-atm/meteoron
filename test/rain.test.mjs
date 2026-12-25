@@ -62,6 +62,12 @@ test("map: times and amounts agree with values worked out by a separate program"
   assert.equal(v("金門縣", "烏坵鄉"), null, "CWA's map does not show it");
 });
 
+test("map: may be stored before the issue time written on it, but not long before or after", async () => {
+  const issued = Date.parse("2026-12-24T11:30:00+08:00");
+  assert.equal((await readMap(PNG, issued - 44 * 60000)).issued, "2026-12-24T11:30:00+08:00", "as CWA did with the maps of 2026-12-25 05:30");
+  for (const h of [-4, 25]) await assert.rejects(readMap(PNG, issued + h * HOUR), /do not fit together/);
+});
+
 test("map: anything drawn differently is refused, not guessed", async () => {
   const at = Date.parse(PUBLISHED);
   await assert.rejects(readMap(PNG, at + 30 * HOUR), /do not fit together/, "an old picture under a new date");
