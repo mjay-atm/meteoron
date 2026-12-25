@@ -1,6 +1,6 @@
 // Page start-up tests: load public/index.html in jsdom against the Worker with mocked CWA data
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { readFileSync } from "node:fs";
 import { JSDOM, VirtualConsole } from "jsdom";
 import worker from "../src/index.js";
@@ -13,6 +13,9 @@ const env = { CWA_API_KEY: "FAKE-KEY-FOR-TEST", MCP_SECRET: "x".repeat(32) };
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
 const geoDir = new URL("../public/", import.meta.url);
 const TAOYUAN = ["桃園區", "中壢區", "大溪區"];
+
+const open = new Set(); // pages whose test failed before closing them: their timers would keep the run alive
+after(() => { for (const w of open) w.close(); });
 
 /**
  * Open the page with optional saved storage and geolocation.
@@ -66,7 +69,8 @@ function openPage({ local = {}, session = {}, pos = null, version = null, period
     while (!cond()) { if (Date.now() > end) throw new Error("timed out waiting for the page"); await new Promise((r) => setTimeout(r, 20)); }
   };
   const settle = () => new Promise((r) => setTimeout(r, 150));
-  return { w, $, towns, until, settle, errors, navigations, requests, close: () => w.close() };
+  open.add(w);
+  return { w, $, towns, until, settle, errors, navigations, requests, close: () => { open.delete(w); w.close(); } };
 }
 
 test("頁面：上次只選縣市，重開後鄉鎮選單完整、仍停在全縣", async () => {
@@ -182,7 +186,7 @@ test("warnings: titles only, the info button opens CWA's own text; the lamp is t
 });
 
 test("warnings: several at once open one by one; one that leaves out the chosen township is not shown", async () => {
-  const end = "2026-10-24T17:00:00+08:00";
+  const end = tIso(start3h + 24 * H), until = `到 ${+end.slice(5, 7)}/${+end.slice(8, 10)} ${end.slice(11, 16)}`;
   const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: async (u) => {
     if (u.pathname !== "/api/overview") return undefined;
     const d = await (await worker.fetch(new Request(u, { headers: { "Sec-Fetch-Site": "same-origin" } }), env, { waitUntil() {} })).json();
@@ -195,18 +199,42 @@ test("warnings: several at once open one by one; one that leaves out the chosen 
     return Response.json(d);
   } });
   await p.until(() => p.$("obT").textContent !== "—" && p.towns().length === TAOYUAN.length);
-  const wind = "桃園市陸上強風特報", fog = ["", "桃園市濃霧特報 · 到 10/24 17:00"], rain = ["", "桃園市大雨特報"];
+  const wind = "桃園市陸上強風特報", fog = ["", `桃園市濃霧特報 · ${until}`], rain = ["", "桃園市大雨特報"];
   const range = "桃園市的發布範圍\n紅色燈號：大溪區";
   assert.deepEqual(warnings(p), [fog, rain], "no township list: shown for the whole county; no text: no button");
   assert.equal(warnButtons(p).length, 1);
   warnButtons(p)[0].click();
   assert.deepEqual(warnings(p), [[...fog, "霧&lt;b&gt;"], rain]);
   pickIn(p, "town", "大溪區");
-  assert.deepEqual(warnings(p), [["red", `${wind} · 大溪區紅色燈號 · 到 10/24 17:00`], [...fog, "霧&lt;b&gt;"], rain]);
+  assert.deepEqual(warnings(p), [["red", `${wind} · 大溪區紅色燈號 · ${until}`], [...fog, "霧&lt;b&gt;"], rain]);
   warnButtons(p)[0].click();
-  assert.deepEqual(warnings(p)[0], ["red", `${wind} · 大溪區紅色燈號 · 到 10/24 17:00`, "風", range]);
+  assert.deepEqual(warnings(p)[0], ["red", `${wind} · 大溪區紅色燈號 · ${until}`, "風", range]);
   pickIn(p, "town", "");
-  assert.deepEqual(warnings(p)[0], ["red", `${wind} · 紅色燈號 · 到 10/24 17:00`, "風", range], "no township chosen: any part of the county counts");
+  assert.deepEqual(warnings(p)[0], ["red", `${wind} · 紅色燈號 · ${until}`, "風", range], "no township chosen: any part of the county counts");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("warnings: past its end time one is not shown, also when it ends while the page is open", async () => {
+  const at = (ms) => new Date(ms + 8 * H).toISOString().replace("Z", "+08:00");
+  let soon;
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: async (u) => {
+    if (u.pathname !== "/api/overview") return undefined;
+    const d = await (await worker.fetch(new Request(u, { headers: { "Sec-Fetch-Site": "same-origin" } }), env, { waitUntil() {} })).json();
+    soon = at(Date.now() + 1500);
+    d.counties["桃園市"].warnings = [
+      { name: "濃霧特報", end: at(Date.now() - 60e3) },
+      { name: "陸上強風特報", end: at(Date.now() + H), lamp: "黃色", levels: [{ lamp: "黃色", end: soon, towns: ["中壢區"] }] },
+      { name: "大雨特報", end: null },
+    ];
+    return Response.json(d);
+  } });
+  const names = () => warnings(p).map((w) => /桃園市(.+?特報)/.exec(w[1])[1]);
+  await p.until(() => names().length);
+  assert.deepEqual(names(), ["陸上強風特報", "大雨特報"], "no end time: shown");
+  await p.until(() => names().length === 1);
+  assert.ok(Date.now() >= Date.parse(soon));
+  assert.deepEqual(names(), ["大雨特報"]);
   assert.deepEqual(p.errors, []);
   p.close();
 });
