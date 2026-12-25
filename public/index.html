@@ -158,10 +158,12 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .tile span{font-size:13px;font-weight:700}
 .tile.on{background:var(--acc);color:#0b1520;outline:2px solid #fff}
 .ctl.two select{flex:1 1 0;min-width:0}
+.ctl select:disabled{opacity:1;color:var(--soft)}
 .mhd{display:flex;align-items:center;gap:8px;margin:2px 0 8px}
 .mhd .cap{flex:1;margin:0}
 .mhd .btn{min-height:40px;width:40px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:18px}
 .mhd .btn:disabled{opacity:.35}
+#mCap span{white-space:nowrap}
 .stale #chart,.stale #wLeg,.stale .tbl,.stale .sum{opacity:.45;transition:opacity .15s}
 #tmap.wait{opacity:.45}
 .mapbox{border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.015);padding:10px;position:relative}
@@ -313,7 +315,7 @@ footer p{margin:0 0 6px}
       <h2><span id="mTitle">各行政區</span> <small>點鄉鎮切換</small></h2>
       <div class="ctl two">
         <select id="mTime" aria-label="預報時段"></select>
-        <select id="mVar" aria-label="顯示項目"><option value="wx">天氣狀況</option><option value="t">溫度</option><option value="pop">降雨機率</option><option value="rain">雨量（mm）</option><option value="ws">風勢（m/s）</option></select>
+        <select id="mVar" aria-label="顯示項目"><option value="wx">天氣狀況</option><option value="t">溫度</option><option value="pop">降雨機率</option><option value="rain">雨量（mm）</option><option value="rain1">未來 1 小時雨量</option><option value="ws">風勢（m/s）</option></select>
       </div>
       <div class="chips" id="mMode" role="group" aria-label="雨量地圖的畫法" hidden><button type="button" data-m="town">各區最大雨量</button><button type="button" data-m="field">雨量分布</button></div>
       <div class="mhd"><p class="cap" id="mCap"></p>
@@ -411,7 +413,7 @@ const nv = (v, unit='') => v == null ? '—' : `${v}${unit}`;
 function dist(a,b){ const R=6371, r=x=>x*Math.PI/180, dLa=r(b[0]-a[0]), dLo=r(b[1]-a[1]); const h=Math.sin(dLa/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(h)); }
 
 /* ---------- State ---------- */
-const st = { c:'桃園市', town:'', view:'home', tab:'fc', nOpen:false, gOpen:false, slotS:null, rainS:null, mvar:'wx', rmode:'town', part:'', sel:null, sta:null, ovar:'t', hr:0, hel:'t', hs:null };
+const st = { c:'桃園市', town:'', view:'home', tab:'fc', nOpen:false, gOpen:false, slotS:null, rainS:null, hourS:null, mvar:'wx', rmode:'town', part:'', sel:null, sta:null, ovar:'t', hr:0, hel:'t', hs:null };
 let OV = null;               // /api/overview
 const TOWN = new Map();      // "county|township" -> /api/town result
 const TOWNS = new Map();     // county -> [{n,lat,lon}]
@@ -770,10 +772,21 @@ async function loadRain(c, full){
   r.done = true;
   if (st.c === c && RAIN.get(c) === r) render();
 }
-const asField = () => st.mvar === 'rain' && st.rmode === 'field';     // the distribution is chosen for the rain map; until it is there, the map keeps the townships' amounts
+/* The map shows rain: every period (rain) or only the next hour (rain1) */
+const isRain = () => st.mvar === 'rain' || st.mvar === 'rain1';
+const asField = () => isRain() && st.rmode === 'field';     // the distribution is chosen for the rain map; until it is there, the map keeps the townships' amounts
 /* Periods not over yet: { k: radar, typhoon or map, issued, s, e, v, a: the distribution, see fieldSvg() }. An amount v[township] is [largest from, to, average from, to] in mm:
    from = to for a grid, a class for a map, to = null for 300 mm and up; null without data */
 const rainList = () => { const r = RAIN.get(st.c); return r && r.d ? r.d.periods.filter(p => Date.parse(p.e) > Date.now()) : []; };
+/* Why the rain map has no period to show */
+function noRain(){
+  const r = RAIN.get(st.c);
+  if (!r || (!r.d && !r.err)) return '雨量預報載入中…';
+  if (!r.d) return r.err;
+  if (st.mvar !== 'rain1') return '目前沒有讀得到的雨量預報。';
+  const p = r.d.periods.find(p => p.k === 'radar');
+  return p ? `${periodTime(p)} 的 1 小時預報已經結束，請按右上的 ↻ 更新。` : '未來 1 小時雨量目前讀不到，請過幾分鐘按右上的 ↻ 再看。';
+}
 /* How many classes an amount reaches, 0 when dry */
 const rainStep = v => RSTEPS.filter(s => v[0] >= s[0]).length;
 const span = (a, b) => { const n = x => String((b ?? a) >= 10 ? Math.round(x) : x); return b == null ? `≥${n(a)}` : a === b ? n(a) : `${n(a)}–${n(b)}`; };
@@ -825,10 +838,12 @@ function fieldSvg(G, a, land){
 }
 
 /* ---------- Period and item shown on the township map: rain amounts have periods of their own ---------- */
-const mapList = () => st.mvar === 'rain' ? rainList() : slotList();
+const mapList = () => st.mvar === 'rain1' ? rainList().filter(p => p.k === 'radar') : isRain() ? rainList() : slotList();
 const pid = p => (p.k || '') + p.s;
-const mapPid = () => st.mvar === 'rain' ? st.rainS : st.slotS;
-const setPid = v => { if (st.mvar === 'rain') st.rainS = v; else st.slotS = v; };
+const pidKey = () => ({ rain: 'rainS', rain1: 'hourS' })[st.mvar] || 'slotS';
+const mapPid = () => st[pidKey()];
+const setPid = v => { st[pidKey()] = v; };
+let hourTimer = 0;
 $('mTime').addEventListener('change', e => { setPid(e.target.value); render(); });
 $('mVar').addEventListener('change', e => { st.mvar = e.target.value; render(); });
 $('mMode').addEventListener('click', e => {
@@ -926,7 +941,7 @@ function drawMap(){
   svg.classList.toggle('wait', !m || !m.geo);
   if (!m || !m.geo) { if (!svg.firstChild) svg.removeAttribute('viewBox');   /* new county loading: keep the old map so the layout does not shrink */ $('mMsg').textContent = m && m.err ? m.err : '地圖載入中…'; $('mLeg').hidden = true; return; }
   const parts = PARTS[st.c] || [], part = parts.find(p => p.n === st.part);      // part: the one shown enlarged
-  const rain = st.mvar === 'rain', G = m.geo, L = mapList(), cur = L.find(p => pid(p) === mapPid()) || L[0], field = asField() && !!cur && !!cur.a, night = cur ? isNight(cur.s) : false;
+  const rain = isRain(), G = m.geo, L = mapList(), cur = L.find(p => pid(p) === mapPid()) || L[0], field = asField() && !!cur && !!cur.a, night = cur ? isNight(cur.s) : false;
   const box = part ? partBox(G, part) : [0, 0, G.w, G.h];
   svg.setAttribute('viewBox', box.join(' '));
   mapW = svg.clientWidth || 340;
@@ -1020,7 +1035,7 @@ function drawMap(){
     : parts.map(p => `<button type="button" data-p="${p.n}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="M10.8 10.8 14.5 14.5M7 4.8v4.4M4.8 7h4.4"/></svg>放大${p.n} ${p.towns.length} 區</button>`).join('');
   svg.setAttribute('aria-label', `${st.c}${part ? part.n : ''}各鄉鎮市區${cur ? (rain ? rainName(cur) : periodName(cur)) : ''}預報${rain ? '雨量' : ''}${field ? '分布' : ''}地圖`);
   const missing = G.towns.filter(t => (!part || part.towns.includes(t.n)) && !mapTown(m, t.n)).length;
-  $('mMsg').textContent = rain ? (!cur ? (!R || (!R.d && !R.err) ? '雨量預報載入中…' : R.err || '目前沒有讀得到的雨量預報。')
+  $('mMsg').textContent = rain ? (!cur ? noRain()
     : asField() && !field ? (R.mapErr || (R.full && R.done ? '雨量分布還沒準備好，請過幾分鐘按右上的 ↻ 再看。' : '雨量分布載入中…'))
     : noMm ? `有 ${noMm} 個鄉鎮沒有這個時段的雨量資料（深灰色，標 —）。` : field && cur.a.some(a => a.none) ? '深灰色的地方沒有資料。' : '')
     : !m.fc ? (m.err || '鄉鎮預報載入中…') : old ? '風的預報還沒準備好，請過幾分鐘按右上的 ↻ 再看。'
@@ -1558,15 +1573,19 @@ function render(){
   if (st.tab === 'fc' && st.view !== 'home') {
     const m = MAP.get(st.c);
     if (!m) loadMap(st.c).then(() => render());
-    const rain = st.mvar === 'rain', L = mapList();
+    const rain = isRain(), one = st.mvar === 'rain1', L = mapList();
     if (!L.some(p => pid(p) === mapPid())) { const p = L.find(p => p.k !== 'radar') || L[0]; setPid(p ? pid(p) : null); }   // rain: the first long period, as the next hour is often dry
     const k = L.findIndex(p => pid(p) === mapPid()), cur = L[k];
-    $('mTime').innerHTML = L.map(p => `<option value="${esc(pid(p))}">${rain ? `${rainName(p)} ${periodTime(p)}` : `${periodName(p)} ${md(p.s)}`}</option>`).join('');
-    $('mTime').value = mapPid() || ''; $('mVar').value = st.mvar;
+    $('mTime').innerHTML = one && !cur ? '<option>—</option>' : L.map(p => `<option value="${esc(pid(p))}">${one ? periodTime(p) : rain ? `${rainName(p)} ${periodTime(p)}` : `${periodName(p)} ${md(p.s)}`}</option>`).join('');
+    if (cur) $('mTime').value = pid(cur);
+    $('mTime').disabled = $('mPrev').hidden = $('mNext').hidden = one;     // a single period, nothing to choose
+    clearTimeout(hourTimer);
+    if (one && cur) hourTimer = setTimeout(render, Date.parse(cur.e) - Date.now() + 50);     // says so when the hour ends, if the page is still open
+    $('mVar').value = st.mvar;
     $('mMode').hidden = !rain;
     for (const b of $('mMode').children) { b.classList.toggle('on', b.dataset.m === st.rmode); b.setAttribute('aria-pressed', b.dataset.m === st.rmode); }
     $('mPrev').disabled = k <= 0; $('mNext').disabled = k < 0 || k >= L.length - 1;
-    $('mCap').innerHTML = cur && rain ? `累積雨量：<b>${md(cur.s)}(${wk(cur.s)}) ${periodTime(cur)}</b> · ${cur.k === 'radar' ? '雷達外延' : `${hm(cur.issued)} 發布`}` : cur ? `預測：<b>${md(cur.s)}(${wk(cur.s)}) ${dayPart(cur.s)}</b>` : '';
+    $('mCap').innerHTML = cur && rain ? `累積 <b>${md(cur.s)}(${wk(cur.s)}) ${periodTime(cur)}</b> <span>· ${cur.k === 'radar' ? '雷達外延' : `${hm(cur.issued)} 發布`}</span>` : cur ? `預測：<b>${md(cur.s)}(${wk(cur.s)}) ${dayPart(cur.s)}</b>` : '';
     drawMap();
     const f = m && m.fc && st.town && !rain ? mapTown(m, st.town) : null, v = f && cur ? f.periods.find(p => p.s === cur.s) : null;
     const r = rain && cur && st.town ? cur.v[st.town] : null;
@@ -1574,7 +1593,7 @@ function render(){
       ? `<b>${esc(st.town)}</b><span>${md(cur.s)}(${wk(cur.s)}) ${periodTime(cur)} 最大 <b style="color:var(--rain);margin:0">${esc(rainTxt(r))} mm</b>${isWet(r) ? ` · 平均 ${esc(avgTxt(r))} mm` : ''}</span>`
       : v
       ? `<b>${esc(st.town)}</b><svg viewBox="0 0 64 64" aria-hidden="true">${icon(v.wx, isNight(cur.s))}</svg><span>${md(cur.s)}(${wk(cur.s)}) ${dayPart(cur.s)} ${esc(v.wx || '')} ${nv(v.lo)}～${nv(v.hi)}°C · 降雨 <b style="color:var(--rain);margin:0">${nv(v.pop,'%')}</b>${v.ws === undefined ? '' : `<br>${esc(windTxt(v))}`}</span>`
-      : (m && m.fc ? '<span class="cap" style="margin:0">點地圖上的鄉鎮看它的預報。</span>' : '');
+      : (m && m.fc && cur ? '<span class="cap" style="margin:0">點地圖上的鄉鎮看它的預報。</span>' : '');
   }
 
   /* Observations */

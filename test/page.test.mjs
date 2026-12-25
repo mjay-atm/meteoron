@@ -1032,6 +1032,64 @@ test("forecast map: rain switches between one amount per township and the distri
   p.close();
 });
 
+test("forecast map: the next hour's rain is an item of its own, in both views", async () => {
+  const p = await openRain((u) => (u.searchParams.has("map") ? { land: LAND, periods: RAIN_PERIODS.map((x) => ({ ...x, a: areaOf() })) } : RAIN_PERIODS));
+  const steps = () => [p.$("mPrev"), p.$("mNext")];
+  assert.deepEqual([...p.$("mVar").options].map((o) => o.textContent), ["天氣狀況", "溫度", "降雨機率", "雨量（mm）", "未來 1 小時雨量", "風勢（m/s）"]);
+  setVar(p, "rain");
+  const pick = p.$("mTime").value;
+  setVar(p, "rain1");
+  assert.deepEqual([...p.$("mTime").options].map((o) => o.textContent), ["12:00–13:00"]);
+  assert.ok(p.$("mTime").disabled && steps().every((b) => b.hidden), "one period, nothing to choose");
+  assert.equal(p.$("mCap").textContent, "累積 12/24(四) 12:00–13:00 · 雷達外延");
+  assert.match(p.$("tmap").textContent, /3\.2大溪/);
+  assert.match(p.$("tmap").getAttribute("aria-label"), /未來 1 小時預報雨量地圖$/);
+  assert.match(p.$("mPick").textContent, /^中壢區12\/24\(四\) 12:00–13:00 最大 0 mm$/);
+  assert.ok(!p.$("mMode").hidden);
+  modeButtons(p)[1].click();
+  await p.until(() => p.$("tmap").querySelector("clipPath"));
+  assert.match(p.$("mLeg").textContent, /雷達外延的網格/);
+  // The other items keep their own period
+  setVar(p, "rain");
+  assert.equal(p.$("mTime").value, pick);
+  assert.equal(p.$("mTime").options.length, 3, "the hour stays among the rain periods too");
+  assert.ok(!p.$("mTime").disabled && steps().every((b) => !b.hidden));
+  assert.ok(p.$("tmap").querySelector("clipPath"), "both rain items share the view");
+  setVar(p, "wx");
+  assert.ok(p.$("mTime").options.length > 1 && !p.$("mTime").disabled);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("forecast map: a next hour that is over or missing is explained, not replaced by another period", async () => {
+  let clock = tpe("2026-12-24T13:00") - 300, periods = RAIN_PERIODS;
+  const p = await openRain(() => periods, { now: () => clock });
+  const amounts = () => [...p.$("tmap").querySelectorAll("g.lab")].map((g) => g.textContent).filter((t) => /\d/.test(t));
+  setVar(p, "rain1");
+  assert.deepEqual(amounts(), ["3.2大溪"]);
+  // The hour ends with the page left open
+  clock = tpe("2026-12-24T13:00") + 100;
+  await p.until(() => /已經結束/.test(p.$("mMsg").textContent));
+  assert.equal(p.$("mMsg").textContent, "12:00–13:00 的 1 小時預報已經結束，請按右上的 ↻ 更新。");
+  assert.deepEqual([amounts(), p.$("mCap").textContent, p.$("mTime").textContent, p.$("mLeg").hidden], [[], "", "—", true]);
+  // Asked again: this time without the hour, then with a new one
+  periods = RAIN_PERIODS.slice(1);
+  p.$("again").click();
+  await p.until(() => /目前讀不到/.test(p.$("mMsg").textContent));
+  assert.equal(p.$("mMsg").textContent, "未來 1 小時雨量目前讀不到，請過幾分鐘按右上的 ↻ 再看。");
+  assert.equal(p.$("mVar").value, "rain1");
+  periods = [rainPeriod("radar", "2026-12-24T13:00", "2026-12-24T14:00", RAIN_PERIODS[0].v), ...RAIN_PERIODS.slice(1)];
+  p.$("again").click();
+  await p.until(() => p.$("mTime").textContent === "13:00–14:00");
+  assert.deepEqual(amounts(), ["3.2大溪"]);
+  // The request itself fails
+  periods = new Error("連線逾時");
+  p.$("again").click();
+  await p.until(() => /雨量預報暫時抓不到：連線逾時/.test(p.$("mMsg").textContent));
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
 test("forecast map: without the distribution the amounts stay, and pressing the button again asks again", async () => {
   let full = () => new Error("連線逾時");
   const p = await openRain((u) => (u.searchParams.has("map") ? full() : RAIN_PERIODS));
