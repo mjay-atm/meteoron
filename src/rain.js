@@ -6,6 +6,7 @@
  *  - radar:   the next hour, extrapolated from radar (F-B0046-001), a grid of about 1.3 km.
  *  - typhoon: 6-hour totals for 48 hours (F-C0041-001 to -008), a grid of about 5 km, issued only during
  *             land typhoon warnings.
+ *  - region, globe: 12-hour totals for a week from CWA's numerical models (src/model.js), given only when asked for.
  *
  * Every township is covered with points about 300 m apart (src/rain-points.js). A point takes the class of its map
  * pixel, or the grid value interpolated between the four grid points around it. The township's amount is the largest
@@ -19,6 +20,7 @@
  */
 import { outline } from "./contours.js";
 import { UserError } from "./cwa.js";
+import { MODELS, modelHours, periodsOf } from "./model.js";
 import { POINTS, ZONES } from "./rain-points.js";
 
 const FILES = "https://cwaopendata.s3.ap-northeast-1.amazonaws.com/";
@@ -282,18 +284,20 @@ export function mapAmount(count, blends = 0) {
 const TWD67 = { lon: -0.0082, lat: 0.0018 };
 const COVERED = 0.9; // share of a township that a grid must cover
 
-/** grid: { lon, lat, dx, dy, nx, ny, v } with v from west to east, then south to north, and NaN where there is no data -> { county: { township: [largest, largest, average, average] } } */
-export function gridTowns({ lon, lat, dx, dy, nx, ny, v }) {
+/**
+ * grid: { nx, ny, v } with v from west to east, then south to north, and NaN where there is no data, and its position: either
+ * lon, lat, dx, dy (TWD67) or at(lon, lat), which gives the place in grid steps -> { county: { township: [largest, largest, average, average] } }
+ */
+export function gridTowns({ lon, lat, dx, dy, nx, ny, v, at = (x, y) => [(x + TWD67.lon - lon) / dx, (y + TWD67.lat - lat) / dy] }) {
   return perTown(({ zone, runs }) => {
-    const [a, b, c, d] = ZONES[zone];
+    const [a, b, c, d] = ZONES[zone], place = (x, y) => at((x - b) / a, (y - d) / c);
     // Half a point's spacing, in grid steps: a point this close to a grid point takes its value unchanged, so a peak is not flattened
-    const hx = 0.5 / a / dx, hy = 0.5 / -c / dy;
+    const [here, next] = [place(runs[1], runs[0]), place(runs[1] + 0.5, runs[0] - 0.5)], hx = Math.abs(next[0] - here[0]), hy = Math.abs(next[1] - here[1]);
     let n = 0, all = 0, sum = 0, max = 0;
     for (let r = 0; r < runs.length; r += 3) {
-      const fy = ((runs[r] - d) / c + TWD67.lat - lat) / dy;
       for (let x = runs[r + 1], end = x + runs[r + 2]; x < end; x++) {
         all++;
-        const fx = ((x - b) / a + TWD67.lon - lon) / dx, nearX = Math.round(fx), nearY = Math.round(fy);
+        const [fx, fy] = place(x, runs[r]), nearX = Math.round(fx), nearY = Math.round(fy);
         if (nearX < 0 || nearY < 0 || nearX >= nx || nearY >= ny) continue;
         const nearest = v[nearY * nx + nearX];
         if (Number.isNaN(nearest)) continue;
@@ -435,6 +439,7 @@ function gridAreas(g, finer, county) {
 // ===================== Durable Object =====================
 
 const FORMAT = 2; // of the stored results; raise it when they change, so that every file is read again
+const MODEL_FORMAT = 1; // the same for the models
 
 /** Keeps the latest result per file, so a file is worked through only once however many visitors ask */
 export class RainForecast {
@@ -443,10 +448,18 @@ export class RainForecast {
     this.files = new Map(); // file -> { format, etag, issued, s, e, towns, field }
     this.nextCheck = 0;
     this.running = null;
+    this.models = {}; // name -> { format, run, periods: [{ issued, s, e, towns }] }
+    this.nextModels = 0;
+    this.readingModels = null;
   }
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/model") {
+      if (Date.now() >= this.nextModels) this.readingModels ||= this.refreshModels().finally(() => { this.readingModels = null; });
+      if (this.readingModels) await this.readingModels;
+      return Response.json(this.modelForecast(url.searchParams.get("county") || ""));
+    }
     if (url.pathname !== "/rain") return new Response("Not found", { status: 404 });
     if (Date.now() >= this.nextCheck) this.running ||= this.refresh().finally(() => { this.running = null; });
     if (this.running) await this.running;
@@ -490,9 +503,61 @@ export class RainForecast {
     this.nextCheck = Date.now() + (failed ? RETRY_MS : RECHECK_MS);
   }
 
-  async get(path, etag) {
+  /** Reads each model's files when a new run is out; until all of them can be read, the last run stays */
+  async refreshModels(now = Date.now()) {
+    let failed = false;
+    for (const name of Object.keys(MODELS)) {
+      try { await this.readModel(name, now); } catch (e) {
+        failed = true;
+        console.error({ where: `rain:${name}`, message: String((e && e.message) || e) });
+      }
+    }
+    this.modelsFailed = failed;
+    this.nextModels = Date.now() + (failed ? RETRY_MS : RECHECK_MS);
+  }
+
+  async readModel(name, now) {
+    const model = MODELS[name], path = (hour, type) => `Model/${model.id}-${String(hour).padStart(3, "0")}.${type}`;
+    const old = this.models[name] || await this.storage.get(name);
+    if (old && old.format === MODEL_FORMAT) this.models[name] = old;
+    // The files come out in the order of their hours, so the description of the last one shows whether a run is complete
+    const about = await (await this.get(path(model.last, "json"))).json();
+    const t = /^(\d{4})(\d\d)(\d\d)(\d\d)00$/.exec(about.cwaopendata.dataset.datasetInfo.InitialTime);
+    if (!t) throw new Error("unexpected start of the model run");
+    const run = Date.UTC(t[1], t[2] - 1, t[3], t[4]), last = this.models[name];
+    if (last && last.run === run) return;
+
+    const hours = modelHours(model, run), totals = [];
+    // Nothing has fallen yet when the run starts, so that file is not needed
+    if (hours[0] === 0) totals.push({ run, hour: hours.shift(), mm: new Float32Array(model.nx * model.ny) });
+    // Three at a time, each some 2 MB
+    for (let i = 0; i < hours.length; i += 3) {
+      totals.push(...await Promise.all(hours.slice(i, i + 3).map(async (hour) => {
+        const res = await this.get(path(hour, "grb2"), null, model.range);
+        const total = model.read(new Uint8Array(await res.arrayBuffer()));
+        if (total.run !== run || total.hour !== hour) throw new Error("the model files are being replaced");
+        return total;
+      })));
+    }
+    const periods = periodsOf(totals).map(({ s, e, mm }) => ({ issued: iso(run), s: iso(s), e: iso(e), towns: gridTowns({ ...model, v: mm }) }));
+    // The new run starts after the current period did, so that one stays from the run before
+    const kept = last ? last.periods.filter((p) => Date.parse(p.e) > now && Date.parse(p.s) < Date.parse(periods[0].s)) : [];
+    this.models[name] = { format: MODEL_FORMAT, run, periods: [...kept, ...periods] };
+    await this.storage.put(name, this.models[name]);
+  }
+
+  /** The models' periods of one county that are not over yet: the regional model as far as it reaches, then the global one */
+  modelForecast(county, now = Date.now()) {
+    const of = (k, from) => (this.models[k] ? this.models[k].periods : []).filter((p) => Date.parse(p.e) > now && Date.parse(p.s) >= from)
+      .map((p) => ({ k, issued: p.issued, s: p.s, e: p.e, v: p.towns[county] || {} }));
+    const region = of("region", 0);
+    return { county, failed: !!this.modelsFailed, periods: [...region, ...of("globe", Math.max(0, ...region.map((p) => Date.parse(p.e))))] };
+  }
+
+  /** range: the bytes of the file to ask for, such as "bytes=0-99" */
+  async get(path, etag, range) {
     // Without no-store, Cloudflare could hand out a stored copy of a picture for two hours
-    const res = await fetch(FILES + path, { headers: etag ? { "If-None-Match": etag } : {}, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await fetch(FILES + path, { headers: { ...(etag && { "If-None-Match": etag }), ...(range && { Range: range }) }, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok && !(etag && res.status === 304)) throw new Error(`${path}: HTTP ${res.status}`);
     return res;
   }
@@ -522,14 +587,25 @@ export class RainForecast {
 
 // ===================== Access from the Worker =====================
 
-/** map: with the distribution as outlines, see areas() */
-export async function rainForecast(env, county, map = false) {
+/** map: with the distribution as outlines, see areas(). week: with the periods of the numerical models after those of the maps and grids, also where they overlap. */
+export async function rainForecast(env, county, { map = false, week = false } = {}) {
   if (!env.RAIN) throw new UserError("伺服器還沒設定雨量預報。");
-  const stub = env.RAIN.get(env.RAIN.idFromName("taiwan"), { locationHint: "apac" });
-  const res = await stub.fetch(`https://rain/rain?county=${encodeURIComponent(county)}${map ? "&map=1" : ""}`);
-  if (!res.ok) throw new Error(`rain forecast: HTTP ${res.status}`);
-  const { failed, ...data } = await res.json();
+  const [{ failed, ...data }, models] = await Promise.all([ask(env, "rain", county, map ? "&map=1" : ""), week && ask(env, "model", county)]);
+  if (models) data.periods.push(...models.periods);
   // An empty answer after a failure is not kept, so the next visitor gets a new try
-  if (failed && !data.periods.length) throw new UserError("氣象署的雨量預報暫時讀不到，請稍後再試。");
+  if ((failed || models.failed) && !data.periods.length) throw new UserError("氣象署的雨量預報暫時讀不到，請稍後再試。");
   return { fetched: new Date().toISOString(), ...data };
+}
+
+/** Has the numerical models read ahead of the visitors, as a new run takes some 10 seconds */
+export async function readModels(env) {
+  if (!env.RAIN) return;
+  try { await ask(env, "model", ""); } catch (e) { console.error({ where: "rain:cron", message: String((e && e.message) || e) }); }
+}
+
+async function ask(env, what, county, more = "") {
+  const stub = env.RAIN.get(env.RAIN.idFromName("taiwan"), { locationHint: "apac" });
+  const res = await stub.fetch(`https://rain/${what}?county=${encodeURIComponent(county)}${more}`);
+  if (!res.ok) throw new Error(`rain forecast: HTTP ${res.status}`);
+  return res.json();
 }

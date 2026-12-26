@@ -114,6 +114,13 @@ test("town：錯誤的縣市或鄉鎮", async () => {
   assert.equal((await get("/api/town?county=桃園市&town=<script>")).status, 400);
 });
 
+test("/lab is the page itself, and nothing below it is", async () => {
+  const asked = [], e = { ...env, ASSETS: { fetch: async (r) => { const u = new URL(r.url); asked.push(u.pathname); return new Response(u.pathname, { status: u.pathname === "/" ? 200 : 404 }); } } };
+  for (const path of ["/lab", "/lab/", "/lab?v=1"]) assert.equal((await worker.fetch(new Request(base + path), e, ctx)).status, 200, path);
+  assert.equal((await worker.fetch(new Request(base + "/lab/x"), e, ctx)).status, 404);
+  assert.deepEqual(asked, ["/", "/", "/", "/lab/x"]);
+});
+
 test("來源檢查", async () => {
   _resetForTests();
   assert.equal((await get("/api/overview", {})).status, 403, "沒有任何瀏覽器標頭");

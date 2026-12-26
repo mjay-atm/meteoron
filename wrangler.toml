@@ -27,6 +27,7 @@ tag = "v2"
 new_sqlite_classes = ["RainForecast"]
 
 # The reading taken on the hour appears some 5 to 25 minutes later, so look for it every 5 minutes until minute 40.
+# The same runs have the rain forecast object look for a new run of the numerical models.
 [triggers]
 crons = ["5-40/5 * * * *"]
 

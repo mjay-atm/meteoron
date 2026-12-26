@@ -25,8 +25,9 @@ after(() => { for (const w of open) w.close(); });
  * now: () => ms, the page's clock.
  * history: what /api/history returns, by station ID.
  * answer: (url) => a Response of its own for a request, or undefined to use the Worker.
+ * path: the address after the site's own, such as "lab".
  */
-function openPage({ local = {}, session = {}, pos = null, version = null, periods = null, towns: week = null, now = null, history = null, answer = null } = {}) {
+function openPage({ path = "", local = {}, session = {}, pos = null, version = null, periods = null, towns: week = null, now = null, history = null, answer = null } = {}) {
   _resetForTests();
   const errors = [], navigations = [], requests = [];
   const vc = new VirtualConsole();
@@ -34,7 +35,7 @@ function openPage({ local = {}, session = {}, pos = null, version = null, period
   let page = html;
   if (version) page = page.replace('<meta name="theme-color"', `<meta name="app-version" content="${version.page}">\n<meta name="theme-color"`);
   const dom = new JSDOM(page, {
-    url: base + "/", runScripts: "dangerously", pretendToBeVisual: true, virtualConsole: vc,
+    url: `${base}/${path}`, runScripts: "dangerously", pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       if (now) w.Date = class extends w.Date { constructor(...a) { super(...(a.length ? a : [now()])); } static now() { return now(); } };
       for (const [k, v] of Object.entries(local)) w.localStorage.setItem(k, JSON.stringify(v));
@@ -1190,4 +1191,123 @@ test("forecast map: the enlarged part stays while its townships, items and perio
   assert.deepEqual(zoomText(p), [], "a county without such a part has no button");
   assert.deepEqual(p.errors, []);
   p.close();
+});
+
+/** The week from 2026-12-24 06:00 for one township: 14 periods of 12 hours, with rain chances for the first six */
+const LAB_NOW = tpe("2026-12-24T12:10"), later = (ms) => new Date(ms + 8 * 36e5).toISOString().slice(0, 19) + "+08:00";
+const labWeek = (lo, wind = (i) => ({ wd: "偏北風", ws: String(i % 5 + 1), bf: "2" })) => ({ periods: Array.from({ length: 14 }, (_, i) => {
+  const s = tpe("2026-12-24T06:00") + i * 12 * 36e5;
+  return { s: later(s), e: later(s + 12 * 36e5), lo: lo + i % 3, hi: lo + 5 + i % 3, wx: "多雲", pop: i < 6 ? i * 10 : null, ...wind(i) };
+}) });
+const LAB_TOWNS = { "桃園市": { 中壢區: labWeek(10) }, "宜蘭縣": { 蘇澳鎮: labWeek(14, () => ({ wd: "東北風", ws: ">=11", bf: ">=6" })) } };
+/** Amounts from every source: the hour, two maps, and models that start before the maps end. v: one amount per township. */
+const labRain = (v) => {
+  const at = (k, i, x) => { const s = tpe("2026-12-24T08:00") + i * 12 * 36e5; return { k, issued: k === "map" ? "2026-12-24T05:30:00+08:00" : "2026-12-24T02:00:00+08:00", s: later(s), e: later(s + 12 * 36e5), v: v(k, x) }; };
+  return { periods: [{ k: "radar", issued: "2026-12-24T12:00:00+08:00", s: "2026-12-24T12:00:00+08:00", e: "2026-12-24T13:00:00+08:00", v: v("radar", [2.5, 2.5, 1, 1]) },
+    at("map", 0, [5, 10, 2, 4]), at("map", 1, [0, 0.5, 0, 0.5]), ...[0, 1, 2, 3].map((i) => at("region", i, [30 + i, 30 + i, 9, 9])), ...[4, 5, 6, 7, 8, 9].map((i) => at("globe", i, [i, i, 1, 1]))] };
+};
+const labAnswer = (rain) => (u) => {
+  const c = u.searchParams.get("county");
+  if (u.pathname === "/api/towns" && LAB_TOWNS[c]) return Response.json({ fetched: "2026-12-24T12:05:00+08:00", towns: LAB_TOWNS[c] });
+  if (u.pathname === "/api/rain") { const r = rain(c); return r instanceof Error ? Response.json({ error: r.message }, { status: 502 }) : Response.json({ county: c, ...r }); }
+  return undefined;
+};
+const both = (c) => labRain((k, x) => (c === "桃園市" ? { 中壢區: x } : { 蘇澳鎮: k === "radar" ? null : x }));
+const labRows = (p, i) => [...p.$("labBox").querySelectorAll("section")[i].querySelectorAll(".lr")];
+const labSay = (p, i) => labRows(p, i).map((r) => r.querySelector("em").textContent);
+const LAB_PICKS = { wxLab: [["桃園市", "中壢區"], ["宜蘭縣", "蘇澳鎮"]] };
+async function openLab(options = {}) {
+  const p = openPage({ path: "lab", local: LAB_PICKS, now: () => LAB_NOW, answer: labAnswer(both), ...options });
+  await p.until(() => p.$("labStat").textContent.startsWith("資料更新於"));
+  return p;
+}
+
+test("research page: opened by its own address, it loads only what it shows; the entry page comes on request", async () => {
+  const p = await openLab({ path: "lab/?v=abc" });
+  assert.equal(p.w.location.href, `${base}/lab`);
+  assert.deepEqual([p.$("vLab").hidden, p.$("vMain").hidden], [false, true]);
+  assert.match(p.w.document.title, /研究/);
+  assert.deepEqual(p.requests.filter((u) => u.includes("/api/")).sort(), [
+    `${base}/api/rain?county=宜蘭縣&week=1`, `${base}/api/rain?county=桃園市&week=1`, `${base}/api/towns?county=宜蘭縣`, `${base}/api/towns?county=桃園市`]);
+  p.$("labHome").click();
+  await p.until(() => p.towns().length === TAOYUAN.length);
+  assert.equal(p.w.location.href, `${base}/`);
+  assert.deepEqual([p.$("vLab").hidden, p.$("vMain").hidden, p.$("vHome").hidden], [true, false, false]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("research page: from the entry page, with any number of townships from any county, which are kept", async () => {
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, now: () => LAB_NOW, answer: labAnswer(both) });
+  await p.until(() => p.$("town").value === "中壢區");
+  p.$("goLab").click();
+  assert.equal(p.w.location.href, `${base}/lab`);
+  const tags = () => [...p.$("labTags").querySelectorAll("button[data-n]")].map((b) => b.textContent);
+  assert.deepEqual(tags(), ["桃園市中壢區"], "starts with the township chosen before");
+  p.$("labAdd").click();
+  assert.equal(p.$("labMore").hidden, false);
+  assert.equal(p.$("labCty").options.length, 22);
+  pickIn(p, "labCty", "宜蘭縣");
+  const town = (n) => [...p.$("labTowns").children].find((b) => b.dataset.n === n);
+  await p.until(() => town("蘇澳鎮"));
+  town("蘇澳鎮").click(); town("羅東鎮").click();
+  assert.deepEqual(tags(), ["桃園市中壢區", "宜蘭縣蘇澳鎮", "宜蘭縣羅東鎮"]);
+  assert.equal(town("蘇澳鎮").getAttribute("aria-pressed"), "true");
+  town("羅東鎮").click();
+  await p.until(() => labRows(p, 0).length === 2 && p.$("labStat").textContent.startsWith("資料更新於"));
+  assert.deepEqual(JSON.parse(p.w.localStorage.getItem("wxLab")), LAB_PICKS.wxLab);
+  p.$("labTags").querySelector("button").click();
+  assert.deepEqual([tags(), labRows(p, 0).length], [["宜蘭縣蘇澳鎮"], 1]);
+  p.w.history.back();
+  await p.until(() => !p.$("vMain").hidden);
+  assert.equal(p.$("labF").textContent, "已選 1 區");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("research page: rain takes each period from the first source that has it, and the next hour stands apart", async () => {
+  const p = await openLab();
+  const [first, second] = labRows(p, 1), texts = (el) => [...el.querySelectorAll("svg text")].map((t) => t.textContent);
+  assert.deepEqual(texts(first).filter((t) => /降水|模式/.test(t)), ["定量降水", "區域模式", "全球模式"]);
+  assert.equal(first.querySelectorAll(".cut").length, 2, "a line where the next source takes over");
+  assert.ok(texts(first).includes("沒有預報"), "no rain chance after the third day");
+  assert.ok(texts(first).includes("沒有資料"), "the models end before the week does");
+  assert.equal(first.querySelector(".more").textContent, "未來 1 小時 2.5 mm");
+  assert.equal(second.querySelector(".more").textContent, "未來 1 小時 沒有資料");
+  assert.deepEqual(labSay(p, 1), Array(2).fill("機率最高 50% · 雨量最多 約 33 mm"));
+  const key = p.$("labBox").querySelectorAll("section")[1].querySelector(".cap").textContent;
+  assert.match(key, /機率 只到 12\/27（日）06:00/);
+  assert.match(key, /不是氣象署的鄉鎮預報：3 公里區域模式（12\/24 02:00 起算）、約 25 公里的全球模式（12\/24 02:00 起算）/);
+  assert.match(key, /QPESUMS 的 12:00–13:00.*不要相加/);
+  assert.doesNotMatch(key, /讀不到/);
+  // Period by period: the maps, then the regional model although it starts earlier, then the global one, then nothing
+  const seen = [];
+  for (let i = 0; i < 14; i++) { p.$("labNext").click(); seen.push([labSay(p, 1)[0], p.$("labCap").textContent.split(" ").at(-1)]); }
+  assert.deepEqual(seen.slice(0, 5), [["機率 0% · 雨量 5–10 mm", "定量降水"], ["機率 10% · 雨量 <0.5 mm", "定量降水"], ["機率 20% · 雨量 約 32 mm", "區域模式"], ["機率 30% · 雨量 約 33 mm", "區域模式"], ["機率 40% · 雨量 約 4 mm", "全球模式"]]);
+  assert.equal(seen[6][0], "機率 — · 雨量 約 6 mm");
+  assert.deepEqual([seen[9][0], seen[10][0], seen[13][0]], ["機率 — · 雨量 約 9 mm", "機率 — · 雨量 —", "機率 — · 雨量 —"]);
+  assert.equal(p.$("labNext").disabled, true);
+  assert.deepEqual(labSay(p, 0), ["偏北風 4 m/s（2 級）", "東北風 ≥11 m/s（≥6 級）"]);
+  assert.deepEqual(labSay(p, 2), ["11–16°C", "15–20°C"]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("research page: a source that cannot be read is named, and a failed request leaves the other charts", async () => {
+  let rain = () => labRain((k, x) => ({ 中壢區: x, 蘇澳鎮: x }));
+  const p = await openLab({ answer: labAnswer((c) => rain(c)) });
+  const key = () => p.$("labBox").querySelectorAll("section")[1].querySelector(".cap").textContent;
+  rain = (c) => { const r = both(c); return { periods: r.periods.filter((x) => x.k === "region") }; };
+  p.$("labAgain").click();
+  await p.until(() => /目前讀不到定量降水預報、約 25 公里的全球模式/.test(key()));
+  assert.equal(labRows(p, 1)[0].querySelector(".more"), null);
+  p.$("labNext").click();
+  assert.equal(labSay(p, 1)[0], "機率 0% · 雨量 約 30 mm", "the regional model fills the maps' hours");
+  p.close();
+  const q = await openLab({ answer: labAnswer(() => new Error("測試")) });
+  assert.match(q.$("labErr").textContent, /桃園市的雨量預報暫時抓不到：測試/);
+  assert.deepEqual([labRows(q, 0).length, labSay(q, 2)], [2, ["10–17°C", "14–21°C"]]);
+  assert.ok([...labRows(q, 1)[0].querySelectorAll("text")].some((t) => t.textContent === "暫時抓不到"));
+  assert.deepEqual([...p.errors, ...q.errors], []);
+  q.close();
 });

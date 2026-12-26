@@ -1,7 +1,8 @@
 /**
  * Data API for the weather page (/api/overview, /api/town, /api/towns, /api/rain, /api/stations, /api/points, /api/history).
  *
- * /api/rain gives the townships' amounts; with map=1 the distribution too, as outlines to draw on the map.
+ * /api/rain gives the townships' amounts; with map=1 the distribution too, as outlines to draw on the map;
+ * with week=1 the periods of CWA's numerical models as well.
  *
  * Protection:
  *  1. Origin check: only requests from this site's page (or origins in ALLOWED_ORIGINS).
@@ -73,9 +74,9 @@ export async function handleApi(request, env, ctx, url) {
     } else if (route === "/api/rain") {
       const county = normalizeCounty(url.searchParams.get("county") || "");
       if (!county) return jsonRes({ error: "縣市名稱不正確" }, 400, cors);
-      const map = url.searchParams.has("map");
-      key = `rain:${county}:${map}`;
-      build = () => rainForecast(env, county, map);
+      const map = url.searchParams.has("map"), week = url.searchParams.has("week");
+      key = `rain:${county}:${map}:${week}`;
+      build = () => rainForecast(env, county, { map, week });
     } else if (route === "/api/stations") {
       const county = normalizeCounty(url.searchParams.get("county") || "");
       if (!county) return jsonRes({ error: "縣市名稱不正確" }, 400, cors);

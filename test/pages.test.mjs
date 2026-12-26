@@ -20,6 +20,13 @@ test("加上 Worker 網址和安全設定", () => {
   assert.ok(readFileSync(join(out, "geo", "H.json"), "utf8").includes("中壢區"));
 });
 
+test("the research page has an address of its own, with and without a closing slash", () => {
+  const out = mkdtempSync(join(tmpdir(), "pages-"));
+  execFileSync("node", ["scripts/build-pages.mjs", "https://cwa-mcp.example.workers.dev", out]);
+  const html = readFileSync(join(out, "index.html"), "utf8");
+  for (const file of ["lab.html", "lab/index.html"]) assert.equal(readFileSync(join(out, file), "utf8"), html, file);
+});
+
 test("安全政策只允許頁面自己的程式", () => {
   const hash = scriptHash(readFileSync("public/index.html", "utf8"));
   const headers = readFileSync("public/_headers", "utf8");

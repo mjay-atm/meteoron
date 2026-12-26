@@ -2,6 +2,7 @@
  * metéōron: CWA open-data weather page + MCP connector (Cloudflare Worker).
  *
  *   /                 Weather page (public/index.html, served by Workers Static Assets)
+ *   /lab              The same file, which opens on its research page
  *   /api/overview     Nationwide county forecasts, observations and warnings (for the page)
  *   /api/town         3-hourly forecast and nearby stations for one township (for the page)
  *   /api/towns        Week forecast for every township in a county (for the page's map)
@@ -11,7 +12,8 @@
  *   /mcp/<MCP_SECRET> Claude's CWA-MCP connector (behaviour unchanged)
  *
  * A cron trigger saves every station's hourly observations in a Durable Object (src/archive.js).
- * A second Durable Object reads CWA's rain maps and grids (src/rain.js): that takes more CPU time than a Worker request may use.
+ * A second Durable Object reads CWA's rain maps, grids and models (src/rain.js): that takes more CPU time than a Worker request may use.
+ * The same trigger has it look for a new run of the models.
  *
  * Secrets (set in Cloudflare, never in the repo):
  *   CWA_API_KEY  CWA authorization key
@@ -20,6 +22,7 @@
 import { handleMcp } from "./mcp.js";
 import { handleApi } from "./api.js";
 import { collectObservations } from "./archive.js";
+import { readModels } from "./rain.js";
 
 export { ObservationArchive } from "./archive.js";
 export { RainForecast } from "./rain.js";
@@ -38,13 +41,15 @@ export default {
 
     if (parts[0] === "api") return handleApi(request, env, ctx, url);
 
+    if (parts[0] === "lab" && parts.length === 1 && env.ASSETS) return env.ASSETS.fetch(new Request(new URL("/", url), request));
+
     // Anything else goes to static assets (the page); 404 when no file matches.
     if (env.ASSETS) return env.ASSETS.fetch(request);
     return text("Not found", 404);
   },
 
   async scheduled(event, env) {
-    await collectObservations(env);
+    await Promise.all([collectObservations(env), readModels(env)]);
   },
 };
 
