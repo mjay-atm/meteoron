@@ -19,7 +19,7 @@ button,select{font:inherit;color:var(--ink)}
 .bar{--pl:12px;--pr:22px;display:flex;gap:8px;align-items:center;margin-bottom:10px}
 .bar select,.bar .btn{height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px}
 /* appearance:none because iOS Safari sets its own min-height and padding on natively drawn selects. Below 16px text it would zoom in on focus. */
-.bar select,#labPick select{-webkit-appearance:none;appearance:none;max-width:200px;padding:0 var(--pr) 0 var(--pl);background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 14' fill='none' stroke='%238fa3b5' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.2 4.8 4.5 1.5l3.3 3.3M1.2 9.2l3.3 3.3 3.3-3.3'/%3E%3C/svg%3E") no-repeat right 9px center/9px 14px}
+.bar select,#labMore select{-webkit-appearance:none;appearance:none;max-width:200px;padding:0 var(--pr) 0 var(--pl);background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 14' fill='none' stroke='%238fa3b5' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.2 4.8 4.5 1.5l3.3 3.3M1.2 9.2l3.3 3.3 3.3-3.3'/%3E%3C/svg%3E") no-repeat right 9px center/9px 14px}
 /* Room for the longest names: 3 characters for a county, 4 for a township */
 #cty{flex:1 1 calc(3em + var(--pl) + var(--pr) + 2px)}
 #town{flex:1 1 calc(4em + var(--pl) + var(--pr) + 2px)}
@@ -248,7 +248,7 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #mMode button{min-height:40px;font-size:14px}
 /* Research page (/lab) */
 .lhd{display:flex;align-items:center;gap:10px;margin-bottom:10px}
-.lhd h1{flex:1;margin:0;font-size:22px}
+.lhd h1{flex:1;margin:0;font-size:22px;white-space:nowrap}
 .lhd .btn{display:flex;align-items:center;justify-content:center;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
 .lhd .ico{width:44px;padding:0}
 .lhd .ico svg{width:20px;height:20px}
@@ -256,11 +256,15 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .tags button{display:flex;align-items:center;gap:4px;min-height:36px;padding:0 9px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:14px;cursor:pointer}
 .tags small{font-size:11px;color:var(--soft)}
 .tags svg{width:10px;height:10px;flex:none;color:var(--soft)}
-#labAdd{border-color:var(--acc);background:none;color:var(--acc)}
-#labMore{margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:18px;background:var(--card)}
+#labAdd{gap:6px;border-color:var(--acc);color:var(--acc);font-size:14px;white-space:nowrap}
+#labAdd svg{width:12px;height:12px;flex:none}
+#labAdd[aria-expanded=true] svg{transform:rotate(180deg)}
+#labMore{padding:12px;border:1px solid var(--line);border-radius:18px;background:var(--card)}
 #labMore select{--pl:12px;--pr:26px;display:block;width:100%;max-width:none;height:44px;margin:0 0 8px;border:1px solid var(--line);border-radius:12px;font-size:16px}
 #labTowns{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px}
 #labTowns button{min-height:40px;font-size:14px}
+#labTags{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+#labDone{width:100%;height:44px;margin-top:12px;border:0;border-radius:12px;background:var(--acc);color:#0b1520;font-weight:700}
 #labStat{margin:10px 0 0}
 /* The time axis stays in view while the charts scroll under it */
 #labBar{position:sticky;top:0;z-index:2;margin:4px -16px 0;padding:4px 16px 0;background:var(--bg);border-bottom:1px solid var(--line)}
@@ -285,15 +289,16 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .tipX b{color:var(--ink)}
 .tipX .legend{margin:0}
 #labBox .cap{margin:0 0 4px}
-.lr{margin:0 0 6px}
-.lr p{display:flex;align-items:baseline;gap:6px;margin:0;font-size:13px;color:var(--soft)}
-.lr p b{font-size:15px;color:var(--ink);white-space:nowrap}
-.lr p span{white-space:nowrap}
-.lr p em{flex:1;text-align:right;font-style:normal;color:var(--ink);font-variant-numeric:tabular-nums}
-.lr p i{font-style:normal;color:var(--soft)}
+.lr{position:relative;margin:0 0 8px}
+/* The name stands at the left of the chart and reads downwards, with the county in small letters above it where two names are equal */
+.lr>b{position:absolute;left:0;top:0;bottom:0;width:16px;display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;font-size:15px;line-height:16px;white-space:nowrap}
+.lr>b small{margin-bottom:3px;font-size:10px;font-weight:400;color:var(--soft)}
+.lr .cap{padding-left:24px}
 .lr svg{display:block;width:100%;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:crosshair}
 .lr text{font-size:10px;fill:var(--soft);font-variant-numeric:tabular-nums}
-.lr text.v{font-size:12px;fill:var(--ink);font-weight:500}
+.lr text.v{font-size:12px;fill:var(--ink);font-weight:500;paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
+.lr text.w{font-size:11px}
+.lr text.w tspan{fill:var(--ink);font-weight:500}
 .lr .night{fill:#0a121a}
 .lr .gr{stroke:#263848;stroke-dasharray:2 3}
 .lr .cut{stroke:var(--soft);stroke-opacity:.6}
@@ -416,12 +421,12 @@ footer p{margin:0 0 6px}
 
   <div id="vLab" hidden>
     <div class="lhd"><button class="btn" id="labHome" type="button">‹ 入口</button><h1>研究</h1>
+      <button class="btn" id="labAdd" type="button" aria-controls="labMore"><span></span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg></button>
       <button class="btn ico" id="labAgain" type="button" aria-label="重新整理資料"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button></div>
     <div class="err" id="labErr" hidden></div>
-    <div id="labPick">
-      <div class="tags" id="labTags"></div>
-      <div id="labMore" hidden><select id="labCty" aria-label="選擇縣市"></select><div class="chips" id="labTowns" role="group" aria-label="選擇行政區，可以多選"></div></div>
-    </div>
+    <div id="labMore" hidden><p class="cap" id="labHint">先選縣市，再點行政區（可多選）。</p><select id="labCty" aria-label="選擇縣市"></select>
+      <div class="chips" id="labTowns" role="group" aria-label="選擇行政區，可以多選"></div><div class="tags" id="labTags" role="group" aria-label="已選的行政區"></div>
+      <button class="btn" id="labDone" type="button">完成</button></div>
     <p class="status" id="labStat" role="status"></p>
     <div id="labCharts" hidden>
       <div id="labBar"><div class="mhd"><p class="cap" id="labCap" aria-live="polite"></p>
@@ -489,6 +494,8 @@ const DIRS = ['北','東北','東','東南','南','西南','西','西北'];
 const wdTxt = (deg, ms) => ms == null ? '' : ms < 0.3 ? '靜風' : (deg == null ? '' : DIRS[Math.round(deg/45)%8]) + '風';
 const bft = ms => { const b = [0.3,1.6,3.4,5.5,8.0,10.8,13.9,17.2,20.8]; let i = 0; while (i < b.length && ms >= b[i]) i++; return i; };
 const fx = v => v == null ? '—' : (Math.round(v*10)/10).toFixed(1);
+/* A township's name without 鄉/鎮/市/區; names such as 東區 stay whole */
+const townShort = n => n.length > 2 ? n.replace(/[鄉鎮市區]$/, '') : n;
 const nv = (v, unit='') => v == null ? '—' : `${v}${unit}`;
 function dist(a,b){ const R=6371, r=x=>x*Math.PI/180, dLa=r(b[0]-a[0]), dLo=r(b[1]-a[1]); const h=Math.sin(dLa/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(h)); }
 
@@ -1086,7 +1093,7 @@ function drawMap(){
     const cx = t.x * px, cy = t.y * px;      // in screen pixels
     const opt = [];
     for (const tight of [false, true]) {
-      const name = t.n.length > 2 ? t.n.replace(/[鄉鎮市區]$/, '') : t.n;   // always drop the 鄉/鎮/市/區 suffix on the map
+      const name = townShort(t.n);
       const nf = tight ? 10.5 : 12.5;
       let mw = 0, mh = 0, mtxt = '', mf = 0;     // mark: width, height, text and its font size
       if (st.mvar === 'wx') { mw = mh = tight ? 15 : 20; }
@@ -1255,7 +1262,7 @@ function drawStations(cur){
   }
   /* Township names fill what room is left */
   for (const t of G.towns) {
-    const n = t.n.length > 2 ? t.n.replace(/[鄉鎮市區]$/, '') : t.n, w = textW(n, 10.5), h = 12;
+    const n = townShort(t.n), w = textW(n, 10.5), h = 12;
     const box = [0, -1, 1, -2, 2].map(k => [t.x * px - w/2, t.y * px - h/2 + k * 9, t.x * px + w/2, t.y * px + h/2 + k * 9]).find(q => !clash(q));
     if (!box) continue;
     boxes.push(box);
@@ -1597,7 +1604,7 @@ function render(){
   document.title = lab ? '研究 · metéōron' : 'metéōron';
   $('srcBar').hidden = !lab; $('tip-src').hidden = lab && !labTips.has('src');      // the other pages show the sources in full
   if (lab) return drawLab();
-  $('labF').textContent = labList.length ? `已選 ${labList.length} 區：${labList.map(x => x[1]).join('、')}` : '';
+  $('labF').textContent = labList.length ? `已選 ${labList.length} 區：${labList.map(x => { const { c, n } = labName(x); return c + n; }).join('、')}` : '';
   fillSelects();
   $('vHome').hidden = st.view !== 'home'; $('seg').hidden = $('vDetail').hidden = st.view === 'home';
   $('place').textContent = placeName();
@@ -1876,7 +1883,7 @@ const savedLab = () => { try { return JSON.parse(localStorage.getItem('wxLab')).
 let labList = savedLab() || [];      // [county, township], in the order they were picked
 let labMore = false, labC = '', labShown = '';      // picker: open, its county, the county whose townships it lists
 let labSel = null, labHeld = null;   // start of the marked period (ms); the one a mouse click holds while the pointer moves
-let labGeo = null;                   // what is drawn: { rows, T: its periods, X: ms -> px, t0, t1 }
+let labGeo = null;                   // what is drawn: { rows, T: its periods, X: ms -> px, scales }
 const labTips = new Set();           // open info panels: ws, rain, src; not remembered
 const LAB = new Map();               // county -> { fc: /api/towns, rain: /api/rain with the week, fcErr, rainErr, at: when asked for, left: answers to come }
 let labOpened = false;
@@ -1914,11 +1921,11 @@ function setLab(list){
   loadLab(); drawLab();
 }
 const without = (c, n) => labList.filter(x => x[0] !== c || x[1] !== n);
-$('labTags').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
-  if (b.id !== 'labAdd') return setLab(without(b.dataset.c, b.dataset.n));
-  labMore = !labMore; drawLab(); $('labAdd').focus();
-});
+/* The short name of a picked township; c: its county (臺北), only where another picked one has the same short name */
+const labName = ([c, n]) => ({ c: labList.some(x => x[0] !== c && townShort(x[1]) === townShort(n)) ? c.slice(0, -1) : '', n: townShort(n) });
+/* The list folds up once the choice is made, and opens again from the button in the heading */
+for (const id of ['labAdd', 'labDone']) $(id).addEventListener('click', () => { labMore = id === 'labAdd' && !labMore; drawPicker(); $('labAdd').focus(); });
+$('labTags').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { labMore = true; setLab(without(b.dataset.c, b.dataset.n)); } });
 $('labCty').addEventListener('change', e => { labC = e.target.value; drawLab(); });
 $('labTowns').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -1928,9 +1935,10 @@ $('labTowns').addEventListener('click', e => {
 });
 const CROSS = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>';
 function drawPicker(){
-  const open = labMore || !labList.length;
-  $('labTags').innerHTML = labList.map(([c, n]) => `<button type="button" data-c="${esc(c)}" data-n="${esc(n)}" aria-label="移除${esc(c + n)}"><small>${esc(c)}</small>${esc(n)}${CROSS}</button>`).join('')
-    + (labList.length ? `<button type="button" id="labAdd" aria-expanded="${open}" aria-controls="labMore">${open ? '完成' : '＋ 加行政區'}</button>` : '<span class="cap" style="margin:0">先選縣市，再點行政區（可多選）。</span>');
+  const some = labList.length > 0, open = labMore || !some;      // with nothing picked there is nothing else to show
+  $('labAdd').hidden = $('labDone').hidden = $('labTags').hidden = !some; $('labHint').hidden = some;
+  $('labAdd').firstElementChild.textContent = `已選 ${labList.length} 區`; $('labAdd').setAttribute('aria-expanded', String(open));
+  $('labTags').innerHTML = labList.map(([c, n]) => `<button type="button" data-c="${esc(c)}" data-n="${esc(n)}" aria-label="移除${esc(c + n)}"><small>${esc(c)}</small>${esc(townShort(n))}${CROSS}</button>`).join('');
   $('labMore').hidden = !open;
   if (!open) return;
   if (!$('labCty').options.length) $('labCty').innerHTML = ORDER.map(n => `<option value="${n}">${n}</option>`).join('');
@@ -1941,7 +1949,7 @@ function drawPicker(){
   labShown = c;
   loadGeo(c).then(g => {
     if (labShown !== c) return;
-    box.innerHTML = [...g.towns].sort((a, b) => a.c.localeCompare(b.c)).map(t => `<button type="button" data-n="${esc(t.n)}">${esc(t.n)}</button>`).join('');
+    box.innerHTML = [...g.towns].sort((a, b) => a.c.localeCompare(b.c)).map(t => `<button type="button" data-n="${esc(t.n)}">${esc(townShort(t.n))}</button>`).join('');
     mark();
   }, () => { if (labShown === c) { labShown = ''; box.textContent = '行政區清單暫時載不到，請再選一次縣市。'; } });
 }
@@ -1954,6 +1962,7 @@ const amountsOf = (list, n) => SOURCES.reduce((A, src) => A.concat(list.filter(p
 const amountAt = (r, p) => r.A.find(a => 2 * (Math.min(a.e, p.e) - Math.max(a.s, p.s)) >= p.e - p.s);
 /* 約: a model's own value, not a class of CWA's rain map */
 const amountTxt = a => !a ? '—' : a.v[0] < .5 ? '<0.5 mm' : `${a.src.model ? '約 ' : ''}${rainTxt(a.v)} mm`;
+const nextTxt = ({ v }) => v ? `${rainTxt(v)} mm` : '沒有資料';
 const top = (list, by) => list.reduce((best, x) => (by(x) != null && (best == null || by(x) > by(best)) ? x : best), null);
 const speed = p => { const v = parseFloat(String(p.ws).replace(/^[<>=]+/, '')); return isNaN(v) ? null : v; };
 const wettest = r => top(r.A, a => rainStep(a.v) * 1000 + a.v[0]);      // by class, then by amount within it
@@ -1961,14 +1970,14 @@ const wettest = r => top(r.A, a => rainStep(a.v) * 1000 + a.v[0]);      // by cl
 const partsOf = A => A.reduce((L, a) => { const last = L.at(-1); if (last && last.src === a.src) last.e = a.e; else L.push({ src: a.src, s: a.s, e: a.e }); return L; }, []);
 /* The names of the sources stand under the first row, and again only where a row differs from the one above it */
 const named = (r, above) => { const key = r => partsOf(r.A).map(p => p.src.k + p.s + p.e).join(); return !above || key(above) !== key(r); };
-/* The three charts of a township. h(row, the row above): height; say(row, period): its values in words, without a period those of the week;
-   idle(row): what stands beside the name while no period is marked, only what the chart itself does not show; draw(row, scales, the row above) */
+/* The three charts of a township. h(row, the row above): height; say(row, period): its values in words, without a period those of the week, for screen readers;
+   draw(row, scales, the row above): the chart; vals(row, period, scales): the figures at its marks, those of the marked period or else the extremes of the week */
 const LCHARTS = [
   { k: 'ws', n: '風勢', sub: '平均風 m/s', h: () => 60,
-    say: (r, p) => { if (p) return esc(windTxt(p)); const m = top(r.P, p => bfNum(p.bf)); return m ? `最強 ${sign(m.bf)} 級` : '—'; },
-    idle(r){ return this.say(r); },
+    say: (r, p) => { if (p) return windTxt(p); const m = top(r.P, p => bfNum(p.bf)); return m ? `最強 ${sign(m.bf)} 級` : '—'; },
+    y: v => 48 - v / 12 * 40,
     draw(r, { mid, half, grid, gaps }){
-      const y = v => 48 - v / 12 * 40, f = Math.min(1, half / 22);      // marks shrink when 12 hours are narrower than they are
+      const y = this.y, f = Math.min(1, half / 22);      // marks shrink when 12 hours are narrower than they are
       const Q = r.P.filter(p => speed(p) != null);
       let g = [0, 5, 10].map(v => grid(y(v), v)).join('') + gaps(Q, 5, 46);
       /* The line stops short of the marks, as most of them are hollow */
@@ -1978,46 +1987,64 @@ const LCHARTS = [
         if (i && Q[i-1].e === Q[i].s && d > 2 * off) g += `<path d="M${(x0 + (x - x0)*k).toFixed(1)} ${(y0 + (y1 - y0)*k).toFixed(1)}L${(x - (x - x0)*k).toFixed(1)} ${(y1 - (y1 - y0)*k).toFixed(1)}" stroke="#8fa3b5" stroke-width="1.5" stroke-opacity=".7"/>`;
       });
       return g + Q.map((p, i) => `<g transform="translate(${at[i][0]} ${at[i][1].toFixed(1)})">${windMark(bfNum(p.bf), windTo(p.wd), f)}</g>`).join('');
-    } },
-  { k: 'rain', n: '降雨', sub: '機率、12 小時雨量', h: (r, above) => r.A.length && named(r, above) ? 105 : 92,
-    say: (r, p) => {
-      if (p) return `機率 ${nv(p.pop, '%')} · 雨量 ${esc(amountTxt(amountAt(r, p)))}`;
-      const m = top(r.P, p => p.pop), a = wettest(r);
-      return `機率最高 ${m ? m.pop + '%' : '—'} · 雨量最多 ${esc(amountTxt(a))}`;
     },
-    idle: ({ r1 }) => !r1 ? '' : `<i>未來 1 小時</i> ${r1.v ? `${esc(rainTxt(r1.v))} mm` : '沒有資料'}`,
-    draw(r, { X, cell, grid, gaps, steps }, above){
-      const pBot = 44, pH = 30, aBot = 88, aH = 28, Q = r.P.filter(p => p.pop != null), A = r.A;
-      let g = [100, 50, 0].map(v => grid(pBot - v / 100 * pH, v ? v + '%' : 0)).join('') + grid(aBot, 0) + `<text x="28" y="${aBot - aH + 8}" text-anchor="end">mm</text>`;
-      const m = top(Q, p => p.pop), w = wettest(r);
+    /* Above or below its mark, wherever it covers fewer of the marks beside it */
+    vals(r, p, { mid, fit }){
+      const Q = r.P.filter(p => speed(p) != null), m = p ? Q.find(q => q === p) : top(Q, p => bfNum(p.bf)); if (!m) return '';
+      const y = this.y(speed(m)), txt = [m.bf && `${sign(m.bf)} 級`, p && `${sign(p.ws)} m/s`].filter(Boolean).join(' '), [x0, x1] = fit(+mid(m), txt);
+      const hit = at => Q.filter(q => q !== m && +mid(q) > x0 - 9 && +mid(q) < x1 + 9 && Math.abs(this.y(speed(q)) - at + 4) < 14).length;
+      const at = [y - 14, y + 23].filter(v => v >= 9 && v <= 58).sort((a, b) => hit(a) - hit(b))[0];
+      return val(x0, x1, at, txt);
+    } },
+  { k: 'rain', n: '降雨', sub: '', h: (r, above) => r.A.length && named(r, above) ? 105 : 92,
+    say: (r, p) => {
+      if (p) return `機率 ${nv(p.pop, '%')} · 雨量 ${amountTxt(amountAt(r, p))}`;
+      const m = top(r.P, p => p.pop), a = wettest(r);
+      return `機率最高 ${m ? m.pop + '%' : '—'} · 雨量最多 ${amountTxt(a)}${r.r1 ? ` · 未來 1 小時 ${nextTxt(r.r1)}` : ''}`;
+    },
+    /* Foot and height of the two charts, and the heights of their bars. An amount under 0.5 mm is a line. */
+    pBot: 44, pH: 30, aBot: 88, aH: 28,
+    popBar(p){ return Math.max(2, p.pop / 100 * this.pH); },
+    mmBar(a, steps){ return rainStep(a.v) / steps * this.aH || 2; },
+    draw(r, { X, L, right, cell, grid, gaps, steps }, above){
+      const { pBot, pH, aBot, aH } = this, Q = r.P.filter(p => p.pop != null), A = r.A;
+      let g = [100, 50, 0].map(v => grid(pBot - v / 100 * pH, v ? v + '%' : 0)).join('') + grid(aBot, 0) + `<text x="${L - 6}" y="${aBot - aH + 8}" text-anchor="end">mm</text>`;
+      if (r.r1) g += `<text class="w" x="${right}" y="10" text-anchor="end">未來 1 小時 <tspan>${esc(nextTxt(r.r1))}</tspan></text>`;
       for (const p of Q) {
-        const h = Math.max(2, p.pop / 100 * pH);
+        const h = this.popBar(p);
         g += `<rect ${cell(p, 3)} y="${pBot - h}" height="${h}" fill="#6fb7ef" opacity="${p.pop >= 50 ? 1 : .65}" rx="2"/>`;
       }
-      if (m && m.pop) g += `<text class="v" x="${((X(m.s) + X(m.e)) / 2).toFixed(1)}" y="${pBot - Math.max(2, m.pop / 100 * pH) - 3}" text-anchor="middle">${m.pop}%</text>`;
       g += gaps(Q, pBot - pH, pH);
       /* Amounts: filled for the classes read from CWA's map, outlined for the models. A thin white line: forecast, but below 0.5 mm */
       for (const a of A) {
-        const k = rainStep(a.v), h = k ? k / steps * aH : 2, c = k ? RSTEPS[k-1][1] : DRY, i = a.src.model && k ? .75 : 0;
+        const k = rainStep(a.v), h = this.mmBar(a, steps), c = k ? RSTEPS[k-1][1] : DRY, i = a.src.model && k ? .75 : 0;
         g += `<rect ${cell(a, 3 + i)} y="${aBot - h + i}" height="${h - 2*i}" fill="${c}" rx="${k ? 2 : 1}"${!k ? ' opacity=".5"' : a.src.model ? ` fill-opacity=".22" stroke="${c}" stroke-width="1.5"` : ''}/>`;
-        if (w && a.s === w.s && k) g += `<text class="v" x="${((X(a.s) + X(a.e)) / 2).toFixed(1)}" y="${(aBot - h - 4).toFixed(1)}" text-anchor="middle">${esc(rainTxt(a.v))}</text>`;
       }
       /* A line where the next source takes over */
       const names = named(r, above);
       partsOf(A).forEach(({ src, s, e }, i) => {
         if (i) g += `<line class="cut" x1="${X(s).toFixed(1)}" x2="${X(s).toFixed(1)}" y1="${aBot - aH}" y2="${this.h(r, above)}"/>`;
-        if (names) g += `<text x="${((X(s) + X(e)) / 2).toFixed(1)}" y="101" text-anchor="middle">${X(e) - X(s) < 44 && src.s || src.n}</text>`;
+        if (names) g += `<text x="${((X(s) + X(e)) / 2).toFixed(1)}" y="101" text-anchor="middle">${X(e) - X(s) < 42 && src.s || src.n}</text>`;
       });
       return g + gaps(A, aBot - aH, aH, r.d.rain ? '沒有資料' : r.d.left ? '載入中…' : '暫時抓不到');
+    },
+    vals(r, p, { X, L, first, fit, steps }){
+      const m = p ? p.pop != null && p : top(r.P, p => p.pop || null), w = p ? amountAt(r, p) : wettest(r), a = w && (p || rainStep(w.v)) && w;
+      /* The figure over its bar. In the first row the chart's name stands at the left end, or after the figure when that is there. */
+      const put = (name, base, z, y, txt) => {
+        const [x0, x1] = z ? fit((X(z.s) + X(z.e)) / 2, txt) : [], taken = z && y < base + 12 && x0 < L + textW(name, 11) + 6;
+        return (first ? `<text class="w" x="${taken ? x1 + 6 : L}" y="${base}">${name}</text>` : '') + (z ? val(x0, x1, y, txt) : '');
+      };
+      return put('機率', 10, m, m && this.pBot - this.popBar(m) - 3, m && `${m.pop}%`) + put('12 小時雨量', 56, a, a && this.aBot - this.mmBar(a, steps) - 4, a && (a.v[0] < .5 ? '<0.5' : rainTxt(a.v)));
     } },
   { k: 't', n: '溫度', sub: '<span class="hi">最高</span>、<span class="lo">最低</span> °C', h: () => 72,
     say: (r, p) => {
       const L = (p ? [p] : r.P).flatMap(p => [p.lo, p.hi]).filter(v => v != null), a = Math.min(...L), b = Math.max(...L);
       return !L.length ? '—' : a === b ? `${a}°C` : `${a}–${b}°C`;
     },
-    idle: () => '',
-    draw(r, { mid, grid, gaps, low, high }){
-      const y = v => +(57 - (v - low) / (high - low || 1) * 41).toFixed(1), Q = r.P.filter(p => p.lo != null && p.hi != null), step = high - low > 16 ? 10 : 5;
+    y: ({ low, high }) => v => +(57 - (v - low) / (high - low || 1) * 41).toFixed(1),
+    draw(r, scales){
+      const { mid, grid, gaps, low, high } = scales, y = this.y(scales), Q = r.P.filter(p => p.lo != null && p.hi != null), step = high - low > 16 ? 10 : 5;
       let g = '';
       for (let v = Math.ceil(low / step) * step; v <= high; v += step) g += grid(y(v), v + '°');
       /* One band for each stretch without a gap */
@@ -2025,11 +2052,15 @@ const LCHARTS = [
       const line = (L, k) => L.map((p, i) => `${i ? 'L' : 'M'}${mid(p)} ${y(p[k])}`).join('');
       for (const L of runs) g += `<path d="${line(L, 'hi')}${line([...L].reverse(), 'lo').replace('M', 'L')}Z" fill="#c9b08a" opacity=".16"/><path d="${line(L, 'hi')}" fill="none" stroke="#f0a35a" stroke-width="2" stroke-linejoin="round"/><path d="${line(L, 'lo')}" fill="none" stroke="#6fb7ef" stroke-width="2" stroke-linejoin="round"/>`;
       for (const p of Q) g += `<circle cx="${mid(p)}" cy="${y(p.hi)}" r="2.4" fill="#f0a35a"/><circle cx="${mid(p)}" cy="${y(p.lo)}" r="2.4" fill="#6fb7ef"/>`;
-      const a = top(Q, p => p.hi), b = top(Q, p => -p.lo);
-      if (a) g += `<text class="v" x="${mid(a)}" y="${y(a.hi) - 6}" text-anchor="middle">${a.hi}°</text><text class="v" x="${mid(b)}" y="${y(b.lo) + 14}" text-anchor="middle">${b.lo}°</text>`;
       return g + gaps(Q, 8, 56);
+    },
+    vals(r, p, scales){
+      const y = this.y(scales), Q = p ? [p] : r.P, a = top(Q, p => p.hi), b = top(Q, p => p.lo == null ? null : -p.lo), at = (p, v, dy) => val(...scales.fit(+scales.mid(p), v + '°'), y(v) + dy, v + '°');
+      return (a ? at(a, a.hi, -6) : '') + (b ? at(b, b.lo, 14) : '');
     } },
 ];
+/* A figure between x0 and x1 on the chart */
+const val = (x0, x1, y, txt) => `<text class="v" x="${((x0 + x1) / 2).toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle">${esc(txt)}</text>`;
 let labNote = '';      // beside the buttons while no period is marked
 function drawLab(){
   drawPicker();
@@ -2048,13 +2079,15 @@ function drawLab(){
   if (!T.length) { labGeo = null; return; }
 
   /* One time axis and one scale per chart for all townships, so rows can be compared */
-  const W = $('labBox').clientWidth || 358, L = 34, R = 4, t0 = T[0].s, t1 = Math.max(...T.map(p => p.e));
+  const W = $('labBox').clientWidth || 358, L = 50, R = 4, t0 = T[0].s, t1 = Math.max(...T.map(p => p.e));
   for (const r of rows) r.A = r.A.filter(a => a.s < t1 && a.e > t0);
   const X = t => L + (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0) * (W - L - R);
   const temps = rows.flatMap(r => r.P.flatMap(p => [p.lo, p.hi])).filter(v => v != null);
   const cell = (p, gap) => `x="${(X(p.s) + gap / 2).toFixed(1)}" width="${Math.max(X(p.e) - X(p.s) - gap, 1).toFixed(1)}"`;
   const scales = first => ({
-    X, cell, half: 12*36e5 / (t1 - t0) * (W - L - R),      // half: 12 hours in pixels
+    X, cell, L, first, right: W - R,
+    fit: (x, txt) => { const w = textW(txt, 12), x0 = Math.max(L, Math.min(x - w / 2, W - w)); return [x0, x0 + w]; },      // where a figure at x starts and ends, kept inside the chart
+    half: 12*36e5 / (t1 - t0) * (W - L - R),      // half: 12 hours in pixels
     mid: p => X((p.s + p.e) / 2).toFixed(1),
     grid: (y, txt) => `<line class="gr" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/><text x="${L - 6}" y="${y + 3.5}" text-anchor="end">${txt}</text>`,
     /* Hatching over the hours that no period with a value covers, named in the first row. Under 3 hours is only the shift between the 06 and 08 o'clock periods. */
@@ -2066,18 +2099,20 @@ function drawLab(){
     steps: Math.max(8, ...rows.flatMap(r => r.A).map(a => rainStep(a.v))),
     low: Math.min(...temps) - 1, high: Math.max(...temps) + 1,
   });
-  labGeo = { rows, T, X, t0, t1 };
+  labGeo = { rows, T, X, scales };
 
   /* Midnight before the first period, then the nights and the names of the days */
   const days = []; for (let d = Date.parse(dkey(T[0].iso) + 'T00:00:00+08:00'); d < t1; d += 864e5) days.push(d);
   const nights = days.flatMap(d => [[d, d + 6*36e5], [d + 18*36e5, d + 864e5]]).filter(([a, b]) => b > t0 && a < t1).map(([a, b]) => `<rect class="night" x="${X(a).toFixed(1)}" width="${(X(b) - X(a)).toFixed(1)}" height="100%"/>`).join('');
-  const names = days.filter(d => X(d + 864e5) - X(d) > 30).map(d => { const iso = new Date(d).toISOString(), x = ((X(d) + X(d + 864e5)) / 2).toFixed(1); return `<text class="d" x="${x}" y="13" text-anchor="middle">${dayName(iso)}</text><text x="${x}" y="28" text-anchor="middle">${md(iso)}</text>`; }).join('');
+  /* The first name may reach into the space of the scale on the left */
+  const names = days.filter((d, i) => X(d + 864e5) - X(d) > (i ? 30 : 20)).map(d => { const iso = new Date(d).toISOString(), x = ((X(d) + X(d + 864e5)) / 2).toFixed(1); return `<text class="d" x="${x}" y="13" text-anchor="middle">${dayName(iso)}</text><text x="${x}" y="28" text-anchor="middle">${md(iso)}</text>`; }).join('');
   $('labAxis').setAttribute('viewBox', `0 0 ${W} 34`); $('labAxis').innerHTML = names;
 
   $('labBox').innerHTML = LCHARTS.map((C, i) => `<section>${labHead(C, rows)}` + rows.map((r, j) => {
-    const above = rows[j-1], h = C.h(r, above), twin = rows.some(x => x !== r && x.n === r.n);      // the county only where two rows have the same name
-    return `<div class="lr" data-c="${i}" data-r="${j}"><p><b>${esc(r.n)}</b>${twin ? `<span>${esc(r.c)}</span>` : ''}<em></em></p>`
-      + (r.P.length ? `<svg viewBox="0 0 ${W} ${h}" height="${h}" role="img" aria-label="${esc(r.c + r.n)}${C.n}：${C.say(r)}">${nights}<rect class="lsel" height="100%"/>${C.draw(r, scales(!j), above)}</svg>` : `<div class="cap" style="height:${h}px">${r.d.left ? '載入中…' : '沒有這一區的預報資料。'}</div>`) + '</div>';
+    const above = rows[j-1], h = C.h(r, above), { c, n } = labName([r.c, r.n]);
+    return `<div class="lr" data-c="${i}" data-r="${j}"><b aria-hidden="true">${c ? `<small>${esc(c)}</small>` : ''}${esc(n)}</b>`
+      + (r.P.length ? `<svg viewBox="0 0 ${W} ${h}" height="${h}" role="img">${nights}<rect class="lsel" height="100%"/>${C.draw(r, scales(!j), above)}<g class="vals"></g></svg>`
+        : `<div class="cap" style="height:${h}px">${r.d.left ? '載入中…' : `沒有${esc(r.n)}的預報資料。`}</div>`) + '</div>';
   }).join('') + '</section>').join('');
   markLab(labSel);
 }
@@ -2098,7 +2133,7 @@ function labHead(C, rows){
     if (missing.length && rows.every(r => r.d.rain)) note = `<p class="cap">目前讀不到${missing.map(x => x.full).join('、')}。</p>`;
   }
   const open = labTips.has(C.k);
-  return `<h2>${C.n} <small>${C.sub}</small>${tip ? `<button class="tip" type="button" data-tip="${C.k}" aria-label="${C.n}圖的說明" aria-expanded="${open}" aria-controls="tip-${C.k}">${INFO_ICON}</button>` : ''}</h2>`
+  return `<h2>${C.n}${C.sub && ` <small>${C.sub}</small>`}${tip ? `<button class="tip" type="button" data-tip="${C.k}" aria-label="${C.n}圖的說明" aria-expanded="${open}" aria-controls="tip-${C.k}">${INFO_ICON}</button>` : ''}</h2>`
     + (tip ? `<div class="tipX" id="tip-${C.k}"${open ? '' : ' hidden'}>${tip}</div>` : '') + note;
 }
 $('srcTip').innerHTML = INFO_ICON;
@@ -2108,18 +2143,19 @@ for (const id of ['labBox', 'srcBar']) $(id).addEventListener('click', e => {
   x.hidden = !open; b.setAttribute('aria-expanded', String(open));
   labTips[open ? 'add' : 'delete'](b.dataset.tip);
 });
-/* Marks the period that starts at v in every row and writes its values beside the names; null: the values of the week */
+/* Marks the period that starts at v in every row and writes its figures at the marks; null: the extremes of the week */
 function markLab(v){
   if (!labGeo) return;
-  const { rows, T, X } = labGeo, i = T.findIndex(p => p.s === v), p = T[i] || null, w = p && X(p.e) - X(p.s);
+  const { rows, T, X, scales } = labGeo, i = T.findIndex(p => p.s === v), p = T[i] || null, w = p && X(p.e) - X(p.s);
   labSel = p ? v : null;
   const a = p && rows.map(r => amountAt(r, p)).find(Boolean), at = q => new Date(q).toISOString();
   $('labCap').innerHTML = p ? `<b>${md(p.iso)}（${wk(p.iso)}）${dayPart(p.iso)}</b> <span>${hm(p.iso)}–${hm(at(p.e))}</span>${a ? `<br><span>雨量 ${hm(at(a.s))}–${hm(at(a.e))}</span> <span>${a.src.n}</span>` : ''}` : labNote;
   $('labPrev').disabled = i <= 0; $('labNext').disabled = i === T.length - 1;
   for (const el of $('labBox').querySelectorAll('.lr')) {
-    const r = rows[el.dataset.r], own = p && r.P.find(q => q.s === v), box = el.querySelector('.lsel');
-    el.querySelector('em').innerHTML = !r.P.length || (p && !own) ? '' : LCHARTS[el.dataset.c][own ? 'say' : 'idle'](r, own);
-    if (box) { box.setAttribute('x', p ? X(p.s).toFixed(1) : 0); box.setAttribute('width', p ? w.toFixed(1) : 0); }
+    const r = rows[el.dataset.r], C = LCHARTS[el.dataset.c], own = p && r.P.find(q => q.s === v), svg = el.querySelector('svg'); if (!svg) continue;
+    const box = svg.querySelector('.lsel'); box.setAttribute('x', p ? X(p.s).toFixed(1) : 0); box.setAttribute('width', p ? w.toFixed(1) : 0);
+    svg.querySelector('.vals').innerHTML = p && !own ? '' : C.vals(r, own, scales(el.dataset.r === '0'));
+    svg.setAttribute('aria-label', `${r.c}${r.n}${C.n}：${p && !own ? '—' : C.say(r, own)}`);
   }
 }
 const stepLab = d => { const { T } = labGeo, i = T.findIndex(p => p.s === labSel); labHeld = null; markLab(T[Math.max(0, i + d)].s); };
