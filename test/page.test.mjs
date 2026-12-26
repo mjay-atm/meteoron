@@ -1214,11 +1214,16 @@ const labAnswer = (rain) => (u) => {
 };
 const both = (c) => labRain((k, x) => (c === "桃園市" ? { 中壢區: x } : { 蘇澳鎮: k === "radar" ? null : x }));
 const labRows = (p, i) => [...p.$("labBox").querySelectorAll("section")[i].querySelectorAll(".lr")];
-const labSay = (p, i) => labRows(p, i).map((r) => r.querySelector("em").textContent);
+/** What a chart says to a screen reader after the names of the township and the chart; the figures written on it */
+const labSay = (p, i) => labRows(p, i).map((r) => r.querySelector("svg").getAttribute("aria-label").split("：")[1]);
+const labFigures = (p, i) => labRows(p, i).map((r) => [...r.querySelectorAll("text.v")].map((t) => t.textContent));
+const nextHour = (p) => labRows(p, 1).map((r) => [...r.querySelectorAll("text")].map((t) => t.textContent).find((t) => t.startsWith("未來")));
+/** The charts are up to date: the time of the data stands beside the buttons */
+const labReady = (p) => p.until(() => / 更新$/.test(p.$("labCap").textContent));
 const LAB_PICKS = { wxLab: [["桃園市", "中壢區"], ["宜蘭縣", "蘇澳鎮"]] };
 async function openLab(options = {}) {
   const p = openPage({ path: "lab", local: LAB_PICKS, now: () => LAB_NOW, answer: labAnswer(both), ...options });
-  await p.until(() => p.$("labStat").textContent.startsWith("資料更新於"));
+  await labReady(p);
   return p;
 }
 
@@ -1227,12 +1232,17 @@ test("research page: opened by its own address, it loads only what it shows; the
   assert.equal(p.w.location.href, `${base}/lab`);
   assert.deepEqual([p.$("vLab").hidden, p.$("vMain").hidden], [false, true]);
   assert.match(p.w.document.title, /研究/);
+  assert.deepEqual([p.$("srcBar").hidden, p.$("tip-src").hidden], [false, true]);
+  p.$("srcTip").click();
+  assert.deepEqual([p.$("tip-src").hidden, p.$("srcTip").getAttribute("aria-expanded")], [false, "true"]);
+  p.$("srcTip").click();
   assert.deepEqual(p.requests.filter((u) => u.includes("/api/")).sort(), [
     `${base}/api/rain?county=宜蘭縣&week=1`, `${base}/api/rain?county=桃園市&week=1`, `${base}/api/towns?county=宜蘭縣`, `${base}/api/towns?county=桃園市`]);
   p.$("labHome").click();
   await p.until(() => p.towns().length === TAOYUAN.length);
   assert.equal(p.w.location.href, `${base}/`);
   assert.deepEqual([p.$("vLab").hidden, p.$("vMain").hidden, p.$("vHome").hidden], [true, false, false]);
+  assert.deepEqual([p.$("srcBar").hidden, p.$("tip-src").hidden], [true, false], "the other pages show the sources in full");
   assert.deepEqual(p.errors, []);
   p.close();
 });
@@ -1243,46 +1253,60 @@ test("research page: from the entry page, with any number of townships from any 
   p.$("goLab").click();
   assert.equal(p.w.location.href, `${base}/lab`);
   const tags = () => [...p.$("labTags").querySelectorAll("button[data-n]")].map((b) => b.textContent);
-  assert.deepEqual(tags(), ["桃園市中壢區"], "starts with the township chosen before");
+  const list = () => [p.$("labAdd").textContent, p.$("labAdd").getAttribute("aria-expanded"), p.$("labMore").hidden];
+  assert.deepEqual(tags(), ["桃園市中壢"], "starts with the township chosen before");
+  assert.deepEqual(list(), ["已選 1 區", "false", true], "folded up while something is picked");
   p.$("labAdd").click();
-  assert.equal(p.$("labMore").hidden, false);
+  assert.deepEqual(list(), ["已選 1 區", "true", false]);
   assert.equal(p.$("labCty").options.length, 22);
   pickIn(p, "labCty", "宜蘭縣");
   const town = (n) => [...p.$("labTowns").children].find((b) => b.dataset.n === n);
   await p.until(() => town("蘇澳鎮"));
   town("蘇澳鎮").click(); town("羅東鎮").click();
-  assert.deepEqual(tags(), ["桃園市中壢區", "宜蘭縣蘇澳鎮", "宜蘭縣羅東鎮"]);
+  assert.deepEqual(tags(), ["桃園市中壢", "宜蘭縣蘇澳", "宜蘭縣羅東"]);
+  assert.deepEqual([town("蘇澳鎮").textContent, p.$("labMore").hidden], ["蘇澳", false], "stays open for the next one");
   assert.equal(town("蘇澳鎮").getAttribute("aria-pressed"), "true");
   town("羅東鎮").click();
-  await p.until(() => labRows(p, 0).length === 2 && p.$("labStat").textContent.startsWith("資料更新於"));
+  await p.until(() => labRows(p, 0).length === 2);
+  await labReady(p);
   assert.deepEqual(JSON.parse(p.w.localStorage.getItem("wxLab")), LAB_PICKS.wxLab);
   p.$("labTags").querySelector("button").click();
-  assert.deepEqual([tags(), labRows(p, 0).length], [["宜蘭縣蘇澳鎮"], 1]);
+  assert.deepEqual([tags(), labRows(p, 0).length], [["宜蘭縣蘇澳"], 1]);
+  p.$("labDone").click();
+  assert.deepEqual(list(), ["已選 1 區", "false", true]);
+  p.$("labAdd").click(); p.$("labTags").querySelector("button").click();
+  assert.deepEqual([p.$("labAdd").hidden, p.$("labDone").hidden, p.$("labMore").hidden, p.$("labHint").hidden], [true, true, false, false], "with nothing picked the list is all there is");
+  pickIn(p, "labCty", "臺中市");
+  await p.until(() => town("西區"));
+  assert.deepEqual([town("西區").textContent, town("東勢區").textContent], ["西區", "東勢"]);
+  pickIn(p, "labCty", "宜蘭縣");
+  await p.until(() => town("蘇澳鎮"));
+  town("蘇澳鎮").click();
   p.w.history.back();
   await p.until(() => !p.$("vMain").hidden);
-  assert.equal(p.$("labF").textContent, "已選 1 區：蘇澳鎮");
+  assert.equal(p.$("labF").textContent, "已選 1 區：蘇澳");
   assert.deepEqual(p.errors, []);
   p.close();
 });
 
 test("research page: rain takes each period from the first source that has it, and the next hour stands apart", async () => {
   const p = await openLab();
-  const [first, second] = labRows(p, 1), texts = (el) => [...el.querySelectorAll("svg text")].map((t) => t.textContent);
-  assert.deepEqual(texts(first).filter((t) => /降水|模式/.test(t)), ["定量降水", "區域模式", "全球模式"]);
-  assert.equal(first.querySelectorAll(".cut").length, 2, "a line where the next source takes over");
-  assert.ok(texts(first).includes("沒有預報"), "no rain chance after the third day");
-  assert.ok(texts(first).includes("沒有資料"), "the models end before the week does");
-  assert.equal(first.querySelector(".more").textContent, "未來 1 小時 2.5 mm");
-  assert.equal(second.querySelector(".more").textContent, "未來 1 小時 沒有資料");
-  assert.deepEqual(labSay(p, 1), Array(2).fill("機率最高 50% · 雨量最多 約 33 mm"));
-  const key = p.$("labBox").querySelectorAll("section")[1].querySelector(".cap").textContent;
-  assert.match(key, /機率 只到 12\/27（日）06:00/);
-  assert.match(key, /不是氣象署的鄉鎮預報：3 公里區域模式（12\/24 02:00 起算）、約 25 公里的全球模式（12\/24 02:00 起算）/);
-  assert.match(key, /QPESUMS 的 12:00–13:00.*不要相加/);
-  assert.doesNotMatch(key, /讀不到/);
+  const [first, second] = labRows(p, 1), texts = (el) => [...el.querySelectorAll("svg text")].map((t) => t.textContent), names = (el) => texts(el).filter((t) => /降水|模式/.test(t));
+  assert.deepEqual([names(first), names(second)], [["定量降水", "區域模式", "全球模式"], []], "the sources are named once while the rows have the same ones");
+  assert.deepEqual([first, second].map((r) => r.querySelectorAll(".cut").length), [2, 2], "a line where the next source takes over");
+  assert.deepEqual([first, second].map((r) => texts(r).includes("沒有預報")), [true, false], "no rain chance after the third day");
+  assert.ok(texts(second).includes("沒有資料"), "the models end before the week does");
+  assert.deepEqual([first, second].map((r) => texts(r).filter((t) => /^(機率|12 小時雨量)$/.test(t))), [["機率", "12 小時雨量"], []], "the two charts are named in the first row");
+  assert.deepEqual(nextHour(p), ["未來 1 小時 2.5 mm", "未來 1 小時 沒有資料"]);
+  assert.deepEqual([labFigures(p, 0), labFigures(p, 1), labFigures(p, 2)], [[["2 級"], ["≥6 級"]], [["50%", "33"], ["50%", "33"]], [["17°", "10°"], ["21°", "14°"]]], "the extremes of the week stand at their marks");
+  assert.deepEqual([first, second].map((r) => r.querySelector("svg").getAttribute("aria-label")), ["桃園市中壢區降雨：機率最高 50% · 雨量最多 約 33 mm · 未來 1 小時 2.5 mm", "宜蘭縣蘇澳鎮降雨：機率最高 50% · 雨量最多 約 33 mm · 未來 1 小時 沒有資料"]);
   // Period by period: the maps, then the regional model although it starts earlier, then the global one, then nothing
   const seen = [];
-  for (let i = 0; i < 14; i++) { p.$("labNext").click(); seen.push([labSay(p, 1)[0], p.$("labCap").textContent.split(" ").at(-1)]); }
+  for (let i = 0; i < 14; i++) {
+    p.$("labNext").click(); seen.push([labSay(p, 1)[0], p.$("labCap").textContent.split(" ").at(-1)]);
+    if (i === 1) assert.deepEqual([labFigures(p, 0), labFigures(p, 1), labFigures(p, 2)].map((x) => x[0]), [["2 級 2 m/s"], ["10%", "<0.5"], ["16°", "11°"]], "the figures of the marked period instead");
+    if (i === 6) assert.deepEqual(labFigures(p, 1)[0], ["6"], "no figure where there is no rain chance");
+  }
   assert.deepEqual(seen.slice(0, 5), [["機率 0% · 雨量 5–10 mm", "定量降水"], ["機率 10% · 雨量 <0.5 mm", "定量降水"], ["機率 20% · 雨量 約 32 mm", "區域模式"], ["機率 30% · 雨量 約 33 mm", "區域模式"], ["機率 40% · 雨量 約 4 mm", "全球模式"]]);
   assert.equal(seen[6][0], "機率 — · 雨量 約 6 mm");
   assert.deepEqual([seen[9][0], seen[10][0], seen[13][0]], ["機率 — · 雨量 約 9 mm", "機率 — · 雨量 —", "機率 — · 雨量 —"]);
@@ -1293,21 +1317,53 @@ test("research page: rain takes each period from the first source that has it, a
   p.close();
 });
 
+test("research page: explanations open from the info buttons and stay open while the page is redrawn", async () => {
+  const p = await openLab(), button = (k) => p.$("labBox").querySelector(`[data-tip="${k}"]`), panel = (k) => p.$(`tip-${k}`);
+  assert.deepEqual(["ws", "rain"].map((k) => [panel(k).hidden, button(k).getAttribute("aria-expanded"), button(k).getAttribute("aria-label")]), [[true, "false", "風勢圖的說明"], [true, "false", "降雨圖的說明"]]);
+  button("rain").click();
+  const key = panel("rain").textContent;
+  assert.match(key, /機率 只到 12\/27（日）06:00/);
+  assert.match(key, /空心是模式結果，不是鄉鎮預報/);
+  assert.match(key, /3 公里區域模式（12\/24 02:00 起算）、約 25 公里全球模式（12\/24 02:00 起算）/);
+  assert.match(key, /QPESUMS 的 12:00–13:00.*不要相加/);
+  assert.match(panel("ws").textContent, /^平均風.*≥6 級.*箭頭指向風吹去的方向$/);
+  assert.doesNotMatch(p.$("labBox").textContent, /讀不到/);
+  p.$("labAgain").click();
+  await labReady(p);
+  assert.deepEqual(["ws", "rain"].map((k) => [panel(k).hidden, button(k).getAttribute("aria-expanded")]), [[true, "false"], [false, "true"]]);
+  button("rain").click();
+  assert.equal(panel("rain").hidden, true);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("research page: names go without their suffix, except such as 西區; the county stands with a name only where two rows then share it", async () => {
+  const same = { "臺中市": { 東勢區: labWeek(10), 西區: labWeek(9) }, "雲林縣": { 東勢鄉: labWeek(12) } };
+  const answer = (u) => (u.pathname === "/api/towns" ? Response.json({ fetched: "2026-12-24T12:05:00+08:00", towns: same[u.searchParams.get("county")] }) : u.pathname === "/api/rain" ? Response.json(labRain((k, x) => ({ 東勢區: x, 東勢鄉: x, 西區: x }))) : undefined);
+  const p = await openLab({ local: { wxLab: [["臺中市", "東勢區"], ["雲林縣", "東勢鄉"], ["臺中市", "西區"]] }, answer });
+  assert.deepEqual(labRows(p, 0).map((r) => { const b = r.querySelector("b"), c = b.querySelector("small"); return [c ? c.textContent : "", b.lastChild.textContent]; }), [["臺中", "東勢"], ["雲林", "東勢"], ["", "西區"]]);
+  assert.match(labRows(p, 0)[1].querySelector("svg").getAttribute("aria-label"), /^雲林縣東勢鄉風勢：/, "screen readers get the full name");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
 test("research page: a source that cannot be read is named, and a failed request leaves the other charts", async () => {
   let rain = () => labRain((k, x) => ({ 中壢區: x, 蘇澳鎮: x }));
   const p = await openLab({ answer: labAnswer((c) => rain(c)) });
-  const key = () => p.$("labBox").querySelectorAll("section")[1].querySelector(".cap").textContent;
+  const notes = () => [...p.$("labBox").querySelectorAll("section > .cap")].map((x) => x.textContent);
+  assert.deepEqual(notes(), []);
   rain = (c) => { const r = both(c); return { periods: r.periods.filter((x) => x.k === "region") }; };
   p.$("labAgain").click();
-  await p.until(() => /目前讀不到定量降水預報、約 25 公里的全球模式/.test(key()));
-  assert.equal(labRows(p, 1)[0].querySelector(".more"), null);
+  await p.until(() => notes().length === 1);
+  assert.deepEqual(notes(), ["目前讀不到定量降水預報、約 25 公里全球模式。"], "in view without opening the panel");
+  assert.deepEqual(nextHour(p), [undefined, undefined], "no next hour");
   p.$("labNext").click();
   assert.equal(labSay(p, 1)[0], "機率 0% · 雨量 約 30 mm", "the regional model fills the maps' hours");
   p.close();
   const q = await openLab({ answer: labAnswer(() => new Error("測試")) });
   assert.match(q.$("labErr").textContent, /桃園市的雨量預報暫時抓不到：測試/);
-  assert.deepEqual([labRows(q, 0).length, labSay(q, 2)], [2, ["10–17°C", "14–21°C"]]);
-  assert.ok([...labRows(q, 1)[0].querySelectorAll("text")].some((t) => t.textContent === "暫時抓不到"));
+  assert.deepEqual(labRows(q, 2).map((r) => r.querySelector("svg").getAttribute("aria-label")), ["桃園市中壢區溫度：10–17°C", "宜蘭縣蘇澳鎮溫度：14–21°C"]);
+  assert.ok(labRows(q, 1).every((r) => [...r.querySelectorAll("text")].some((t) => t.textContent === "暫時抓不到")));
   assert.deepEqual([...p.errors, ...q.errors], []);
   q.close();
 });
