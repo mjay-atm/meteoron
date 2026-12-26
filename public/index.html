@@ -2404,12 +2404,19 @@ function paintEcho(area, wide, chosen){
   const free = b => b[0] > 0 && b[1] > 0 && b[2] < S && b[3] < S && !taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
   const write = (txt, x, y) => { c.lineWidth = 3 * u; c.strokeStyle = 'rgba(10,20,30,.8)'; c.strokeText(txt, x, y); c.fillStyle = '#fff'; c.fillText(txt, x, y); };
   const spot = (x, y, d, colour) => { c.beginPath(); c.arc(x, y, d * u, 0, 2 * Math.PI); c.fillStyle = colour; c.fill(); c.lineWidth = 1.6 * u; c.strokeStyle = '#fff'; c.stroke(); taken.push([x - d*u, y - d*u, x + d*u, y + d*u]); };
+  /* The pin of the 定位 button with its tip at my position; white, as every other bright colour can be an echo */
+  const pin = (x, y, f) => {
+    c.setTransform(f * u, 0, 0, f * u, x - 12 * f * u, y - 21.5 * f * u);
+    const p = new Path2D('M12 21.5s-7.5-6-7.5-11.8a7.5 7.5 0 0 1 15 0c0 5.8-7.5 11.8-7.5 11.8z'); c.lineWidth = 5; c.strokeStyle = '#0b1520'; c.stroke(p); c.fillStyle = '#fff'; c.fill(p);
+    c.beginPath(); c.arc(12, 9.7, 2.8, 0, 2 * Math.PI); c.fillStyle = '#0b1520'; c.fill(); plain();
+    taken.push([x - 9 * f * u, y - 21 * f * u, x + 9 * f * u, y]);
+  };
   /* Scale */
   const len = [100, 50, 20, 10, 5, 2].find(v => v <= r * .6), x1 = 12 * u, y1 = S - 12 * u;
   c.lineWidth = 2 * u; c.strokeStyle = '#fff'; c.beginPath(); c.moveTo(x1, y1 - 4*u); c.lineTo(x1, y1); c.lineTo(x1 + len * km, y1); c.lineTo(x1 + len * km, y1 - 4*u); c.stroke();
   write(`${len} km`, x1 + len * km / 2, y1 - 10*u);
   taken.push([0, y1 - 20*u, x1 + len * km + 6*u, S]);
-  if (echoMe) { const x = X(echoMe[1]), y = Y(echoMe[0]); if (x > 0 && y > 0 && x < S && y < S) spot(x, y, wide ? 4 : 6, '#1f8fff'); }
+  if (echoMe) { const x = X(echoMe[1]), y = Y(echoMe[0]); if (x > 0 && y > 0 && x < S && y < S) pin(x, y, wide ? .75 : 1.1); }
   const names = mine.filter(m => !wide || labList.some(x => x.join('|') === m.id)).map(m => ({ ...m, x: X((m.t.x - m.s.p[1]) / m.s.p[0]), y: Y((m.t.y - m.s.p[3]) / m.s.p[2]), size: m.t.r / m.s.p[0] }))
     .sort((a, b) => (b.id === chosen) - (a.id === chosen) || b.size - a.size);
   if (wide) for (const m of names) spot(m.x, m.y, 2.5, '#0b1520');
