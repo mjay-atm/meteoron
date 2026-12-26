@@ -106,6 +106,33 @@ test("頁面：第一次開啟允許定位，選到最近的鄉鎮", async () =>
   p.close();
 });
 
+/** The notice is the first thing on the page and nothing around it is hidden */
+const assertNotice = (p, when) => {
+  const n = p.w.document.body.firstElementChild;
+  assert.equal(n.textContent, "資訊請以中央氣象署為準，本平台僅供參考", when);
+  assert.equal(n.closest("[hidden]"), null, when);
+};
+
+test("notice: at the top of every page, also before any data arrives and when loading fails", async () => {
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } } });
+  assertNotice(p, "before any data");
+  await p.until(() => p.$("obT").textContent !== "—");
+  assertNotice(p, "entry page");
+  p.$("goFc").click();
+  assertNotice(p, "forecast page");
+  p.$("tabObs").click();
+  assertNotice(p, "observation page");
+  p.close();
+  const lab = await openLab();
+  assertNotice(lab, "research page");
+  lab.close();
+  const failed = openPage({ answer: (u) => (u.pathname.startsWith("/api/") ? Response.json({ error: "測試" }, { status: 502 }) : undefined) });
+  await failed.until(() => !failed.$("err").hidden);
+  assertNotice(failed, "location refused and no data");
+  assert.deepEqual([...p.errors, ...lab.errors, ...failed.errors], []);
+  failed.close();
+});
+
 test("control bar: the location button reports the township and the station distance in the line under the tabs", async () => {
   const p = openPage({ local: { wxPick: { c: "臺北市", town: "" } }, pos: [24.965, 121.225] });
   await p.until(() => p.$("town").value === "中壢區");
