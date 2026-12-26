@@ -1677,7 +1677,8 @@ async function openClouds(reply, { near = true, answer = labAnswer(both), ...opt
   if (near) p.near();
   return p;
 }
-const cloudLines = (p) => p.$("cloudCap").innerHTML.split("<br>").map((h) => h.replace(/<[^>]*>/g, ""));
+/** The lines above the map without the source, which stands at the end of the first one */
+const cloudLines = (p) => p.$("cloudCap").innerHTML.replace(/ <span class="src">[^<]*<\/span>/, "").split("<br>").map((h) => h.replace(/<[^>]*>/g, ""));
 const cloudCap = (p) => cloudLines(p).join(" / ");
 const cloudMenu = (p) => [...p.$("cloudTown").options].slice(1);
 const cloudOn = (p) => [...["cloudPick", "cloudLook"].map((id) => [...p.$(id).querySelectorAll("button")].filter((b) => b.getAttribute("aria-pressed") === "true" && b.classList.contains("on")).map((b) => b.textContent).join()), ...cloudMenu(p).filter((o) => o.value === p.$("cloudTown").value).map((o) => o.textContent)];
@@ -1701,7 +1702,7 @@ test("clouds: loaded only once the section comes into view; the time is that of 
   assert.equal(cloudCap(p), "11:20 觀測 約 50 分鐘前 / 東亞：最低亮溫 -44°C");
   assert.equal(p.$("cloudMap").getAttribute("aria-label"), "衛星雲圖，東亞，11:20 觀測，最低亮溫 -44°C");
   assert.deepEqual([cloudOn(p), p.$("cloudMap").className], [["東亞", "仿氣象署"], ""]);
-  assert.deepEqual([...p.$("cloudLeg").querySelectorAll("p span")].map((x) => x.textContent), ["亮溫，不是氣溫", "來源：NOAA、日本氣象廳"], "in view without opening the panel");
+  assert.equal(p.$("cloudLeg").querySelector("p").textContent, "亮溫，不是氣溫", "in view without opening the panel");
   assert.ok(p.$("tip-cloud").hidden);
   p.$("cloudTip").click();
   assert.deepEqual([p.$("tip-cloud").hidden, p.$("cloudTip").getAttribute("aria-expanded")], [false, "true"]);
@@ -1803,7 +1804,7 @@ test("clouds: without a position it shows 全臺, far from Taiwan East Asia, and
 
 test("clouds: the source of the picture shown is named; an old one is called old, and an older one never replaces it", async () => {
   let reply = () => picture("asia", 10, { source: "cwa" }), now = LAB_NOW;
-  const p = await openClouds(() => reply(), { now: () => now }), source = () => p.$("cloudLeg").querySelectorAll("p span")[1]?.textContent, late = () => !!p.$("cloudCap").querySelector(".late");
+  const p = await openClouds(() => reply(), { now: () => now }), source = () => p.$("cloudCap").querySelector(".src")?.textContent, late = () => !!p.$("cloudCap").querySelector(".late");
   assert.equal(source(), undefined, "not before there is one");
   const again = async (next) => { reply = next; const n = cloudAsked(p).length; p.$("labAgain").click(); await p.until(() => cloudAsked(p).length > n); await p.settle(); };
   await p.until(() => /觀測/.test(cloudCap(p)));
