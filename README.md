@@ -8,6 +8,7 @@
 
 用中央氣象署開放資料做的天氣頁面，和 Claude 的「CWA-MCP」連接器放在同一個 Cloudflare Worker 裡。
 
+- 每一頁最上方都有一行聲明：「資訊請以中央氣象署為準，本平台僅供參考」。它寫在頁面本身，資料還在載入或載入失敗時也看得到；往下捲會跟著內容離開畫面。
 - 打開頁面會詢問你的位置：預報取你所在的縣市和鄉鎮（依鄉鎮界線判斷），現況取離你最近的測站（在有氣溫觀測的測站裡挑，可能在隔壁鄉鎮或縣市）。用選單或地圖選地點時，現況取離那裡預報點最近的測站。選過的地點記在這台裝置上；位置只在瀏覽器裡比對，不會傳出去。
 - 入口頁列出所選縣市的警特報：颱風、豪（大）雨、陸上強風、濃霧、低溫特報和高溫資訊。平常只有標題（名稱、燈號、結束時間），按標題右邊的資訊鈕（或標題本身）展開氣象署的原文，再按一次收合。豪（大）雨、強風、低溫和高溫有逐鄉鎮的燈號：標題寫所選鄉鎮的燈號，圓點用同一個顏色；所選鄉鎮不在發布範圍的特報不顯示，沒選鄉鎮時整個縣市的都顯示；過了結束時間的特報也不顯示；展開後另外列出縣市內各燈號的鄉鎮。白色圓點表示沒有鄉鎮資料可用，這時縣市有特報就會顯示：颱風、濃霧，或氣象署的鄉鎮資料和目前這則特報不是同一次發布。
 - 預報頁的各行政區地圖可切換天氣狀況、溫度、降雨機率、雨量、未來 1 小時雨量和風勢。風勢的箭頭指向風吹去的方向，數字是風速（m/s），底色依風級分六階；氣象署的一週預報最強只寫到 ≥11 m/s（≥6 級）。新北市西側 11 區太小，全市地圖上只畫顏色並用藍框圈起來，點一下就放大，看每一區的名稱和數值。
@@ -222,6 +223,7 @@ npx wrangler dev         # 先跑測試再於本機執行；需要 .dev.vars 裡
 
 A weather page built on the Central Weather Administration (CWA) open data, served from the same Cloudflare Worker as Claude's CWA-MCP connector.
 
+- A one-line notice stands at the top of every page: 「資訊請以中央氣象署為準，本平台僅供參考」 (the CWA's information prevails; this site is for reference only). It is part of the page itself, so it shows while data loads or when loading fails, and it scrolls away with the content.
 - On open, the page asks for your location: forecasts are for the county and township you are in (by the township boundaries), current conditions come from the station nearest to you (among those reporting a temperature; it can be in a neighbouring township or county). For a place picked from the menus or a map, current conditions come from the station nearest to its forecast point. Your pick is remembered on this device; your position is only compared in the browser and never sent.
 - The entry page lists the county's warnings: typhoon, heavy rain, strong wind on land, dense fog, low temperature and high temperature. Each shows only its title (name, lamp colour, end time); the info button on the right, or the title itself, opens CWA's original text, and a second press closes it. Heavy rain, strong wind, low and high temperature have a lamp colour per township: the title gives the chosen township's, with the dot in the same colour. A warning that does not cover the chosen township is not shown; without a township, all of the county's are. Nor is one past its end time. The opened part also lists the county's townships by lamp colour. A white dot means that there is no township data, and the warning then shows for the whole county: typhoon, dense fog, or CWA's township data is not from the same issue as the warning.
 - The forecast page's township map switches between weather, temperature, rain chance, rain amount, rain in the next hour and wind. Wind arrows point where the wind blows to, the number is the speed in m/s, and the colour has six steps by Beaufort number; CWA's week forecast goes no higher than ≥11 m/s (Beaufort ≥6). Eleven districts in western 新北市 are too small for labels on the county map, so they show only their colours inside a blue outline; tap it for an enlarged map with each district's name and value.
