@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { about, globe, region } from "./grib.mjs";
 
 const miniflare = process.env.WORKERS_CI ? null : await import("miniflare").catch(() => null);
 const HOUR = 3600e3;
@@ -83,6 +84,24 @@ test("workerd: /api/rain reads the rain maps and the radar grid", { skip: minifl
     const ns = await mf.getDurableObjectNamespace("RAIN");
     const own = await (await ns.get(ns.idFromName("taiwan")).fetch("https://rain/rain?county=")).json();
     assert.equal(own.failed, false);
+  } finally {
+    await mf.dispose();
+  }
+});
+
+test("workerd: /api/rain?week=1 reads both models", { skip: miniflare ? false : "miniflare is not available" }, async () => {
+  const run = Math.floor(Date.now() / (6 * HOUR)) * 6 * HOUR - 6 * HOUR;
+  const mf = start((url, Response) => {
+    const [, id, hour, type] = /(M-A0064|M-A0060)-(\d{3})\.(\w+)$/.exec(url.pathname) || [];
+    if (!id) return new Response("", { status: 404 });
+    if (type === "json") return new Response(JSON.stringify(about(run)));
+    return new Response(id === "M-A0064" ? region({ run, hour: +hour, value: () => +hour }) : globe({ run, hour: +hour, value: () => 2 * hour, order: 1 }), { status: 206 });
+  });
+  try {
+    const res = await mf.dispatchFetch(`http://localhost/api/rain?county=${encodeURIComponent("桃園市")}&week=1`, { headers: { "Sec-Fetch-Site": "same-origin" } });
+    assert.equal(res.status, 200);
+    const { periods } = await res.json();
+    assert.deepEqual([...new Set(periods.map((p) => `${p.k} ${p.v["中壢區"][0]}`))], ["region 12", "globe 24"]);
   } finally {
     await mf.dispose();
   }

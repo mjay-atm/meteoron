@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0f1a24">
 <title>metéōron</title>
-<meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或按定位，入口有預報與觀測兩張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和各鄉鎮市區的地圖預報，觀測頁有測站地圖、測站讀數與歷史曲線，以及全台測站格子。像手機天氣 App 的單頁。">
+<meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或按定位，入口有預報、觀測與研究三張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和各鄉鎮市區的地圖預報，觀測頁有測站地圖、測站讀數與歷史曲線，以及全台測站格子；研究頁（/lab）自選多個行政區，比較未來一週的風勢、降雨與溫度。像手機天氣 App 的單頁。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -19,7 +19,7 @@ button,select{font:inherit;color:var(--ink)}
 .bar{--pl:12px;--pr:22px;display:flex;gap:8px;align-items:center;margin-bottom:10px}
 .bar select,.bar .btn{height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px}
 /* appearance:none because iOS Safari sets its own min-height and padding on natively drawn selects. Below 16px text it would zoom in on focus. */
-.bar select{-webkit-appearance:none;appearance:none;max-width:200px;padding:0 var(--pr) 0 var(--pl);background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 14' fill='none' stroke='%238fa3b5' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.2 4.8 4.5 1.5l3.3 3.3M1.2 9.2l3.3 3.3 3.3-3.3'/%3E%3C/svg%3E") no-repeat right 9px center/9px 14px}
+.bar select,#labPick select{-webkit-appearance:none;appearance:none;max-width:200px;padding:0 var(--pr) 0 var(--pl);background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 14' fill='none' stroke='%238fa3b5' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.2 4.8 4.5 1.5l3.3 3.3M1.2 9.2l3.3 3.3 3.3-3.3'/%3E%3C/svg%3E") no-repeat right 9px center/9px 14px}
 /* Room for the longest names: 3 characters for a county, 4 for a township */
 #cty{flex:1 1 calc(3em + var(--pl) + var(--pr) + 2px)}
 #town{flex:1 1 calc(4em + var(--pl) + var(--pr) + 2px)}
@@ -37,8 +37,8 @@ button,select{font:inherit;color:var(--ink)}
 h1{font-size:26px;font-weight:900;margin:0 0 2px;line-height:1.2}
 .sub{color:var(--soft);font-size:14px;margin:0 0 16px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px}
-button.card{display:block;width:100%;text-align:left;cursor:pointer}
-button.card:focus-visible,.btn:focus-visible,.warnT:focus-visible,select:focus-visible,.seg button:focus-visible,#mZoom button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.card,a.card{display:block;width:100%;text-align:left;cursor:pointer;color:inherit;text-decoration:none}
+button.card:focus-visible,a.card:focus-visible,.btn:focus-visible,.warnT:focus-visible,select:focus-visible,.seg button:focus-visible,#mZoom button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .card .hd{display:flex;justify-content:space-between;align-items:center}
 .card .hd b{font-size:24px;font-weight:900}
 .card .hd span{color:var(--soft);font-size:20px}
@@ -246,6 +246,49 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #mMode{margin-bottom:8px}
 #mMode[hidden]{display:none}
 #mMode button{min-height:40px;font-size:14px}
+/* Research page (/lab) */
+.lhd{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.lhd h1{flex:1;margin:0;font-size:22px}
+.lhd .btn{display:flex;align-items:center;justify-content:center;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.lhd .ico{width:44px;padding:0}
+.lhd .ico svg{width:20px;height:20px}
+#labPick{padding:12px}
+#labPick select{--pl:12px;--pr:26px;display:block;width:100%;max-width:none;height:44px;margin:12px 0 8px;border:1px solid var(--line);border-radius:12px;font-size:16px}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tags button{display:flex;align-items:center;gap:5px;min-height:36px;padding:0 10px;border:1px solid var(--line);border-radius:999px;background:var(--card2);font-size:14px;cursor:pointer}
+.tags small{font-size:12px;color:var(--soft)}
+.tags svg{width:11px;height:11px;flex:none;color:var(--soft)}
+#labAdd{border-color:var(--acc);background:none;color:var(--acc)}
+#labTowns{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px}
+#labTowns button{min-height:40px;font-size:14px}
+/* The time axis stays in view while the charts scroll under it */
+#labBar{position:sticky;top:0;z-index:2;margin:0 -16px;padding:4px 16px 0;background:var(--bg);border-bottom:1px solid var(--line)}
+#labBar .mhd{margin:0;min-height:44px}
+#labBar .cap{line-height:1.4}
+#labBar .cap b{color:var(--ink);font-size:15px}
+#labBar .cap span{white-space:nowrap}
+#labBar svg{display:block;width:100%;height:34px}
+#labBar text{fill:var(--soft);font-size:11px}
+#labBar text.d{fill:var(--ink);font-size:13px;font-weight:700}
+#labBox h2{margin-bottom:4px}
+#labBox .legend{margin-bottom:10px}
+#labBox .cap p{margin:0 0 3px}
+#labBox .cap b{color:var(--ink)}
+.lr{margin:0 0 14px}
+.lr p{display:flex;align-items:baseline;gap:6px;margin:0;font-size:13px;color:var(--soft)}
+.lr p b{font-size:15px;color:var(--ink);white-space:nowrap}
+.lr p span{white-space:nowrap}
+.lr p em{flex:1;text-align:right;font-style:normal;color:var(--ink);font-variant-numeric:tabular-nums}
+.lr .more{font-size:13px;margin-top:1px}
+.lr .more b{font-size:13px;font-weight:500;font-variant-numeric:tabular-nums}
+.lr svg{display:block;width:100%;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:crosshair}
+.lr text{font-size:10px;fill:var(--soft);font-variant-numeric:tabular-nums}
+.lr text.v{font-size:12px;fill:var(--ink);font-weight:500}
+.lr .night{fill:#0a121a}
+.lr .gr{stroke:#263848;stroke-dasharray:2 3}
+.lr .cut{stroke:var(--soft);stroke-opacity:.6}
+.lr .none{fill:url(#hatch)}
+.lr .lsel{fill:#5aaee8;opacity:.22}
 .pick{font-size:14px;margin-top:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .pick svg{width:22px;height:22px}
 .pick b{margin-right:6px}
@@ -258,6 +301,7 @@ footer p{margin:0 0 6px}
 </head>
 <body>
 <div class="wrap">
+  <div id="vMain">
   <div class="bar">
     <select id="cty" aria-label="選擇縣市"></select>
     <select id="town" aria-label="選擇鄉鎮市區"></select>
@@ -288,6 +332,11 @@ footer p{margin:0 0 6px}
       <div class="big"><svg id="obIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div><div class="t" id="obT">—</div><div class="m" id="obM"></div></div></div>
       <div class="ft" id="obF"></div>
     </button>
+    <a class="card" id="goLab" href="lab">
+      <div class="hd"><b>研究</b><span>›</span></div>
+      <div class="big"><svg viewBox="0 0 64 64" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8v48h48" stroke="#8fa3b5"/><path d="M16 26l11-9 11 10 15-13" stroke="#f0a35a"/><path d="M19 48V38M31 48V34M43 48v-6" stroke="#6fb7ef"/></svg><div class="m">自選全台行政區，一起比較未來一週的風勢、降雨和溫度</div></div>
+      <div class="ft" id="labF"></div>
+    </a>
   </div>
 
   <div id="vDetail" hidden>
@@ -352,9 +401,28 @@ footer p{margin:0 0 6px}
       <div id="obsBody"></div>
     </div>
   </div>
+  </div>
+
+  <div id="vLab" hidden>
+    <div class="lhd"><button class="btn" id="labHome" type="button">‹ 入口</button><h1>研究</h1>
+      <button class="btn ico" id="labAgain" type="button" aria-label="重新整理資料"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button></div>
+    <div class="err" id="labErr" hidden></div>
+    <div class="card" id="labPick">
+      <div class="tags" id="labTags"></div>
+      <div id="labMore" hidden><select id="labCty" aria-label="選擇縣市"></select><div class="chips" id="labTowns" role="group" aria-label="選擇行政區，可以多選"></div></div>
+    </div>
+    <p class="status" id="labStat" role="status"></p>
+    <div id="labCharts" hidden>
+      <div id="labBar"><div class="mhd"><p class="cap" id="labCap" aria-live="polite"></p>
+        <button class="btn" id="labPrev" type="button" aria-label="上一個時段">‹</button>
+        <button class="btn" id="labNext" type="button" aria-label="下一個時段">›</button></div><svg id="labAxis" aria-hidden="true"></svg></div>
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#16222e"/><path d="M0 0V6" stroke="#33485b" stroke-width="2"/></pattern></defs></svg>
+      <div id="labBox"></div>
+    </div>
+  </div>
 
   <footer>
-    <p id="srcTxt">資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、定量降水預報圖（F-C0035-015、-017、-023、-024）、未來 1 小時雷達降雨預報（F-B0046-001，搭配 O-B0045-001）、颱風警報期間 6 小時定量降水預報（F-C0041）、氣象站觀測（O-A0001-001、O-A0003-001、雨量 O-A0002-001）、有人氣象站過去 30 天觀測（C-B0024-001）、天氣警特報（W-C0033-001 到 -006，含低溫特報和高溫資訊）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。</p>
+    <p id="srcTxt">資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、定量降水預報圖（F-C0035-015、-017、-023、-024）、未來 1 小時雷達降雨預報（F-B0046-001，搭配 O-B0045-001）、颱風警報期間 6 小時定量降水預報（F-C0041）、數值預報模式的雨量（3 公里區域模式 M-A0064、全球模式 M-A0060）、氣象站觀測（O-A0001-001、O-A0003-001、雨量 O-A0002-001）、有人氣象站過去 30 天觀測（C-B0024-001）、天氣警特報（W-C0033-001 到 -006，含低溫特報和高溫資訊）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。</p>
     <p>你的座標只在瀏覽器裡用來找你所在的縣市、鄉鎮和最近的測站，不會傳出去；找到或你選的縣市、鄉鎮和測站會送到本站的資料服務取得天氣資料，縣市和鄉鎮也會記在這台裝置上。</p>
   </footer>
 </div>
@@ -630,9 +698,10 @@ $('again').addEventListener('click', () => { checkVersion(); refresh(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   checkVersion();
-  // Also refresh after midnight, so 今天 and 明天 match the new date
-  if (OV && (Date.now() - loadedAt > 10*60e3 || dayDiff(new Date(loadedAt).toISOString()) !== 0)) refresh();
+  if (st.view === 'lab') { loadLab(); drawLab(); } else if (OV && oldData(loadedAt)) refresh();
 });
+/* Loaded more than 10 minutes ago or before midnight, so that 今天 and 明天 match the date */
+const oldData = at => Date.now() - at > 10*60e3 || dayDiff(new Date(at).toISOString()) !== 0;
 window.addEventListener('pageshow', e => { if (e.persisted) checkVersion(); });
 
 /* ---------- Version check: read version.json bypassing caches; reload with the new ?v= if it differs ---------- */
@@ -659,10 +728,24 @@ async function checkVersion(){
 }
 
 /* ---------- View switching ---------- */
-function go(view, tab){ st.view = view; if (tab) st.tab = tab; render(); window.scrollTo({top:0}); }
+/* The research page has an address of its own, ending in /lab; the other views share the entry page's address */
+const atLab = () => /\/lab\/?$/.test(location.pathname);
+const ROOT = location.pathname.replace(/(lab\/?|[^/]*)$/, '');
+function go(view, tab){
+  const lab = view === 'lab';
+  if (lab !== (st.view === 'lab')) history.pushState(null, '', ROOT + (lab ? 'lab' : ''));
+  show(view, tab); window.scrollTo({top:0});
+}
+function show(view, tab){
+  st.view = view; if (tab) st.tab = tab;
+  if (view === 'lab') openLab(); else if (!ovReady) start(); else render();
+}
+window.addEventListener('popstate', () => { if (atLab() !== (st.view === 'lab')) show(atLab() ? 'lab' : 'home'); });
 $('goFc').addEventListener('click', () => go('detail','fc'));
 $('goObs').addEventListener('click', () => go('detail','obs'));
+$('goLab').addEventListener('click', e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); go('lab'); });      // with a key held it opens as a link
 $('toHome').addEventListener('click', () => go('home'));
+$('labHome').addEventListener('click', () => go('home'));
 $('tabFc').addEventListener('click', () => go('detail','fc'));
 $('tabObs').addEventListener('click', () => go('detail','obs'));
 /* Label and state of an expand button; the arrow follows aria-expanded */
@@ -935,6 +1018,8 @@ function windLegend(P){
 }
 const BASE = '#3d5f85', BASE_ON = '#6fa8dc';
 
+/* Key of the rain colours: the lower bound of each class under its colour */
+const RKEY = `<div>${[[0, DRY], ...RSTEPS].map(s => `<i style="background:${s[1]}"></i>`).join('')}${[0, ...RSTEPS.map(s => s[0])].map(s => `<span>${s}</span>`).join('')}</div>`;
 function drawMap(){
   const svg = $('tmap'), m = MAP.get(st.c);
   $('mTitle').textContent = `${st.c}各行政區`;
@@ -1045,7 +1130,7 @@ function drawMap(){
   leg.classList.toggle('steps', wind); leg.classList.toggle('mm', rain);
   if (rain) {
     leg.hidden = !cur;
-    leg.innerHTML = `<div>${[[0, DRY], ...RSTEPS].map(s => `<i style="background:${s[1]}"></i>`).join('')}${[0, ...RSTEPS.map(s => s[0])].map(s => `<span>${s}</span>`).join('')}</div><span class="all">${field ? `顏色是各地的雨量（mm），${cur && cur.k === 'map' ? '依氣象署定量降水預報圖的分級重新繪製' : `由氣象署${cur && cur.k === 'radar' ? '雷達外延' : '每 6 小時預報'}的網格繪製，分級同定量降水預報圖`}` : '數字是區內最大雨量（mm），顏色和分級同氣象署定量降水預報圖'}${noNum && !field ? '。太擠的地方不標數字，看顏色或點一下' : ''}</span>`;
+    leg.innerHTML = `${RKEY}<span class="all">${field ? `顏色是各地的雨量（mm），${cur && cur.k === 'map' ? '依氣象署定量降水預報圖的分級重新繪製' : `由氣象署${cur && cur.k === 'radar' ? '雷達外延' : '每 6 小時預報'}的網格繪製，分級同定量降水預報圖`}` : '數字是區內最大雨量（mm），顏色和分級同氣象署定量降水預報圖'}${noNum && !field ? '。太擠的地方不標數字，看顏色或點一下' : ''}</span>`;
   }
   else if (wind) {
     leg.hidden = !m.fc || old;
@@ -1495,6 +1580,11 @@ $('warnHome').addEventListener('click', e => {
 });
 
 function render(){
+  const lab = st.view === 'lab';
+  $('vLab').hidden = !lab; $('vMain').hidden = lab;
+  document.title = lab ? '研究 · metéōron' : 'metéōron';
+  if (lab) return drawLab();
+  $('labF').textContent = labList.length ? `已選 ${labList.length} 區：${labList.map(x => x[1]).join('、')}` : '';
   fillSelects();
   $('vHome').hidden = st.view !== 'home'; $('seg').hidden = $('vDetail').hidden = st.view === 'home';
   $('place').textContent = placeName();
@@ -1503,7 +1593,7 @@ function render(){
   const P = C.periods, p0 = P[0] || {}, t = TD(), o = mainObs(), p36 = C.p36 || [];
   const s0 = t && FUT(t)[0];
 
-  $('homeSub').innerHTML = `選擇要看預報，還是測站的觀測。<br>預報 ${stamp(t ? t.issued : OV.issued)} 起 · 觀測 ${o ? hm(o.time) : '—'} · 更新於 ${hm(OV.fetched)}`;
+  $('homeSub').innerHTML = `選擇要看預報、測站的觀測，或到研究頁比較各地。<br>預報 ${stamp(t ? t.issued : OV.issued)} 起 · 觀測 ${o ? hm(o.time) : '—'} · 更新於 ${hm(OV.fetched)}`;
   $('info').textContent = `每次打開頁面都會向中央氣象署抓最新資料（伺服器會快取幾分鐘），按右上的 ↻ 可以重新整理。最後更新：${stamp(OV.fetched)}。「定位」會依鄉鎮界線選你所在的縣市與鄉鎮，現況用離你最近的測站；換了地方請再按一次。沒有允許定位時請用選單；用選單或地圖選的地點，現況用離它的預報點最近的測站。`;
   drawWarns();
 
@@ -1768,14 +1858,268 @@ function drawChart(t, prog = 0, picked = false){
 }
 const ro = new ResizeObserver(() => { const t = TD(); if (t && !$('threeH').hidden && !$('vDetail').hidden && st.tab==='fc') { drawChart(t, chartProg); setGridHeight(false); } }); ro.observe(svg);
 
+/* ---------- Research page (/lab): the coming week of any number of townships, compared row by row ---------- */
+const savedLab = () => { try { return JSON.parse(localStorage.getItem('wxLab')).filter(x => ORDER.includes(x[0]) && x[1] && typeof x[1] === 'string').map(x => [x[0], x[1]]); } catch(e) { return null; } };
+let labList = savedLab() || [];      // [county, township], in the order they were picked
+let labMore = false, labC = '', labShown = '';      // picker: open, its county, the county whose townships it lists
+let labSel = null, labHeld = null;   // start of the marked period (ms); the one a mouse click holds while the pointer moves
+let labGeo = null;                   // what is drawn: { rows, T: its periods, X: ms -> px, t0, t1 }
+const LAB = new Map();               // county -> { fc: /api/towns, rain: /api/rain with the week, fcErr, rainErr, at: when asked for, left: answers to come }
+let labOpened = false;
+function openLab(){
+  if (!labOpened) {
+    labOpened = true;
+    const own = store.get();
+    /* First visit: start with the township chosen on the other pages */
+    if (!savedLab() && own && own.town && ORDER.includes(own.c)) labList = [[own.c, own.town]];
+    labC = labList.length ? labList.at(-1)[0] : own && ORDER.includes(own.c) ? own.c : ORDER[0];
+  }
+  loadLab();
+  render();
+}
+function loadLab(again = false){
+  for (const c of new Set(labList.map(x => x[0]))) {
+    const d = LAB.get(c) || { fc: null, rain: null, fcErr: '', rainErr: '', at: 0, left: 0 };
+    LAB.set(c, d);
+    if (d.left || (!again && !oldData(d.at))) continue;
+    d.at = Date.now();
+    const q = encodeURIComponent(c);
+    for (const [k, path] of [['fc', `/api/towns?county=${q}`], ['rain', `/api/rain?county=${q}&week=1`]]) {
+      d.left++;
+      api(path).then(x => { d[k] = x; d[k + 'Err'] = ''; }, e => { d[k + 'Err'] = e.message; d.at = 0; })      // after a failure the last answer stays, and the next look asks again
+        .then(() => { d.left--; if (st.view === 'lab') drawLab(); });
+    }
+  }
+}
+$('labAgain').addEventListener('click', () => { checkVersion(); loadLab(true); drawLab(); });
+
+/* Picker */
+function setLab(list){
+  labList = list;
+  try { localStorage.setItem('wxLab', JSON.stringify(list)); } catch(e) {}
+  loadLab(); drawLab();
+}
+const without = (c, n) => labList.filter(x => x[0] !== c || x[1] !== n);
+$('labTags').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id !== 'labAdd') return setLab(without(b.dataset.c, b.dataset.n));
+  labMore = !labMore; drawLab(); $('labAdd').focus();
+});
+$('labCty').addEventListener('change', e => { labC = e.target.value; drawLab(); });
+$('labTowns').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const n = b.dataset.n, rest = without(labC, n);
+  labMore = true;      // stays open for the next one
+  setLab(rest.length < labList.length ? rest : [...labList, [labC, n]]);
+});
+const CROSS = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>';
+function drawPicker(){
+  const open = labMore || !labList.length;
+  $('labTags').innerHTML = labList.map(([c, n]) => `<button type="button" data-c="${esc(c)}" data-n="${esc(n)}" aria-label="移除${esc(c + n)}"><small>${esc(c)}</small>${esc(n)}${CROSS}</button>`).join('')
+    + (labList.length ? `<button type="button" id="labAdd" aria-expanded="${open}" aria-controls="labMore">${open ? '完成' : '＋ 加行政區'}</button>` : '<span class="cap" style="margin:0">先選縣市，再點行政區，可以選很多個。</span>');
+  $('labMore').hidden = !open;
+  if (!open) return;
+  if (!$('labCty').options.length) $('labCty').innerHTML = ORDER.map(n => `<option value="${n}">${n}</option>`).join('');
+  $('labCty').value = labC;
+  const box = $('labTowns'), c = labC;
+  const mark = () => { for (const b of box.children) { const on = labList.some(x => x[0] === c && x[1] === b.dataset.n); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } };
+  if (labShown === c) return mark();
+  labShown = c;
+  loadGeo(c).then(g => {
+    if (labShown !== c) return;
+    box.innerHTML = [...g.towns].sort((a, b) => a.c.localeCompare(b.c)).map(t => `<button type="button" data-n="${esc(t.n)}">${esc(t.n)}</button>`).join('');
+    mark();
+  }, () => { if (labShown === c) { labShown = ''; box.textContent = '行政區清單暫時載不到，請再選一次縣市。'; } });
+}
+
+/* Where the 12-hour amounts come from, the first choice first. A source only fills the hours that those before it leave open.
+   The next hour (radar) is left out here: one hour cannot be compared with 12, so it is written as a number of its own. */
+const SOURCES = [{ k: 'map', n: '定量降水', full: '定量降水預報' }, { k: 'region', n: '區域模式', s: '區域', full: '3 公里區域模式', model: true }, { k: 'globe', n: '全球模式', s: '全球', full: '約 25 公里的全球模式', model: true }];
+const amountsOf = (list, n) => SOURCES.reduce((A, src) => A.concat(list.filter(p => p.k === src.k && p.v[n] && !A.some(a => a.s < p.e && p.s < a.e)).map(p => ({ ...p, src, v: p.v[n] }))), []).sort((a, b) => a.s - b.s);
+/* Rain over the period p: the amount whose own 12 hours (08 to 20, 20 to 08) cover at least half of it */
+const amountAt = (r, p) => r.A.find(a => 2 * (Math.min(a.e, p.e) - Math.max(a.s, p.s)) >= p.e - p.s);
+/* 約: a model's own value, not a class of CWA's rain map */
+const amountTxt = a => !a ? '—' : a.v[0] < .5 ? '<0.5 mm' : `${a.src.model ? '約 ' : ''}${rainTxt(a.v)} mm`;
+const top = (list, by) => list.reduce((best, x) => (by(x) != null && (best == null || by(x) > by(best)) ? x : best), null);
+const speed = p => { const v = parseFloat(String(p.ws).replace(/^[<>=]+/, '')); return isNaN(v) ? null : v; };
+const wettest = r => top(r.A, a => rainStep(a.v) * 1000 + a.v[0]);      // by class, then by amount within it
+/* The three charts of a township. h: height; say(row, period): its values in words, without a period those of the week; more(row): a line of its own; draw(row, scales) */
+const LCHARTS = [
+  { k: 'ws', n: '風勢', sub: '平均風速（m/s）', h: 74,
+    say: (r, p) => { if (p) return esc(windTxt(p)); const m = top(r.P, p => bfNum(p.bf)); return m ? `最強 ${sign(m.bf)} 級` : '—'; },
+    draw(r, { mid, half, grid, gaps }){
+      const y = v => 62 - v / 12 * 50, f = Math.min(1, half / 22);      // marks shrink when 12 hours are narrower than they are
+      const Q = r.P.filter(p => speed(p) != null);
+      let g = [0, 5, 10].map(v => grid(y(v), v)).join('') + gaps(Q, 8, 58);
+      /* The line stops short of the marks, as most of them are hollow */
+      const at = Q.map(p => [+mid(p), y(speed(p))]), off = 10 * f;
+      at.forEach(([x, y1], i) => {
+        const [x0, y0] = at[i-1] || [], d = Math.hypot(x - x0, y1 - y0), k = off / d;
+        if (i && Q[i-1].e === Q[i].s && d > 2 * off) g += `<path d="M${(x0 + (x - x0)*k).toFixed(1)} ${(y0 + (y1 - y0)*k).toFixed(1)}L${(x - (x - x0)*k).toFixed(1)} ${(y1 - (y1 - y0)*k).toFixed(1)}" stroke="#8fa3b5" stroke-width="1.5" stroke-opacity=".7"/>`;
+      });
+      return g + Q.map((p, i) => `<g transform="translate(${at[i][0]} ${at[i][1].toFixed(1)})">${windMark(bfNum(p.bf), windTo(p.wd), f)}</g>`).join('');
+    } },
+  { k: 'rain', n: '降雨', sub: '上：機率　下：12 小時雨量', h: 126,
+    more: ({ r1 }) => r1 ? `<p class="more">未來 1 小時 <b>${r1.v ? `${esc(rainTxt(r1.v))} mm` : '沒有資料'}</b></p>` : '',
+    say: (r, p) => {
+      if (p) return `機率 ${nv(p.pop, '%')} · 雨量 ${esc(amountTxt(amountAt(r, p)))}`;
+      const m = top(r.P, p => p.pop), a = wettest(r);
+      return `機率最高 ${m ? m.pop + '%' : '—'} · 雨量最多 ${esc(amountTxt(a))}`;
+    },
+    draw(r, { X, cell, grid, gaps, steps }){
+      const pBot = 50, pH = 36, aBot = 106, aH = 36, Q = r.P.filter(p => p.pop != null), A = r.A;
+      let g = [100, 50, 0].map(v => grid(pBot - v / 100 * pH, v ? v + '%' : 0)).join('') + grid(aBot, 0) + `<text x="28" y="${aBot - aH + 8}" text-anchor="end">mm</text>`;
+      const m = top(Q, p => p.pop), w = wettest(r);
+      for (const p of Q) {
+        const h = Math.max(2, p.pop / 100 * pH);
+        g += `<rect ${cell(p, 3)} y="${pBot - h}" height="${h}" fill="#6fb7ef" opacity="${p.pop >= 50 ? 1 : .65}" rx="2"/>`;
+      }
+      if (m && m.pop) g += `<text class="v" x="${((X(m.s) + X(m.e)) / 2).toFixed(1)}" y="${pBot - Math.max(2, m.pop / 100 * pH) - 3}" text-anchor="middle">${m.pop}%</text>`;
+      g += gaps(Q, pBot - pH, pH);
+      /* Amounts: filled for the classes read from CWA's map, outlined for the models. A thin white line: forecast, but below 0.5 mm */
+      for (const a of A) {
+        const k = rainStep(a.v), h = k ? k / steps * aH : 2, c = k ? RSTEPS[k-1][1] : DRY, i = a.src.model && k ? .75 : 0;
+        g += `<rect ${cell(a, 3 + i)} y="${aBot - h + i}" height="${h - 2*i}" fill="${c}" rx="${k ? 2 : 1}"${!k ? ' opacity=".5"' : a.src.model ? ` fill-opacity=".22" stroke="${c}" stroke-width="1.5"` : ''}/>`;
+        if (w && a.s === w.s && k) g += `<text class="v" x="${((X(a.s) + X(a.e)) / 2).toFixed(1)}" y="${(aBot - h - 4).toFixed(1)}" text-anchor="middle">${esc(rainTxt(a.v))}</text>`;
+      }
+      /* The source under its bars, and a line where the next one takes over */
+      const parts = []; for (const a of A) { const last = parts.at(-1); if (last && last.src === a.src) last.e = a.e; else parts.push({ src: a.src, s: a.s, e: a.e }); }
+      parts.forEach(({ src, s, e }, i) => {
+        g += (i ? `<line class="cut" x1="${X(s).toFixed(1)}" x2="${X(s).toFixed(1)}" y1="${aBot - aH}" y2="126"/>` : '') + `<text x="${((X(s) + X(e)) / 2).toFixed(1)}" y="121" text-anchor="middle">${X(e) - X(s) < 44 && src.s || src.n}</text>`;
+      });
+      return g + gaps(A, aBot - aH, aH, r.d.rain ? '沒有資料' : r.d.left ? '載入中…' : '暫時抓不到');
+    } },
+  { k: 't', n: '溫度', sub: '每 12 小時的最高和最低（°C）', h: 92,
+    say: (r, p) => {
+      const L = (p ? [p] : r.P).flatMap(p => [p.lo, p.hi]).filter(v => v != null), a = Math.min(...L), b = Math.max(...L);
+      return !L.length ? '—' : a === b ? `${a}°C` : `${a}–${b}°C`;
+    },
+    draw(r, { mid, grid, gaps, low, high }){
+      const y = v => +(74 - (v - low) / (high - low || 1) * 56).toFixed(1), Q = r.P.filter(p => p.lo != null && p.hi != null);
+      let g = '';
+      for (let v = Math.ceil(low / 5) * 5; v <= high; v += 5) g += grid(y(v), v + '°');
+      /* One band for each stretch without a gap */
+      const runs = []; Q.forEach((p, i) => { if (i && Q[i-1].e === p.s) runs.at(-1).push(p); else runs.push([p]); });
+      const line = (L, k) => L.map((p, i) => `${i ? 'L' : 'M'}${mid(p)} ${y(p[k])}`).join('');
+      for (const L of runs) g += `<path d="${line(L, 'hi')}${line([...L].reverse(), 'lo').replace('M', 'L')}Z" fill="#c9b08a" opacity=".16"/><path d="${line(L, 'hi')}" fill="none" stroke="#f0a35a" stroke-width="2" stroke-linejoin="round"/><path d="${line(L, 'lo')}" fill="none" stroke="#6fb7ef" stroke-width="2" stroke-linejoin="round"/>`;
+      for (const p of Q) g += `<circle cx="${mid(p)}" cy="${y(p.hi)}" r="2.6" fill="#f0a35a"/><circle cx="${mid(p)}" cy="${y(p.lo)}" r="2.6" fill="#6fb7ef"/>`;
+      const a = top(Q, p => p.hi), b = top(Q, p => -p.lo);
+      if (a) g += `<text class="v" x="${mid(a)}" y="${y(a.hi) - 7}" text-anchor="middle">${a.hi}°</text><text class="v" x="${mid(b)}" y="${y(b.lo) + 15}" text-anchor="middle">${b.lo}°</text>`;
+      return g + gaps(Q, 10, 72);
+    } },
+];
+function drawLab(){
+  drawPicker();
+  const now = Date.now(), ms = p => ({ ...p, s: Date.parse(p.s), e: Date.parse(p.e), iso: p.s });
+  const rows = labList.map(([c, n]) => {
+    const d = LAB.get(c), t = d.fc && d.fc.towns[n], rain = ((d.rain && d.rain.periods) || []).map(ms).filter(p => p.e > now), hour = rain.find(p => p.k === 'radar');
+    return { c, n, d, P: ((t && t.periods) || []).map(ms).filter(p => p.e > now), A: amountsOf(rain, n), r1: hour && { ...hour, v: hour.v[n] } };
+  });
+  const D = [...new Set(rows.map(r => r.d))], busy = D.some(d => d.left), T = [...new Map(rows.flatMap(r => r.P).map(p => [p.s, p])).values()].sort((a, b) => a.s - b.s);
+  const fetched = D.map(d => d.fc && d.fc.fetched).filter(Boolean).sort()[0];      // the oldest one
+  $('labStat').textContent = !rows.length ? '選好以後，這裡會畫出未來一週的風勢、降雨和溫度。' : busy ? (T.length ? '正在更新資料…' : '資料載入中…') : fetched ? `資料更新於 ${hm(fetched)}` : '';
+  const errs = [...new Set(rows.flatMap(({ c, d }) => [d.fcErr && `${c}的鄉鎮預報暫時抓不到：${d.fcErr}`, d.rainErr && `${c}的雨量預報暫時抓不到：${d.rainErr}`]).filter(Boolean))];
+  $('labErr').hidden = !errs.length; $('labErr').textContent = errs.join(' ');
+  $('labCharts').hidden = !T.length;
+  if (!T.length) { labGeo = null; return; }
+
+  /* One time axis and one scale per chart for all townships, so rows can be compared */
+  const W = $('labBox').clientWidth || 358, L = 34, R = 4, t0 = T[0].s, t1 = Math.max(...T.map(p => p.e));
+  for (const r of rows) r.A = r.A.filter(a => a.s < t1 && a.e > t0);
+  const X = t => L + (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0) * (W - L - R);
+  const temps = rows.flatMap(r => r.P.flatMap(p => [p.lo, p.hi])).filter(v => v != null);
+  const S = {
+    X, half: 12*36e5 / (t1 - t0) * (W - L - R),      // half: 12 hours in pixels
+    mid: p => X((p.s + p.e) / 2).toFixed(1),
+    cell: (p, gap) => `x="${(X(p.s) + gap / 2).toFixed(1)}" width="${Math.max(X(p.e) - X(p.s) - gap, 1).toFixed(1)}"`,
+    grid: (y, txt) => `<line class="gr" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/><text x="${L - 6}" y="${y + 3.5}" text-anchor="end">${txt}</text>`,
+    /* Hatching over the hours that no period with a value covers. Under 3 hours is only the shift between the 06 and 08 o'clock periods. */
+    gaps: (list, y, h, txt = '沒有預報') => {
+      const out = []; let at = t0;
+      for (const p of [...list, { s: t1, e: t1 }]) { if (p.s - at > 3*36e5) out.push([at, p.s]); at = Math.max(at, p.e); }
+      return out.map(([a, b]) => `<rect class="none" ${S.cell({ s: a, e: b }, 1)} y="${y}" height="${h}" rx="3"/>` + (X(b) - X(a) > 64 ? `<text x="${((X(a) + X(b)) / 2).toFixed(1)}" y="${y + h/2 + 4}" text-anchor="middle" style="font-size:11px">${txt}</text>` : '')).join('');
+    },
+    steps: Math.max(8, ...rows.flatMap(r => r.A).map(a => (a.v ? rainStep(a.v) : 0))),
+    low: Math.min(...temps) - 1, high: Math.max(...temps) + 1,
+  };
+  labGeo = { rows, T, X, t0, t1 };
+
+  /* Midnight before the first period, then the nights and the names of the days */
+  const days = []; for (let d = Date.parse(dkey(T[0].iso) + 'T00:00:00+08:00'); d < t1; d += 864e5) days.push(d);
+  const nights = h => days.flatMap(d => [[d, d + 6*36e5], [d + 18*36e5, d + 864e5]]).filter(([a, b]) => b > t0 && a < t1).map(([a, b]) => `<rect class="night" x="${X(a).toFixed(1)}" width="${(X(b) - X(a)).toFixed(1)}" height="${h}"/>`).join('');
+  const names = days.filter(d => X(d + 864e5) - X(d) > 30).map(d => { const iso = new Date(d).toISOString(), x = ((X(d) + X(d + 864e5)) / 2).toFixed(1); return `<text class="d" x="${x}" y="13" text-anchor="middle">${dayName(iso)}</text><text x="${x}" y="28" text-anchor="middle">${md(iso)}</text>`; }).join('');
+  const mark = '<rect class="lsel" height="100%"/>';
+  $('labAxis').setAttribute('viewBox', `0 0 ${W} 34`); $('labAxis').innerHTML = names;
+
+  $('labBox').innerHTML = LCHARTS.map((C, i) => `<section><h2>${C.n} <small>${C.sub}</small></h2>${labKey(C.k, rows)}`
+    + rows.map((r, j) => `<div class="lr" data-c="${i}" data-r="${j}"><p><b>${esc(r.n)}</b><span>${esc(r.c)}</span><em></em></p>${C.more && r.P.length ? C.more(r) : ''}`
+      + (r.P.length ? `<svg viewBox="0 0 ${W} ${C.h}" height="${C.h}" role="img" aria-label="${esc(r.c + r.n)}${C.n}：${C.say(r)}">${nights(C.h)}${mark}${C.draw(r, S)}</svg>` : `<div class="cap" style="height:${C.h}px">${r.d.left ? '載入中…' : '沒有這一區的預報資料。'}</div>`) + '</div>').join('') + '</section>').join('');
+  markLab(labSel);
+}
+/* What the marks of a chart mean, how far CWA's rain forecasts reach and where each amount comes from */
+function labKey(k, rows){
+  if (k === 'ws') return `<div class="legend marks">${windLegend(rows.flatMap(r => r.P).map(p => ({ n: bfNum(p.bf), bf: p.bf, to: windTo(p.wd) })))}</div>`;
+  if (k === 't') return '';
+  const pops = rows.flatMap(r => r.P).filter(p => p.pop != null), A = rows.flatMap(r => r.A), r1 = rows.map(r => r.r1).find(Boolean);
+  const used = SOURCES.map(src => ({ ...src, a: A.filter(a => a.src === src).at(-1) })), models = used.filter(x => x.model && x.a), loaded = rows.length && rows.every(r => r.d.rain);
+  const list = [
+    pops.length && `<b>機率</b> 只到 ${stamp(new Date(Math.max(...pops.map(p => p.e))).toISOString())}，之後氣象署沒有預報。`,
+    A.length && `<b>雨量</b> 是區內最大值。${used[0].a ? '實心是定量降水預報。' : ''}${models.length ? `空心是模式算出的結果，不是氣象署的鄉鎮預報：${models.map(x => `${x.full}（${md(x.a.issued)} ${hm(x.a.issued)} 起算）`).join('、')}。` : ''}`,
+    loaded && used.some(x => !x.a) && `目前讀不到${used.filter(x => !x.a).map(x => x.full).join('、')}。`,
+    r1 && `<b>未來 1 小時</b> 是 QPESUMS 的 ${hm(r1.iso)}–${hm(new Date(r1.e).toISOString())}，這段時間下面的 12 小時雨量也算在內，不要相加。`,
+  ];
+  return `<div class="cap">${list.filter(Boolean).map(x => `<p>${x}</p>`).join('')}</div><div class="legend mm">${RKEY}</div>`;
+}
+/* Marks the period that starts at v in every row and writes its values beside the names; null: the values of the week */
+function markLab(v){
+  if (!labGeo) return;
+  const { rows, T, X } = labGeo, i = T.findIndex(p => p.s === v), p = T[i] || null, w = p && X(p.e) - X(p.s);
+  labSel = p ? v : null;
+  const a = p && rows.map(r => amountAt(r, p)).find(Boolean), at = q => new Date(q).toISOString();
+  $('labCap').innerHTML = p ? `<b>${md(p.iso)}（${wk(p.iso)}）${dayPart(p.iso)}</b> <span>${hm(p.iso)}–${hm(at(p.e))}</span>${a ? `<br><span>雨量 ${hm(at(a.s))}–${hm(at(a.e))}</span> <span>${a.src.n}</span>` : ''}` : '點圖或左右滑動，看每個時段的數值。';
+  $('labPrev').disabled = i <= 0; $('labNext').disabled = i === T.length - 1;
+  for (const el of $('labBox').querySelectorAll('.lr')) {
+    const r = rows[el.dataset.r], own = p && r.P.find(q => q.s === v), box = el.querySelector('.lsel');
+    el.querySelector('em').innerHTML = !r.P.length || (p && !own) ? '' : LCHARTS[el.dataset.c].say(r, own);
+    if (box) { box.setAttribute('x', p ? X(p.s).toFixed(1) : 0); box.setAttribute('width', p ? w.toFixed(1) : 0); }
+  }
+}
+const stepLab = d => { const { T } = labGeo, i = T.findIndex(p => p.s === labSel); labHeld = null; markLab(T[Math.max(0, i + d)].s); };
+$('labPrev').addEventListener('click', () => stepLab(-1));
+$('labNext').addEventListener('click', () => stepLab(1));
+/* As on the 3-hourly chart: a finger marks the period under it, a mouse previews and a click holds. Tapping or clicking the held one again lets go. */
+let labTap = null;      // the period marked before this touch, while the finger has not moved to another one
+const labAt = e => {
+  const s = e.target.closest('.lr svg'); if (!s || !labGeo) return undefined;
+  const x = e.clientX - s.getBoundingClientRect().left, { T, X } = labGeo;
+  return (T.find(p => x < X(p.e)) || T.at(-1)).s;
+};
+$('labBox').addEventListener('pointerdown', e => {
+  const v = labAt(e); if (v === undefined) return;
+  if (e.pointerType === 'mouse') { labHeld = labHeld === v ? null : v; markLab(labHeld); }
+  else { labTap = labSel === v ? v : null; markLab(v); }
+});
+$('labBox').addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse' ? labHeld !== null : !e.isPrimary) return;
+  const v = labAt(e); if (v === undefined || v === labSel) return;
+  labTap = null; markLab(v);
+});
+$('labBox').addEventListener('pointerup', e => { if (e.pointerType !== 'mouse' && labTap !== null) markLab(labTap = null); });
+$('labBox').addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && labHeld === null) markLab(null); });
+let labW = 0;
+window.addEventListener('resize', () => { const w = $('labBox').clientWidth; if (st.view === 'lab' && w && w !== labW) { labW = w; drawLab(); } });
+
 /* ---------- Startup ---------- */
 const saved = store.get();
 if (saved && ORDER.includes(saved.c)) { st.c = saved.c; st.town = saved.town || ''; }
 /* After an auto-reload for a new version: restore the previous view and tab, and skip geolocation to keep the chosen county and township */
 const resume = ss.get('wxResume');
 if (resume) { try { sessionStorage.removeItem('wxResume'); } catch(e) {} if (['home','detail'].includes(resume.view)) st.view = resume.view; if (['fc','obs'].includes(resume.tab)) st.tab = resume.tab; }
-render();
+if (atLab()) { st.view = 'lab'; history.replaceState(null, '', ROOT + 'lab'); }      // drops the ?v= of a version reload and a closing slash
 checkVersion();
+/* The entry, forecast and observation pages; opening /lab leaves this until one of them is shown */
+function start(){
+render();
 ovReady = loadOverview();
 /* After an auto-reload, the station that locating had found is kept too */
 const kept = resume && saved && resume.sta && ORDER.includes(resume.sta.c) ? { c: resume.sta.c, id: resume.sta.id } : null;
@@ -1791,6 +2135,11 @@ ovReady.then(async () => {
   .catch(e => { showErr(`資料載入失敗：${e.message}。請稍後按右上的 ↻ 再試一次。`); $('place').textContent = placeName(); });
 if (resume && saved) $('stat').textContent = '已更新到新版 · 沿用你選的地點';
 else locate();
+}
+if (st.view === 'lab') {
+  openLab();
+  if (resume && resume.y) requestAnimationFrame(() => window.scrollTo(0, resume.y));
+} else start();
 }
 </script>
 

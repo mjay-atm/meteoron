@@ -1,4 +1,4 @@
-// Build the GitHub Pages site: copy public/index.html to _site/ and add
+// Build the GitHub Pages site: copy public/index.html to _site/ (also as the research page, /lab) and add
 // the data API (Worker) URL plus a matching security policy.
 // Usage: node scripts/build-pages.mjs https://cwa-mcp.<your-subdomain>.workers.dev [out-dir]
 import { readFileSync, writeFileSync, mkdirSync, cpSync } from "node:fs";
@@ -41,6 +41,9 @@ html = html.replace(anchor,
   `<meta name="api-base" content="${api}">\n<meta name="app-version" content="${version}">\n<meta http-equiv="Content-Security-Policy" content="${csp}">\n<meta name="referrer" content="strict-origin-when-cross-origin">\n${anchor}`);
 mkdirSync(out, { recursive: true });
 writeFileSync(`${out}/index.html`, html);
+// The research page's address: /lab is served from lab.html, and /lab/ from the folder
+mkdirSync(`${out}/lab`, { recursive: true });
+for (const file of ["lab.html", "lab/index.html"]) writeFileSync(`${out}/${file}`, html);
 writeFileSync(`${out}/.nojekyll`, "");
 cpSync("public/geo", `${out}/geo`, { recursive: true });   // Township boundaries per county (for the map)
 writeFileSync(`${out}/version.json`, JSON.stringify({ v: version }));
