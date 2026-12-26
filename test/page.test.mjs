@@ -1217,7 +1217,9 @@ const labRows = (p, i) => [...p.$("labBox").querySelectorAll("section")[i].query
 /** What a chart says to a screen reader after the names of the township and the chart; the figures written on it */
 const labSay = (p, i) => labRows(p, i).map((r) => r.querySelector("svg").getAttribute("aria-label").split("：")[1]);
 const labFigures = (p, i) => labRows(p, i).map((r) => [...r.querySelectorAll("text.v")].map((t) => t.textContent));
-const nextHour = (p) => labRows(p, 1).map((r) => [...r.querySelectorAll("text")].map((t) => t.textContent).find((t) => t.startsWith("未來")));
+/** What the rain section shows: hour, week or pop; then the rows of the next hour as [name, width of its bar, amount] */
+const showRain = (p, k) => p.$("labBox").querySelector(`[data-rain="${k}"]`).click();
+const nextHour = (p) => [...p.$("labBox").querySelectorAll(".hb tr")].map((r) => [r.cells[0].textContent, (r.querySelector("i i") || { style: {} }).style.width || "", r.cells[2].textContent]);
 /** The charts are up to date: the time of the data stands beside the buttons */
 const labReady = (p) => p.until(() => / 更新$/.test(p.$("labCap").textContent));
 const LAB_PICKS = { wxLab: [["桃園市", "中壢區"], ["宜蘭縣", "蘇澳鎮"]] };
@@ -1289,30 +1291,54 @@ test("research page: from the entry page, with any number of townships from any 
   p.close();
 });
 
-test("research page: rain takes each period from the first source that has it, and the next hour stands apart", async () => {
+test("research page: rain takes each period from the first source that has it, and the chances have a chart of their own", async () => {
   const p = await openLab();
   const [first, second] = labRows(p, 1), texts = (el) => [...el.querySelectorAll("svg text")].map((t) => t.textContent), names = (el) => texts(el).filter((t) => /降水|模式/.test(t));
   assert.deepEqual([names(first), names(second)], [["定量降水", "區域模式", "全球模式"], []], "the sources are named once while the rows have the same ones");
   assert.deepEqual([first, second].map((r) => r.querySelectorAll(".cut").length), [2, 2], "a line where the next source takes over");
-  assert.deepEqual([first, second].map((r) => texts(r).includes("沒有預報")), [true, false], "no rain chance after the third day");
   assert.ok(texts(second).includes("沒有資料"), "the models end before the week does");
-  assert.deepEqual([first, second].map((r) => texts(r).filter((t) => /^(機率|12 小時雨量)$/.test(t))), [["機率", "12 小時雨量"], []], "the two charts are named in the first row");
-  assert.deepEqual(nextHour(p), ["未來 1 小時 2.5 mm", "未來 1 小時 沒有資料"]);
-  assert.deepEqual([labFigures(p, 0), labFigures(p, 1), labFigures(p, 2)], [[["2 級"], ["≥6 級"]], [["50%", "33"], ["50%", "33"]], [["17°", "10°"], ["21°", "14°"]]], "the extremes of the week stand at their marks");
-  assert.deepEqual([first, second].map((r) => r.querySelector("svg").getAttribute("aria-label")), ["桃園市中壢區降雨：機率最高 50% · 雨量最多 約 33 mm · 未來 1 小時 2.5 mm", "宜蘭縣蘇澳鎮降雨：機率最高 50% · 雨量最多 約 33 mm · 未來 1 小時 沒有資料"]);
+  assert.deepEqual([labFigures(p, 0), labFigures(p, 1), labFigures(p, 2)], [[["2 級"], ["≥6 級"]], [["33"], ["33"]], [["17°", "10°"], ["21°", "14°"]]], "the extremes of the week stand at their marks");
+  assert.deepEqual([first, second].map((r) => r.querySelector("svg").getAttribute("aria-label")), ["桃園市中壢區降雨：雨量最多 約 33 mm", "宜蘭縣蘇澳鎮降雨：雨量最多 約 33 mm"]);
   // Period by period: the maps, then the regional model although it starts earlier, then the global one, then nothing
   const seen = [];
   for (let i = 0; i < 14; i++) {
-    p.$("labNext").click(); seen.push([labSay(p, 1)[0], p.$("labCap").textContent.split(" ").at(-1)]);
-    if (i === 1) assert.deepEqual([labFigures(p, 0), labFigures(p, 1), labFigures(p, 2)].map((x) => x[0]), [["2 級 2 m/s"], ["10%", "<0.5"], ["16°", "11°"]], "the figures of the marked period instead");
-    if (i === 6) assert.deepEqual(labFigures(p, 1)[0], ["6"], "no figure where there is no rain chance");
+    p.$("labNext").click(); seen.push(labSay(p, 1)[0]);
+    if (i === 1) assert.equal(p.$("labCap").textContent, "12/24（四）晚上 18:00–06:00", "the marked period and nothing else");
+    if (i === 1) assert.deepEqual([labFigures(p, 0), labFigures(p, 1), labFigures(p, 2)].map((x) => x[0]), [["2 級 2 m/s"], ["<0.5"], ["16°", "11°"]], "the figures of the marked period instead");
   }
-  assert.deepEqual(seen.slice(0, 5), [["機率 0% · 雨量 5–10 mm", "定量降水"], ["機率 10% · 雨量 <0.5 mm", "定量降水"], ["機率 20% · 雨量 約 32 mm", "區域模式"], ["機率 30% · 雨量 約 33 mm", "區域模式"], ["機率 40% · 雨量 約 4 mm", "全球模式"]]);
-  assert.equal(seen[6][0], "機率 — · 雨量 約 6 mm");
-  assert.deepEqual([seen[9][0], seen[10][0], seen[13][0]], ["機率 — · 雨量 約 9 mm", "機率 — · 雨量 —", "機率 — · 雨量 —"]);
+  assert.deepEqual([0, 1, 2, 3, 4, 6, 9, 10, 13].map((i) => seen[i]), ["雨量 5–10 mm", "雨量 <0.5 mm", "雨量 約 32 mm", "雨量 約 33 mm", "雨量 約 4 mm", "雨量 約 6 mm", "雨量 約 9 mm", "雨量 —", "雨量 —"]);
   assert.equal(p.$("labNext").disabled, true);
   assert.deepEqual(labSay(p, 0), ["偏北風 4 m/s（2 級）", "東北風 ≥11 m/s（≥6 級）"]);
   assert.deepEqual(labSay(p, 2), ["11–16°C", "15–20°C"]);
+  // The chances: the period stays marked, and nothing is shown after the third day
+  showRain(p, "pop");
+  assert.deepEqual([labSay(p, 1)[0], labFigures(p, 1)[0]], ["機率 —", []]);
+  for (let i = 0; i < 10; i++) p.$("labPrev").click();
+  assert.deepEqual([labSay(p, 1)[0], labFigures(p, 1)[0]], ["機率 30%", ["30%"]]);
+  assert.deepEqual(labRows(p, 1).map((r) => [texts(r).includes("沒有預報"), names(r).length]), [[true, 0], [false, 0]]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("research page: the next hour is a bar per township, in proportion to the largest in the list", async () => {
+  let mm = { 中壢區: [2, 2, 1, 1], 桃園區: [.5, .5, .1, .1], 蘇澳鎮: null };
+  const towns = { "桃園市": { 中壢區: labWeek(10), 桃園區: labWeek(10) }, "宜蘭縣": { 蘇澳鎮: labWeek(14) } };
+  const answer = (u) => (u.pathname === "/api/towns" ? Response.json({ fetched: "2026-12-24T12:05:00+08:00", towns: towns[u.searchParams.get("county")] }) : u.pathname === "/api/rain" ? Response.json(labRain((k, x) => (k === "radar" ? mm : { 中壢區: x, 桃園區: x, 蘇澳鎮: x }))) : undefined);
+  const p = await openLab({ local: { wxLab: [["桃園市", "中壢區"], ["桃園市", "桃園區"], ["宜蘭縣", "蘇澳鎮"]] }, answer });
+  const buttons = () => [...p.$("labBox").querySelectorAll("[data-rain]")].map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
+  assert.deepEqual(buttons(), [["未來1小時", "false"], ["未來一週", "true"], ["機率", "false"]], "opens on the week");
+  showRain(p, "hour");
+  assert.deepEqual(buttons().map((b) => b[1]), ["true", "false", "false"]);
+  assert.deepEqual(nextHour(p), [["中壢", "100%", "2 mm"], ["桃園", "25%", "0.5 mm"], ["蘇澳", "", "沒有資料"]], "no data is not 0");
+  assert.equal(p.$("labBox").querySelectorAll("section")[1].querySelector(".cap").textContent, "12:00–13:00");
+  p.$("labNext").click();
+  assert.deepEqual([labRows(p, 1).length, labSay(p, 0).length], [0, 3], "the marked period is for the charts over time");
+  p.$("labTags").querySelector("button").click();
+  assert.deepEqual(nextHour(p).map((r) => r[1]), ["100%", ""], "the scale follows the list");
+  mm = { 桃園區: [0, 0, 0, 0], 蘇澳鎮: [0, 0, 0, 0] };
+  p.$("labAgain").click();
+  await p.until(() => nextHour(p)[1][2] === "0 mm");
+  assert.deepEqual(nextHour(p), [["桃園", "", "0 mm"], ["蘇澳", "", "0 mm"]], "no bar is full when nothing falls");
   assert.deepEqual(p.errors, []);
   p.close();
 });
@@ -1322,15 +1348,19 @@ test("research page: explanations open from the info buttons and stay open while
   assert.deepEqual(["ws", "rain"].map((k) => [panel(k).hidden, button(k).getAttribute("aria-expanded"), button(k).getAttribute("aria-label")]), [[true, "false", "風勢圖的說明"], [true, "false", "降雨圖的說明"]]);
   button("rain").click();
   const key = panel("rain").textContent;
-  assert.match(key, /機率 只到 12\/27（日）06:00/);
+  assert.match(key, /每 12 小時一段（08:00–20:00、20:00–08:00）/);
   assert.match(key, /空心是模式結果，不是鄉鎮預報/);
   assert.match(key, /3 公里區域模式（12\/24 02:00 起算）、約 25 公里全球模式（12\/24 02:00 起算）/);
-  assert.match(key, /QPESUMS 的 12:00–13:00.*不要相加/);
   assert.match(panel("ws").textContent, /^平均風.*≥6 級.*箭頭指向風吹去的方向$/);
   assert.doesNotMatch(p.$("labBox").textContent, /讀不到/);
   p.$("labAgain").click();
   await labReady(p);
   assert.deepEqual(["ws", "rain"].map((k) => [panel(k).hidden, button(k).getAttribute("aria-expanded")]), [[true, "false"], [false, "true"]]);
+  showRain(p, "pop");
+  assert.match(panel("rain").textContent, /^機率 只到 12\/27（日）06:00/, "the panel speaks of what is shown");
+  showRain(p, "hour");
+  assert.match(panel("rain").textContent, /QPESUMS.*不要相加/);
+  assert.equal(panel("rain").hidden, false);
   button("rain").click();
   assert.equal(panel("rain").hidden, true);
   assert.deepEqual(p.errors, []);
@@ -1356,9 +1386,10 @@ test("research page: a source that cannot be read is named, and a failed request
   p.$("labAgain").click();
   await p.until(() => notes().length === 1);
   assert.deepEqual(notes(), ["目前讀不到定量降水預報、約 25 公里全球模式。"], "in view without opening the panel");
-  assert.deepEqual(nextHour(p), [undefined, undefined], "no next hour");
   p.$("labNext").click();
-  assert.equal(labSay(p, 1)[0], "機率 0% · 雨量 約 30 mm", "the regional model fills the maps' hours");
+  assert.equal(labSay(p, 1)[0], "雨量 約 30 mm", "the regional model fills the maps' hours");
+  showRain(p, "hour");
+  assert.deepEqual(nextHour(p), [["中壢", "", "沒有資料"], ["蘇澳", "", "沒有資料"]], "no next hour");
   p.close();
   const q = await openLab({ answer: labAnswer(() => new Error("測試")) });
   assert.match(q.$("labErr").textContent, /桃園市的雨量預報暫時抓不到：測試/);
