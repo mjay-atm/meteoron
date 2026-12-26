@@ -270,12 +270,13 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #labStat{margin:10px 0 0}
 /* Radar echoes: a square map, so its height is known before the data arrives */
 #labEcho h2,#labBox h2{align-items:center;gap:8px;margin:0;white-space:nowrap}
-#labEcho h2 small,#labBox h2 small{font-size:13px}
 #echoPick{flex-wrap:wrap;margin:6px 0 8px}
 #echoPick button{flex:none;padding:0 11px;font-size:14px}
 #echoPick small{margin-right:2px;font-size:11px;font-weight:400}
-#echoCap{margin:0 0 6px}
+#labEcho .mhd{margin:0 0 6px;min-height:42px}
 #echoCap b{color:var(--ink)}
+#echoCap b:first-child{font-size:15px}
+#echoCap span{white-space:nowrap}
 #echoMap{display:block;width:min(100%,72vh);aspect-ratio:1;margin:0 auto;border-radius:14px;background:#0a121a}
 #echoMap.wait{opacity:.4}
 #echoLeg{display:block;width:min(100%,72vh);margin:8px auto 14px;font-size:11px;font-variant-numeric:tabular-nums}
@@ -295,6 +296,7 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #labBar text.d{fill:var(--ink);font-size:13px;font-weight:700}
 .lh{display:flex;align-items:center;gap:8px;min-height:36px;margin:10px 0 2px}
 .lh .chips button{padding:0 9px}
+#labBox h2 small{font-size:13px}
 #labBox .hi{color:#f0a35a}
 #labBox .lo{color:#6fb7ef}
 /* Info button: the icon alone, with a larger area to press; its panel opens below */
@@ -455,10 +457,12 @@ footer p{margin:0 0 6px}
       <div class="chips" id="labTowns" role="group" aria-label="選擇行政區，可以多選"></div><div class="tags" id="labTags" role="group" aria-label="已選的行政區"></div>
       <button class="btn" id="labDone" type="button">完成</button></div>
     <section id="labEcho">
-      <div class="lh"><h2>雷達回波 <small id="echoTime"></small></h2><button class="tip" id="echoTip" type="button" data-tip="echo" aria-label="雷達回波圖的說明" aria-expanded="false" aria-controls="tip-echo"></button></div>
-      <div class="tipX" id="tip-echo" hidden><p><b>dBZ</b> 是回波強度，通常越大雨越強，但不是地面雨量。</p><p>一格約 1.3 公里，每 10 分鐘更新，顏色和氣象署的雷達圖相同；沒有上色是沒有 0 dBZ 以上的回波。</p></div>
+      <div class="lh"><h2>雷達回波</h2><button class="tip" id="echoTip" type="button" data-tip="echo" aria-label="雷達回波圖的說明" aria-expanded="false" aria-controls="tip-echo"></button></div>
+      <div class="tipX" id="tip-echo" hidden><p><b>dBZ</b> 是回波強度，通常越大雨越強，但不是地面雨量。</p><p>一格約 1.3 公里，每 10 分鐘更新，顏色和氣象署的雷達圖相同；沒有上色是沒有 0 dBZ 以上的回波。</p><p>‹ 和 › 每次移動 10 分鐘，最早到 24 小時前；↻ 回到最新。</p></div>
       <div class="chips" id="echoPick" role="group" aria-label="雷達回波圖的範圍"></div>
-      <p class="cap" id="echoCap" role="status"></p>
+      <div class="mhd"><p class="cap" id="echoCap" role="status"></p>
+        <button class="btn" id="echoPrev" type="button" aria-label="雷達回波往前 10 分鐘">‹</button>
+        <button class="btn" id="echoNext" type="button" aria-label="雷達回波往後 10 分鐘">›</button></div>
       <canvas id="echoMap" role="img" aria-label="雷達回波圖"></canvas>
       <div class="legend" id="echoLeg" aria-hidden="true"></div>
     </section>
@@ -2236,7 +2240,8 @@ let labW = 0;
 window.addEventListener('resize', () => { const w = $('labBox').clientWidth; if (st.view === 'lab' && w && w !== labW) { labW = w; drawLab(); drawEcho(); } });
 
 /* ---------- Radar echoes on the research page (/api/radar) ----------
-   The whole grid is loaded, and the outlines of all counties, so changing the area is instant and my position decides only what is drawn, on this device. */
+   The whole grid is loaded, and the outlines of all counties, so changing the area is instant and my position decides only what is drawn, on this device.
+   Earlier times are loaded one by one, when they are asked for. The time written is always that of the picture. */
 /* CWA's colours by dBZ; between two of these they change evenly. Everything over 66 has the last one. */
 const ECHO_COLOURS = [[0,0,255,255],[14,0,0,255],[15,0,255,0],[20,0,200,0],[25,0,150,0],[30,255,255,0],[35,255,200,0],[40,255,120,0],[45,255,0,0],[50,200,0,0],[55,150,0,0],[60,255,0,255],[65,150,0,255],[66,255,255,255]];
 const echoRgb = v => {
@@ -2245,8 +2250,12 @@ const echoRgb = v => {
 };
 const ECHO_TOP = 66, NEAR_KM = 20, ALL = { at: [24.1, 120.35], r: 270 };      // an area is a square: at, its middle; r, half of its side in km
 const latKm = 110.6, lonKm = lat => 111.3 * Math.cos(lat * Math.PI / 180);      // km per degree
-let echo = null;             // /api/radar with v as numbers (dBZ, -1 no echo, -2 no data) and img, its picture
-let echoErr = '', echoAt = 0, echoBusy = false;      // echoAt: when asked for
+const ECHO_STEP = 10*60e3, ECHO_BACK = 24*36e5;      // between two times; how far back from now
+let echo = null;             // what the map shows: /api/radar with v as numbers (dBZ, -1 no echo, -2 no data) and img, its picture; v is null when CWA has none for that time
+let echoNew = null;          // the latest /api/radar, as sent
+let echoErr = '', echoAt = 0, echoBusy = false;      // echoAt: when the latest was asked for
+let echoGoal = 0, echoStep = 0, echoLost = 0;      // times in ms: the one asked for with the arrows (0: the latest), the one being loaded, the last one that failed
+const FRAMES = new Map();    // time in ms -> /api/radar of a past time, as sent
 let echoView = 'me';         // what the map shows: me, all, or a picked township as "county|name"; not remembered
 let echoMe = null, echoNote = '';      // my position; why the map does not show it
 let echoGeoErr = false;
@@ -2289,17 +2298,42 @@ function loadShapes(){
   echoGeoErr = false;
   for (const c of ORDER) if (!SHAPES.has(c)) loadGeo(c).then(g => { SHAPES.set(c, countyShapes(g)); }, () => { echoGeoErr = true; }).then(drawEchoSoon);
 }
-/* Asked for again after 5 minutes when the page is shown again, or with ↻; where I am is then looked up again too */
+const echoMs = d => Date.parse(d.time);
+/* Asked for again after 5 minutes when the page is shown again, or with ↻, which also goes back to the latest; where I am is then looked up again too */
 function loadEcho(again = false){
   loadShapes();
   if (echoMe && echoView === 'me') findMe();
+  if (again) { echoGoal = echoLost = 0; for (const [t, d] of FRAMES) if (!d.v) FRAMES.delete(t); }      // a missing time may have come since
   if (!echoBusy && (again || Date.now() - echoAt > 5*60e3)) {
     echoBusy = true; echoAt = Date.now();
-    api('/api/radar').then(d => { echo = { ...d, v: unpackEcho(d.v, d.nx * d.ny) }; echo.img = echoImage(echo); echoErr = ''; }, e => { echoErr = e.message; echoAt = 0; })
-      .then(() => { echoBusy = false; drawEchoSoon(); });
+    api('/api/radar').then(d => { if (echoNew) FRAMES.set(echoMs(echoNew), echoNew); echoNew = d; echoErr = ''; }, e => { echoErr = e.message; echoAt = 0; })
+      .then(() => { echoBusy = false; seekEcho(); });
   }
-  drawEcho();
+  seekEcho();
 }
+/* Shows the time asked for once it is here; until then the last picture stays, with its own time */
+function seekEcho(){
+  if (echoNew) {
+    if (echoGoal >= echoMs(echoNew) || echoGoal < Date.now() - ECHO_BACK) echoGoal = 0;
+    const d = echoGoal ? FRAMES.get(echoGoal) : echoNew;
+    if (!d) loadFrame(echoGoal);
+    else if (!echo || echo.time !== d.time) { echo = { ...d, v: d.v && unpackEcho(d.v, d.nx * d.ny) }; if (echo.v) echo.img = echoImage(echo); }
+  }
+  if (st.view === 'lab') drawEcho();
+}
+/* One time after the other, so quick taps skip those in between. A time that failed is asked for again only by a tap. */
+function loadFrame(t){
+  if (echoStep || t < Date.now() - ECHO_BACK || FRAMES.has(t)) return;
+  echoStep = t;
+  api(`/api/radar?time=${encodeURIComponent(new Date(t + 8*36e5).toISOString().slice(0, 19) + '+08:00')}`)
+    .then(d => { FRAMES.set(t, d); return true; }, () => { if (echoGoal === t) { echoLost = t; echoGoal = echoMs(echo); } })
+    .then(ok => { echoStep = 0; seekEcho(); if (ok) frameAhead(); });
+}
+/* The time before the one shown, for the next tap */
+const frameAhead = () => { if (FRAMES.has(echoGoal)) loadFrame(echoGoal - ECHO_STEP); };
+const stepEcho = d => { echoGoal = (echoGoal || echoMs(echoNew)) + d * ECHO_STEP; echoLost = 0; seekEcho(); frameAhead(); };
+$('echoPrev').addEventListener('click', () => stepEcho(-1));
+$('echoNext').addEventListener('click', () => stepEcho(1));
 /* The first look at my position is asked for when the page opens, as the map starts there */
 let echoOpened = false;
 function openEcho(){
@@ -2346,7 +2380,8 @@ const PUT = {};
 const putHtml = (id, html) => { if (PUT[id] !== html) $(id).innerHTML = PUT[id] = html; };
 function drawEcho(){
   if (echoView.includes('|') && !labList.some(x => x.join('|') === echoView)) { echoView = echoMe ? 'me' : 'all'; echoNote = ''; }      // its township was taken off the list
-  if (echo && echoView === 'me' && echoMe && !echoIn({ at: echoMe, r: NEAR_KM }).some) offMe('你的位置附近沒有雷達資料，先顯示全臺。');
+  const last = !!echo && !!echoNew && echo.time === echoNew.time;
+  if (last && echoView === 'me' && echoMe && !echoIn({ at: echoMe, r: NEAR_KM }).some) offMe('你的位置附近沒有雷達資料，先顯示全臺。');
   const picks = [['me', '所在地'], ['all', '全臺'], ...labList.map(x => { const { c, n } = labName(x); return [x.join('|'), (c ? `<small>${esc(c)}</small>` : '') + esc(n)]; })];
   putHtml('echoPick', picks.map(([v, name]) => `<button type="button" data-v="${esc(v)}" class="${v === echoView ? 'on' : ''}" aria-pressed="${v === echoView}">${name}</button>`).join(''));
   if (!$('echoLeg').firstChild) {
@@ -2355,8 +2390,8 @@ function drawEcho(){
   }
 
   const [c, n] = echoView.split('|'), own = echoView === 'me' ? echoMe && { at: echoMe, r: NEAR_KM } : n && townArea(c, n), area = own || ALL, wide = area === ALL;
-  const got = echo && echoIn(area), side = Math.round(2 * area.r), name = echoView === 'me' && own ? '所在地周圍' : own ? n : '全臺';
-  const seen = !got ? '' : got.most < 0 ? '沒有 0 dBZ 以上的回波' : `圖中最強 ${got.most} dBZ${got.most === ECHO_TOP ? ' 以上' : ''}`, old = echo ? (Date.now() - Date.parse(echo.time)) / 60e3 : 0;
+  const got = echo && echo.v && echoIn(area), side = Math.round(2 * area.r), name = echoView === 'me' && own ? '所在地周圍' : own ? n : '全臺';
+  const seen = !got ? echo ? '沒有雷達資料' : '' : got.most < 0 ? '沒有 0 dBZ 以上的回波' : `圖中最強 ${got.most} dBZ${got.most === ECHO_TOP ? ' 以上' : ''}`, old = last ? (Date.now() - echoMs(echo)) / 60e3 : 0;
   const notes = [echoNote,
     echoErr && `雷達回波暫時抓不到：${echoErr.replace(/。$/, '')}。`,
     echoGeoErr && '部分界線暫時載不到，請按 ↻ 再試。',
@@ -2364,10 +2399,15 @@ function drawEcho(){
     !own && n && !echoGeoErr && '界線載入中，先顯示全臺。',
     old > 30 && `這是約 ${old < 90 ? Math.round(old / 10) * 10 + ' 分鐘' : Math.round(old / 60) + ' 小時'}前的回波。`,
     got && got.none && '灰色是沒有雷達資料的地方。'].filter(Boolean);
-  $('echoTime').textContent = echo ? `${dayDiff(echo.time) ? md(echo.time) + ' ' : ''}${hm(echo.time)} 觀測` : '';
-  putHtml('echoCap', (seen ? `${esc(name)}${wide ? '' : ` ${side}×${side} 公里`}：<b>${seen}</b>` : echoErr ? '' : '載入中…') + (notes.length ? `${seen ? '。' : ''}${esc(notes.join(''))}` : ''));
-  $('echoMap').classList.toggle('wait', !echo);
-  $('echoMap').setAttribute('aria-label', `雷達回波圖，${name}${seen ? `，${$('echoTime').textContent}，${seen}` : ''}`);
+  /* A time with its date when it is not of today; beside the time shown, only when it is of another day */
+  const shown = echo && echoMs(echo), newest = echo && echoMs(echoNew), goal = echoGoal || newest;
+  const clock = (t, beside) => { const iso = new Date(t).toISOString(), same = beside && dkey(iso) === dkey(new Date(beside).toISOString()); return `${dayDiff(iso) && !same ? md(iso) + ' ' : ''}${hm(iso)}`; };
+  const when = echo ? `${clock(shown)} 觀測` : '';
+  const state = !echo ? '' : goal !== shown ? `正在載入 ${clock(goal, shown)}…` : echoLost ? `${clock(echoLost, shown)} 暫時抓不到，請再按一次` : last ? '最新' : `最新是 ${clock(newest, shown)}`;
+  putHtml('echoCap', (echo ? `<b>${when}</b> <span>${state}</span><br>` : '') + (seen ? `${esc(name)}${wide ? '' : ` ${side}×${side} 公里`}：<b>${seen}</b>` : echoErr ? '' : '載入中…') + (notes.length ? `${seen ? '。' : ''}${esc(notes.join(''))}` : ''));
+  $('echoPrev').disabled = !echo || goal - ECHO_STEP < Date.now() - ECHO_BACK; $('echoNext').disabled = !echo || goal >= newest;
+  $('echoMap').classList.toggle('wait', !echo || !echo.v);
+  $('echoMap').setAttribute('aria-label', `雷達回波圖，${name}${seen ? `，${when}，${seen}` : ''}`);
   paintEcho(area, wide, own && n ? echoView : '');
 }
 const ECHO_FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';
@@ -2386,7 +2426,7 @@ function paintEcho(area, wide, chosen){
   c.fillStyle = c.strokeStyle = '#22323f';
   for (const s of near) { const f = inFile(s.p); c.lineWidth = .35 * km / f; c.fill(s.land, 'evenodd'); c.stroke(s.border); }
   plain();
-  if (echo) {
+  if (echo && echo.v) {
     const { lon, lat, step, nx, ny, img } = echo, [i0, j0, i1, j1] = echoCells({ at: area.at, r: r + 3 }), W = i1 - i0 + 1, H = j1 - j0 + 1;
     c.imageSmoothingEnabled = false;      // each grid point as it is, not blended with those around it
     if (W > 0 && H > 0) c.drawImage(img, i0, ny - 1 - j1, W, H, X(lon + (i0 - .5) * step), Y(lat + (j1 + .5) * step), W * step * kx, H * step * ky);

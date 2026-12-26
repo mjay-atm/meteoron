@@ -18,10 +18,11 @@
  *
  * Whatever cannot be read with certainty is left out, never estimated. The files are public and need no key.
  *
- * The same object also keeps the latest radar echoes (src/echo.js) for the research page.
+ * The same object also keeps the radar echoes (src/echo.js) for the research page: the latest ones, and those of the last
+ * day that a visitor asked for, which come from CWA's history API and need the key.
  */
 import { outline } from "./contours.js";
-import { UserError } from "./cwa.js";
+import { UserError, cwaHistoryFile } from "./cwa.js";
 import { readEcho } from "./echo.js";
 import { MODELS, modelHours, periodsOf } from "./model.js";
 import { POINTS, ZONES } from "./rain-points.js";
@@ -30,11 +31,13 @@ const FILES = "https://cwaopendata.s3.ap-northeast-1.amazonaws.com/";
 const MAPS = ["F-C0035-015", "F-C0035-017", "F-C0035-023", "F-C0035-024"];
 const TYPHOON = ["F-C0041-001", "F-C0041-002", "F-C0041-003", "F-C0041-004", "F-C0041-005", "F-C0041-006", "F-C0041-007", "F-C0041-008"];
 const ECHO = "O-A0059-001";
+const HOUR_MS = 3600000;
 const RECHECK_MS = 120000; // how long the last look at the files is good for
 const ECHO_MS = 60000; // the same for the radar echoes
+const ECHO_STEP_MS = 600000; // CWA has radar echoes for every 10 minutes
+const ECHO_KEEP_MS = 25 * HOUR_MS; // how far back they can be asked for; older ones are deleted
 const RETRY_MS = 60000; // the same after a failure
 const TIMEOUT_MS = 20000;
-const HOUR_MS = 3600000;
 
 // ===================== Township points =====================
 
@@ -441,6 +444,20 @@ function gridAreas(g, finer, county) {
   });
 }
 
+// ===================== Radar echoes =====================
+
+/** O-A0059-001 -> { time, lon, lat, step, nx, ny, v }, see readEcho(), with the time as text and the position in TWD97 */
+function echoFile(data) {
+  const { time, lon, lat, ...grid } = readEcho(data);
+  return { time: iso(time), lon: lon - TWD67.lon, lat: lat - TWD67.lat, ...grid };
+}
+
+/** The time of past echoes as asked for by the page ("2026-12-26T21:50:00+08:00"); null when it is no such time of the last 25 hours */
+export function echoTime(text, now = Date.now()) {
+  const ms = Date.parse(text);
+  return ms % ECHO_STEP_MS === 0 && iso(ms) === text && ms <= now && ms >= now - ECHO_KEEP_MS ? text : null;
+}
+
 // ===================== Durable Object =====================
 
 const FORMAT = 2; // of the stored results; raise it when they change, so that every file is read again
@@ -448,7 +465,8 @@ const MODEL_FORMAT = 1; // the same for the models
 
 /** Keeps the latest result per file, so a file is worked through only once however many visitors ask */
 export class RainForecast {
-  constructor(state) {
+  constructor(state, env) {
+    this.env = env;
     this.storage = state.storage;
     this.files = new Map(); // file -> { format, etag, issued, s, e, towns, field }
     this.nextCheck = 0;
@@ -458,6 +476,7 @@ export class RainForecast {
     this.readingModels = null;
     this.nextEcho = 0;
     this.readingEcho = null;
+    this.lastPast = Promise.resolve(); // the last look for past echoes
   }
 
   async fetch(request) {
@@ -466,6 +485,15 @@ export class RainForecast {
       if (Date.now() >= this.nextModels) this.readingModels ||= this.refreshModels().finally(() => { this.readingModels = null; });
       if (this.readingModels) await this.readingModels;
       return Response.json(this.modelForecast(url.searchParams.get("county") || ""));
+    }
+    if (url.pathname === "/echo" && url.searchParams.has("time")) {
+      // One after the other, because an unpacked file takes some 20 MB
+      const echo = this.lastPast.then(() => this.pastEcho(Date.parse(url.searchParams.get("time"))));
+      this.lastPast = echo.catch(() => {});
+      try { return Response.json(await echo); } catch (e) {
+        console.error({ where: "rain:echo", message: String((e && e.message) || e) });
+        return Response.json({});
+      }
     }
     if (url.pathname === "/echo") {
       if (Date.now() >= this.nextEcho) this.readingEcho ||= this.refreshEcho().finally(() => { this.readingEcho = null; });
@@ -521,14 +549,33 @@ export class RainForecast {
     let failed = false;
     try {
       await this.update(ECHO, `Observation/${ECHO}.json`, async (res) => {
-        const { time, lon, lat, ...grid } = readEcho(await res.json());
-        return { time: iso(time), lon: lon - TWD67.lon, lat: lat - TWD67.lat, ...grid };
+        const echo = echoFile(await res.json());
+        await this.keepEcho(echo);
+        return echo;
       });
     } catch (e) {
       failed = true;
       console.error({ where: "rain:echo", message: String((e && e.message) || e) });
     }
     this.nextEcho = Date.now() + (failed ? RETRY_MS : ECHO_MS);
+  }
+
+  /** The echoes of a past time (ms), kept from an earlier look or read from CWA's history API; v is null when CWA has no file for that time */
+  async pastEcho(time) {
+    const kept = await this.storage.get(`echo:${iso(time)}`);
+    if (kept && kept.format === FORMAT) { const { format, ...echo } = kept; return echo; }
+    const file = await cwaHistoryFile(this.env, ECHO, iso(time).slice(0, 19));
+    if (!file) return { time: iso(time), v: null };
+    const echo = echoFile(file);
+    if (echo.time !== iso(time)) throw new Error("the past radar echoes are from another time");
+    await this.keepEcho(echo);
+    return echo;
+  }
+
+  async keepEcho(echo, now = Date.now()) {
+    await this.storage.put(`echo:${echo.time}`, { format: FORMAT, ...echo });
+    const old = await this.storage.list({ start: "echo:", end: `echo:${iso(now - ECHO_KEEP_MS)}`, limit: 10 });
+    if (old.size) await this.storage.delete([...old.keys()]);
   }
 
   /** Reads each model's files when a new run is out; until all of them can be read, the last run stays */
@@ -625,11 +672,14 @@ export async function rainForecast(env, county, { map = false, week = false } = 
   return { fetched: new Date().toISOString(), ...data };
 }
 
-/** The latest radar echoes: { fetched, time, lon, lat, step, nx, ny, v }, see readEcho(); the first point's position is in TWD97 */
-export async function radarEchoes(env) {
+/**
+ * The latest radar echoes, or those of a past time from echoTime(): { fetched, time, lon, lat, step, nx, ny, v }, see readEcho().
+ * v is null when CWA has none for that time.
+ */
+export async function radarEchoes(env, time) {
   if (!env.RAIN) throw new UserError("伺服器還沒設定雷達回波。");
-  const echo = await ask(env, "echo", "");
-  if (!echo.v) throw new UserError("氣象署的雷達回波暫時讀不到，請稍後再試。");
+  const echo = await ask(env, "echo", "", time ? `&time=${encodeURIComponent(time)}` : "");
+  if (!echo.time) throw new UserError("氣象署的雷達回波暫時讀不到，請稍後再試。");
   return { fetched: new Date().toISOString(), ...echo };
 }
 

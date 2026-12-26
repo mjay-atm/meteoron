@@ -3,6 +3,7 @@
  *
  * /api/rain gives the townships' amounts; with map=1 the distribution too, as outlines to draw on the map;
  * with week=1 the periods of CWA's numerical models as well.
+ * /api/radar gives the latest radar echoes; with time=2026-12-26T21:50:00+08:00 those of a time in the last day.
  *
  * Protection:
  *  1. Origin check: only requests from this site's page (or origins in ALLOWED_ORIGINS).
@@ -19,10 +20,10 @@ import {
   parseTownAlerts, parseCounty36h, distanceKm, round,
 } from "./cwa.js";
 import { stationHistory } from "./archive.js";
-import { radarEchoes, rainForecast } from "./rain.js";
+import { echoTime, radarEchoes, rainForecast } from "./rain.js";
 
 const RESULT_TTL = 300; // seconds: parsed API results
-const RADAR_TTL = 60; // seconds: radar echoes, which are new every 10 minutes
+const RADAR_TTL = 60; // seconds: radar echoes. New ones come every 10 minutes, and past ones are kept by the Durable Object
 const STATIONS_TTL = 120; // seconds: station observations shared by all townships
 const STATIC_TTL = 3600; // seconds: township lists, county forecast points, sunrise/sunset
 const FAIL_TTL = 20; // seconds: a failed build is remembered, so retries do not each reach CWA
@@ -80,8 +81,10 @@ export async function handleApi(request, env, ctx, url) {
       build = () => rainForecast(env, county, { map, week });
     } else if (route === "/api/radar") {
       // The whole grid: the page picks the area to show, so a visitor's position stays on the device
-      key = "radar";
-      build = () => radarEchoes(env);
+      const asked = url.searchParams.get("time"), time = asked && echoTime(asked);
+      if (asked && !time) return jsonRes({ error: "時間不正確：只有最近一天、每 10 分鐘一次的雷達回波。" }, 400, cors);
+      key = `radar:${time || ""}`;
+      build = () => radarEchoes(env, time);
       ttl = RADAR_TTL;
     } else if (route === "/api/stations") {
       const county = normalizeCounty(url.searchParams.get("county") || "");
@@ -190,7 +193,9 @@ const inflight = new Map(); // key -> { at, promise }
 
 function remember(key, entry, ttl) {
   memory.delete(key); // re-insert, so the oldest entry is dropped first
-  memory.set(key, { ...entry, expires: Date.now() + ttl * 1000 });
+  const now = Date.now();
+  for (const [k, m] of memory) if (m.expires <= now) memory.delete(k); // radar echoes are large, so nothing stays longer than needed
+  memory.set(key, { ...entry, expires: now + ttl * 1000 });
   if (memory.size > 500) memory.delete(memory.keys().next().value);
 }
 

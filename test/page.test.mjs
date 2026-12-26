@@ -1447,15 +1447,17 @@ const twoEchoes = (lon, lat) => (near(lon, lat, 121.22, 24.96, .06) ? 35.9 : nea
 const labRadar = (value, time) => { const rest = labAnswer(both); return (u) => (u.pathname === "/api/radar" ? radar(value, time) : rest(u)); };
 const areas = (p) => [...p.$("echoPick").children].map((b) => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : ""));
 const area = (p, name) => [...p.$("echoPick").children].find((b) => b.textContent === name).click();
-const caption = (p) => p.$("echoCap").textContent;
+/** The two lines above the map: the time of the picture, and what the area shows */
+const capLines = (p) => p.$("echoCap").innerHTML.split("<br>").map((h) => h.replace(/<[^>]*>/g, ""));
+const caption = (p) => capLines(p).at(-1), taken = (p) => (capLines(p).length > 1 ? capLines(p)[0] : "");
 const written = (p) => p.drawn.filter((c) => c[0] === "fillText").map((c) => c[1]);
 
 test("radar: opens on the 40 km around me; the buttons change the area at once, without a new request", async () => {
   const p = await openLab({ pos: [24.965, 121.225], answer: labRadar(twoEchoes) });
   await p.until(() => caption(p) === "所在地周圍 40×40 公里：圖中最強 35 dBZ" && written(p).includes("平鎮"));
   assert.deepEqual(areas(p), ["所在地*", "全臺", "中壢", "蘇澳"]);
-  assert.equal(p.$("echoTime").textContent, `${tIso(LAB_NOW - 600e3).slice(11, 16)} 觀測`);
-  assert.equal(p.$("echoMap").getAttribute("aria-label"), `雷達回波圖，所在地周圍，${p.$("echoTime").textContent}，圖中最強 35 dBZ`);
+  assert.equal(taken(p), "12:00 觀測 最新");
+  assert.equal(p.$("echoMap").getAttribute("aria-label"), "雷達回波圖，所在地周圍，12:00 觀測，圖中最強 35 dBZ");
   // 40 km across the picture: the grid's step of 0.05 degrees is 5.53 km from south to north
   const [, , , , , rows, , , , height] = p.drawn.find((c) => c[0] === "drawImage");
   assert.ok(Math.abs(height / rows / p.$("echoMap").width - 5.53 / 40) < .001);
@@ -1522,20 +1524,105 @@ test("radar: no data is not shown as no echo; an old picture and a failure are n
   p.close();
   const none = await openLab({ pos: [24.965, 121.225], answer: (u) => answer(u) });
   await none.until(() => /^雷達回波暫時抓不到：測試。$/.test(caption(none)));
-  assert.deepEqual([none.$("echoTime").textContent, none.$("echoMap").className], ["", "wait"]);
+  assert.deepEqual([taken(none), none.$("echoMap").className, none.$("echoPrev").disabled, none.$("echoNext").disabled], ["", "wait", true, true]);
   assert.ok(!none.drawn.some((c) => c[0] === "drawImage"));
   assert.deepEqual([...p.errors, ...none.errors], []);
   none.close();
+});
+
+/** Past times: the strongest echo is 40 dBZ at 12:00 and one less for each 10 minutes before; special(clock) can answer otherwise */
+const labPast = (special = () => {}, newest = () => LAB_NOW - 600e3) => {
+  const rest = labAnswer(both);
+  return (u) => {
+    if (u.pathname !== "/api/radar") return rest(u);
+    const time = u.searchParams.get("time"), ms = time ? Date.parse(time) : newest();
+    return special(tIso(ms).slice(11, 16), time) || radar(() => Math.max(0, 40 - (LAB_NOW - 600e3 - ms) / 600e3), ms);
+  };
+};
+const strongest = (n) => `中壢區 20×20 公里：圖中最強 ${n} dBZ`;
+const pasts = (p) => p.requests.filter((r) => r.includes("/api/radar?time=")).map((r) => r.split("time=")[1]);
+
+test("radar: ‹ and › move 10 minutes in the same area, and the time is always that of the picture", async () => {
+  let open = null, now = LAB_NOW - 600e3;
+  const p = await openLab({ answer: labPast((clock) => (clock === "11:50" && !open ? new Promise((r) => { open = () => r(radar(() => 39, LAB_NOW - 1200e3)); }) : null), () => now) });
+  await p.until(() => /40 dBZ/.test(caption(p)));
+  area(p, "中壢");
+  assert.deepEqual([taken(p), caption(p), p.$("echoPrev").disabled, p.$("echoNext").disabled], ["12:00 觀測 最新", strongest(40), false, true]);
+  assert.deepEqual(pasts(p), [], "nothing is loaded before it is asked for");
+  p.$("echoPrev").click();
+  await p.until(() => open);
+  assert.deepEqual([taken(p), caption(p)], ["12:00 觀測 正在載入 11:50…", strongest(40)], "the last picture with its own time");
+  open();
+  await p.until(() => taken(p) === "11:50 觀測 最新是 12:00");
+  assert.deepEqual([caption(p), areas(p), p.$("echoNext").disabled], [strongest(39), ["所在地", "全臺", "中壢*", "蘇澳"], false]);
+  assert.match(p.$("echoMap").getAttribute("aria-label"), /中壢區，11:50 觀測，圖中最強 39 dBZ/);
+  await p.until(() => pasts(p).length === 2);
+  assert.deepEqual(pasts(p), ["2026-12-24T11:50:00+08:00", "2026-12-24T11:40:00+08:00"], "and the one before it, for the next tap");
+  p.$("echoPrev").click();
+  await p.until(() => taken(p) === "11:40 觀測 最新是 12:00");
+  assert.equal(caption(p), strongest(38));
+  await p.until(() => pasts(p).length === 3);
+  p.$("echoNext").click(); p.$("echoNext").click();
+  assert.deepEqual([taken(p), caption(p), p.$("echoNext").disabled], ["12:00 觀測 最新", strongest(40), true]);
+  assert.equal(pasts(p).length, 3, "each time is asked for once");
+  // ↻ goes back to the latest, which may be a new one
+  p.$("echoPrev").click();
+  now += 600e3;
+  p.$("labAgain").click();
+  await p.until(() => taken(p) === "12:10 觀測 最新");
+  assert.equal(caption(p), strongest(41));
+  p.$("echoPrev").click();
+  assert.deepEqual([taken(p), pasts(p).length], ["12:00 觀測 最新是 12:10", 3], "the one that was the latest");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("radar: a missing time is shown as missing and a failure is named; neither shows another time's echoes", async () => {
+  let down = true;
+  const p = await openLab({ answer: labPast((clock, time) => (clock === "11:50" ? Response.json({ time, v: null }) : clock === "11:40" && down ? Response.json({ error: "測試" }, { status: 502 }) : null)) });
+  await p.until(() => /40 dBZ/.test(caption(p)));
+  area(p, "中壢");
+  p.$("echoPrev").click();
+  await p.until(() => taken(p) === "11:50 觀測 最新是 12:00");
+  assert.deepEqual([caption(p), p.$("echoMap").className], ["中壢區 20×20 公里：沒有雷達資料", "wait"]);
+  assert.ok(!p.drawn.some((c) => c[0] === "drawImage"));
+  await p.until(() => pasts(p).length === 2);
+  p.$("echoPrev").click();
+  await p.until(() => /11:40 暫時抓不到/.test(taken(p)));
+  assert.deepEqual([taken(p), caption(p)], ["11:50 觀測 11:40 暫時抓不到，請再按一次", "中壢區 20×20 公里：沒有雷達資料"]);
+  down = false;
+  p.$("echoPrev").click();
+  await p.until(() => taken(p) === "11:40 觀測 最新是 12:00");
+  assert.deepEqual([caption(p), p.$("echoMap").className], [strongest(38), ""]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("radar: quick taps go straight to the time asked for, and end 24 hours back", async () => {
+  const p = await openLab({ answer: labPast() });
+  await p.until(() => /40 dBZ/.test(caption(p)));
+  for (let i = 0; i < 80; i++) p.$("echoPrev").click();
+  assert.equal(taken(p), "12:00 觀測 正在載入 12/23 22:40…");
+  await p.until(() => taken(p) === "12/23 22:40 觀測 最新是 12:00");
+  assert.ok(pasts(p).length <= 3, "the times in between are not loaded");
+  while (!p.$("echoPrev").disabled) p.$("echoPrev").click();
+  await p.until(() => taken(p) === "12/23 12:10 觀測 最新是 12:00");
+  assert.equal(p.$("echoNext").disabled, false);
+  assert.deepEqual(p.errors, []);
+  p.close();
 });
 
 test("radar: the colours are those of CWA's radar map, and places without an echo stay clear", async () => {
   // Colours read from CWA's O-A0058-005 picture of 2026-12-26 21:50, beside the values of O-A0059-001 for the same time
   const seen = { 0: [0, 255, 255], 1: [0, 236, 255], 7: [0, 127, 255], 14: [0, 0, 255], 15: [0, 255, 0], 19: [0, 211, 0], 23: [0, 170, 0], 26: [51, 171, 0], 29: [204, 234, 0], 33: [255, 222, 0], 37: [255, 168, 0], 41: [255, 96, 0], 56: [171, 0, 51], 63: [192, 0, 255] };
   const values = [-999, -99, -3, ...Object.keys(seen).map((v) => +v + .9), 75];
-  const p = await openLab({ answer: labRadar((lon, lat) => (lat < 21.01 ? values[Math.round((lon - 118) / .05)] ?? -99 : -99)) });
+  let time = LAB_NOW - 1200e3;
+  const p = await openLab({ answer: (u) => labRadar((lon, lat) => (lat < 21.01 ? values[Math.round((lon - 118) / .05)] ?? -99 : -99), time)(u) });
+  await p.until(() => taken(p) === "11:50 觀測 最新");
   let img = null;
   const make = p.w.document.createElement.bind(p.w.document);
   p.w.document.createElement = (n) => { const el = make(n); if (n === "canvas") img = el; return el; };
+  time += 600e3;
   p.$("labAgain").click();
   await p.until(() => img && img.img);
   const at = (i) => [...img.img.slice((120 * 101 + i) * 4, (120 * 101 + i) * 4 + 4)];      // the southern row is the last one

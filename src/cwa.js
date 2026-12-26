@@ -5,6 +5,7 @@
 
 export const CWA_BASE = "https://opendata.cwa.gov.tw/api/v1/rest/datastore/";
 const HISTORY_BASE = "https://opendata.cwa.gov.tw/historyapi/v1/";
+const HISTORY_TIMEOUT_MS = 20000; // a file of radar echoes has 9 MB
 export const SERVER_INFO = { name: "cwa-opendata", version: "1.1.0" };
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 export const MAX_TEXT = 60000;
@@ -98,11 +99,11 @@ async function historyGet(env, path) {
   url.searchParams.set("Authorization", requireKey(env));
   let res, stored = false;
   try {
-    res = await fetch(url.toString(), { redirect: "manual" });
+    res = await fetch(url.toString(), { redirect: "manual", signal: AbortSignal.timeout(HISTORY_TIMEOUT_MS) });
     const location = res.status >= 300 && res.status < 400 ? res.headers.get("Location") : null;
     if (location) {
       stored = true;
-      res = await fetch(new URL(location, HISTORY_BASE).toString());
+      res = await fetch(new URL(location, HISTORY_BASE).toString(), { signal: AbortSignal.timeout(HISTORY_TIMEOUT_MS) });
     }
   } catch {
     throw new UserError("連不上氣象署歷史 API。");
