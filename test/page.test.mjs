@@ -1260,7 +1260,7 @@ test("research page: from the entry page, with any number of townships from any 
   assert.deepEqual([tags(), labRows(p, 0).length], [["宜蘭縣蘇澳鎮"], 1]);
   p.w.history.back();
   await p.until(() => !p.$("vMain").hidden);
-  assert.equal(p.$("labF").textContent, "已選 1 區");
+  assert.equal(p.$("labF").textContent, "已選 1 區：蘇澳鎮");
   assert.deepEqual(p.errors, []);
   p.close();
 });

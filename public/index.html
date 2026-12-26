@@ -1960,7 +1960,7 @@ const LCHARTS = [
       return g + Q.map((p, i) => `<g transform="translate(${at[i][0]} ${at[i][1].toFixed(1)})">${windMark(bfNum(p.bf), windTo(p.wd), f)}</g>`).join('');
     } },
   { k: 'rain', n: '降雨', sub: '上：機率　下：12 小時雨量', h: 126,
-    more: ({ r1 }) => !r1 ? '' : `未來 1 小時 <b>${r1.v ? `${esc(rainTxt(r1.v))} mm` : '沒有資料'}</b>`,
+    more: ({ r1 }) => r1 ? `<p class="more">未來 1 小時 <b>${r1.v ? `${esc(rainTxt(r1.v))} mm` : '沒有資料'}</b></p>` : '',
     say: (r, p) => {
       if (p) return `機率 ${nv(p.pop, '%')} · 雨量 ${esc(amountTxt(amountAt(r, p)))}`;
       const m = top(r.P, p => p.pop), a = wettest(r);
@@ -2052,7 +2052,7 @@ function drawLab(){
   $('labAxis').setAttribute('viewBox', `0 0 ${W} 34`); $('labAxis').innerHTML = names;
 
   $('labBox').innerHTML = LCHARTS.map((C, i) => `<section><h2>${C.n} <small>${C.sub}</small></h2>${labKey(C.k, rows)}`
-    + rows.map((r, j) => `<div class="lr" data-c="${i}" data-r="${j}"><p><b>${esc(r.n)}</b><span>${esc(r.c)}</span><em></em></p>${C.more && r.P.length ? `<p class="more">${C.more(r)}</p>` : ''}`
+    + rows.map((r, j) => `<div class="lr" data-c="${i}" data-r="${j}"><p><b>${esc(r.n)}</b><span>${esc(r.c)}</span><em></em></p>${C.more && r.P.length ? C.more(r) : ''}`
       + (r.P.length ? `<svg viewBox="0 0 ${W} ${C.h}" height="${C.h}" role="img" aria-label="${esc(r.c + r.n)}${C.n}：${C.say(r)}">${nights(C.h)}${mark}${C.draw(r, S)}</svg>` : `<div class="cap" style="height:${C.h}px">${r.d.left ? '載入中…' : '沒有這一區的預報資料。'}</div>`) + '</div>').join('') + '</section>').join('');
   markLab(labSel);
 }
