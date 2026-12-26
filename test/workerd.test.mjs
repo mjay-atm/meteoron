@@ -106,3 +106,19 @@ test("workerd: /api/rain?week=1 reads both models", { skip: miniflare ? false : 
     await mf.dispose();
   }
 });
+
+test("workerd: /api/radar reads CWA's radar grid, all 811,401 points of it", { skip: miniflare ? false : "miniflare is not available" }, async () => {
+  const nx = 921, ny = 881, value = (k) => (k % nx < 100 ? "-9.990E+02" : k % 7 ? "-9.900E+01" : (k % 60).toExponential(3).toUpperCase());
+  const file = JSON.stringify({ cwaopendata: { dataset: { datasetInfo: { parameterSet: { StartPointLongitude: "115.0", StartPointLatitude: "18.0", GridResolution: "0.0125", DateTime: tw(Date.now()), GridDimensionX: String(nx), GridDimensionY: String(ny), Reflectivity: "dBZ" } }, contents: { contentDescription: "雷達", content: Array.from({ length: nx * ny }, (_, k) => value(k)).join(",") } } } });
+  const mf = start((url, Response) => (url.pathname.endsWith("/O-A0059-001.json") ? new Response(file, { headers: { ETag: '"a"' } }) : new Response("", { status: 404 })));
+  try {
+    const get = () => mf.dispatchFetch("http://localhost/api/radar", { headers: { "Sec-Fetch-Site": "same-origin" } });
+    const res = await get();
+    assert.equal(res.status, 200);
+    const d = await res.json();
+    assert.deepEqual([d.nx, d.ny, [...d.v.matchAll(/\D(\d*)/g)].reduce((n, m) => n + (+m[1] || 1), 0)], [nx, ny, nx * ny]);
+    assert.ok(d.v.startsWith(":100"));
+  } finally {
+    await mf.dispose();
+  }
+});

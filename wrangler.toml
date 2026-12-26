@@ -13,7 +13,7 @@ preview_urls = false
 name = "ARCHIVE"
 class_name = "ObservationArchive"
 
-# Forecast rain amounts per township (src/rain.js): a second Durable Object, which keeps the latest result.
+# Forecast rain amounts per township and radar echoes (src/rain.js): a second Durable Object, which keeps the latest results.
 [[durable_objects.bindings]]
 name = "RAIN"
 class_name = "RainForecast"

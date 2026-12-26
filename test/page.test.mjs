@@ -6,6 +6,7 @@ import { JSDOM, VirtualConsole } from "jsdom";
 import worker from "../src/index.js";
 import { installMockCwa, samples, texts, townAlert, H, start3h, tIso } from "./fixtures.mjs";
 import { _resetForTests } from "../src/api.js";
+import { readEcho } from "../src/echo.js";
 
 installMockCwa();
 const base = "https://cwa-mcp.example.workers.dev";
@@ -26,10 +27,11 @@ after(() => { for (const w of open) w.close(); });
  * history: what /api/history returns, by station ID.
  * answer: (url) => a Response of its own for a request, or undefined to use the Worker.
  * path: the address after the site's own, such as "lab".
+ * Returned with it, drawn: what the last drawing of the radar map did, as [name, ...arguments].
  */
 function openPage({ path = "", local = {}, session = {}, pos = null, version = null, periods = null, towns: week = null, now = null, history = null, answer = null } = {}) {
   _resetForTests();
-  const errors = [], navigations = [], requests = [];
+  const errors = [], navigations = [], requests = [], drawn = [];
   const vc = new VirtualConsole();
   vc.on("jsdomError", (e) => (/navigation/i.test(String(e.message || e)) ? navigations.push(e) : errors.push(e)));
   let page = html;
@@ -61,6 +63,12 @@ function openPage({ path = "", local = {}, session = {}, pos = null, version = n
       Object.defineProperty(w.navigator, "geolocation", { value: geo });
       w.ResizeObserver = class { observe() {} };
       w.scrollTo = () => {};
+      // jsdom has no canvas: note down what is drawn
+      w.Path2D = class { constructor(d) { this.d = d; } };
+      w.HTMLCanvasElement.prototype.getContext = function () {
+        const own = { createImageData: (nx, ny) => ({ data: new Uint8ClampedArray(nx * ny * 4) }), putImageData: (img) => { this.img = img.data; }, measureText: (t) => ({ width: 13 * t.length }) };
+        return new Proxy({}, { set: () => true, get: (_, k) => own[k] || ((...a) => { if (k === "fillRect") drawn.length = 0; drawn.push([k, ...a]); }) });
+      };
     },
   });
   const w = dom.window, $ = (id) => w.document.getElementById(id);
@@ -71,7 +79,7 @@ function openPage({ path = "", local = {}, session = {}, pos = null, version = n
   };
   const settle = () => new Promise((r) => setTimeout(r, 150));
   open.add(w);
-  return { w, $, towns, until, settle, errors, navigations, requests, close: () => { open.delete(w); w.close(); } };
+  return { w, $, towns, until, settle, errors, navigations, requests, drawn, close: () => { open.delete(w); w.close(); } };
 }
 
 test("頁面：上次只選縣市，重開後鄉鎮選單完整、仍停在全縣", async () => {
@@ -1265,7 +1273,7 @@ test("research page: opened by its own address, it loads only what it shows; the
   p.$("srcTip").click();
   assert.deepEqual([p.$("tip-src").hidden, p.$("srcTip").getAttribute("aria-expanded")], [false, "true"]);
   p.$("srcTip").click();
-  assert.deepEqual(p.requests.filter((u) => u.includes("/api/")).sort(), [
+  assert.deepEqual(p.requests.filter((u) => u.includes("/api/")).sort(), [`${base}/api/radar`,
     `${base}/api/rain?county=宜蘭縣&week=1`, `${base}/api/rain?county=桃園市&week=1`, `${base}/api/towns?county=宜蘭縣`, `${base}/api/towns?county=桃園市`]);
   p.$("labHome").click();
   await p.until(() => p.towns().length === TAOYUAN.length);
@@ -1424,4 +1432,116 @@ test("research page: a source that cannot be read is named, and a failed request
   assert.ok(labRows(q, 1).every((r) => [...r.querySelectorAll("text")].some((t) => t.textContent === "暫時抓不到")));
   assert.deepEqual([...p.errors, ...q.errors], []);
   q.close();
+});
+
+// ---------- Radar echoes on the research page ----------
+/** /api/radar for a grid of 0.05 degrees over 118 to 123 E and 21 to 27 N; value(lon, lat) in dBZ, -99 no echo, -999 no data */
+const radar = (value, time = LAB_NOW - 600e3) => {
+  const nx = 101, ny = 121, content = Array.from({ length: nx * ny }, (_, k) => value(118 + (k % nx) * .05, 21 + Math.floor(k / nx) * .05)).join(",");
+  const { v } = readEcho({ cwaopendata: { dataset: { datasetInfo: { parameterSet: { DateTime: tIso(time), StartPointLongitude: "118", StartPointLatitude: "21", GridResolution: "0.05", GridDimensionX: "101", GridDimensionY: "121", Reflectivity: "dBZ" } }, contents: { content } } } });
+  return Response.json({ time: tIso(time), lon: 118, lat: 21, step: .05, nx, ny, v });
+};
+const near = (lon, lat, x, y, d) => Math.abs(lon - x) < d && Math.abs(lat - y) < d;
+/** 35 dBZ around 中壢, 52 around 蘇澳, no echo elsewhere */
+const twoEchoes = (lon, lat) => (near(lon, lat, 121.22, 24.96, .06) ? 35.9 : near(lon, lat, 121.85, 24.55, .06) ? 52 : -99);
+const labRadar = (value, time) => { const rest = labAnswer(both); return (u) => (u.pathname === "/api/radar" ? radar(value, time) : rest(u)); };
+const areas = (p) => [...p.$("echoPick").children].map((b) => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : ""));
+const area = (p, name) => [...p.$("echoPick").children].find((b) => b.textContent === name).click();
+const caption = (p) => p.$("echoCap").textContent;
+const written = (p) => p.drawn.filter((c) => c[0] === "fillText").map((c) => c[1]);
+
+test("radar: opens on the 40 km around me; the buttons change the area at once, without a new request", async () => {
+  const p = await openLab({ pos: [24.965, 121.225], answer: labRadar(twoEchoes) });
+  await p.until(() => caption(p) === "所在地周圍 40×40 公里：圖中最強 35 dBZ" && written(p).includes("平鎮"));
+  assert.deepEqual(areas(p), ["所在地*", "全臺", "中壢", "蘇澳"]);
+  assert.equal(p.$("echoTime").textContent, `${tIso(LAB_NOW - 600e3).slice(11, 16)} 觀測`);
+  assert.equal(p.$("echoMap").getAttribute("aria-label"), `雷達回波圖，所在地周圍，${p.$("echoTime").textContent}，圖中最強 35 dBZ`);
+  // 40 km across the picture: the grid's step of 0.05 degrees is 5.53 km from south to north
+  const [, , , , , rows, , , , height] = p.drawn.find((c) => c[0] === "drawImage");
+  assert.ok(Math.abs(height / rows / p.$("echoMap").width - 5.53 / 40) < .001);
+  assert.ok(written(p).includes("中壢") && written(p).includes("10 km") && !written(p).includes("蘇澳"));
+  await p.until(() => p.requests.filter((r) => r.includes("/geo/")).length === 22);
+  const n = p.requests.length;
+  area(p, "蘇澳");
+  assert.match(caption(p), /^蘇澳鎮 (\d+)×\1 公里：圖中最強 52 dBZ$/);
+  assert.deepEqual([areas(p), p.w.document.activeElement.textContent], [["所在地", "全臺", "中壢", "蘇澳*"], "蘇澳"]);
+  assert.ok(written(p).includes("蘇澳") && !written(p).includes("中壢"));
+  area(p, "全臺");
+  assert.equal(caption(p), "全臺：圖中最強 52 dBZ");
+  assert.deepEqual(written(p).sort(), ["100 km", "中壢", "蘇澳"], "the picked townships only");
+  assert.equal(p.requests.length, n);
+  assert.ok(!p.requests.some((r) => /24\.96|121\.2/.test(r)), "the position is in no request");
+  p.w.navigator.geolocation.getCurrentPosition = (ok, err) => err({ code: 2 });
+  area(p, "所在地");
+  await p.until(() => /先前/.test(caption(p)));
+  assert.equal(caption(p), "所在地周圍 40×40 公里：圖中最強 35 dBZ。沒有取得位置，沿用先前的位置。");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("radar: without a position, or far from the radars, it shows all of Taiwan and says why", async () => {
+  const p = await openLab({ answer: labRadar(() => -99) });
+  await p.until(() => /位置權限/.test(caption(p)));
+  assert.equal(caption(p), "全臺：沒有 0 dBZ 以上的回波。沒有拿到位置權限，先顯示全臺。允許定位後再按「所在地」。");
+  assert.deepEqual(areas(p), ["所在地", "全臺*", "中壢", "蘇澳"]);
+  area(p, "中壢");
+  assert.equal(caption(p), "中壢區 20×20 公里：沒有 0 dBZ 以上的回波", "a small township is shown with what is around it");
+  p.close();
+  const far = await openLab({ pos: [35.68, 139.76], answer: labRadar(() => -99) });
+  await far.until(() => /位置附近沒有雷達資料/.test(caption(far)));
+  assert.deepEqual(areas(far)[1], "全臺*");
+  assert.deepEqual([...p.errors, ...far.errors], []);
+  far.close();
+});
+
+test("radar: the buttons follow the list of townships, and the map leaves one that is taken off", async () => {
+  const p = await openLab({ pos: [24.965, 121.225], answer: labRadar(twoEchoes) });
+  await p.until(() => /35 dBZ/.test(caption(p)));
+  area(p, "蘇澳");
+  await p.until(() => /52 dBZ/.test(caption(p)));
+  p.$("labTags").querySelector('[data-n="蘇澳鎮"]').click();
+  assert.deepEqual(areas(p), ["所在地*", "全臺", "中壢"]);
+  assert.match(caption(p), /^所在地周圍/);
+  p.$("labTags").querySelector("button").click();
+  assert.deepEqual(areas(p), ["所在地*", "全臺"], "the map stays with nothing picked");
+  assert.deepEqual([p.$("labEcho").closest("[hidden]"), p.$("labCharts").hidden], [null, true]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("radar: no data is not shown as no echo; an old picture and a failure are named", async () => {
+  // The radars see nothing north of 24.9 N
+  let answer = labRadar((lon, lat) => (lat > 24.9 ? -999 : -99), LAB_NOW - 50 * 60e3);
+  const p = await openLab({ pos: [24.965, 121.225], answer: (u) => answer(u) });
+  await p.until(() => /^所在地/.test(caption(p)));
+  assert.equal(caption(p), "所在地周圍 40×40 公里：沒有 0 dBZ 以上的回波。這是約 50 分鐘前的回波。灰色是沒有雷達資料的地方。");
+  answer = (u) => (u.pathname === "/api/radar" ? Response.json({ error: "測試" }, { status: 502 }) : labAnswer(both)(u));
+  p.$("labAgain").click();
+  await p.until(() => /抓不到/.test(caption(p)));
+  assert.match(caption(p), /^所在地周圍 40×40 公里：沒有 0 dBZ 以上的回波。雷達回波暫時抓不到：測試/, "the last picture stays");
+  p.close();
+  const none = await openLab({ pos: [24.965, 121.225], answer: (u) => answer(u) });
+  await none.until(() => /^雷達回波暫時抓不到：測試。$/.test(caption(none)));
+  assert.deepEqual([none.$("echoTime").textContent, none.$("echoMap").className], ["", "wait"]);
+  assert.ok(!none.drawn.some((c) => c[0] === "drawImage"));
+  assert.deepEqual([...p.errors, ...none.errors], []);
+  none.close();
+});
+
+test("radar: the colours are those of CWA's radar map, and places without an echo stay clear", async () => {
+  // Colours read from CWA's O-A0058-005 picture of 2026-12-26 21:50, beside the values of O-A0059-001 for the same time
+  const seen = { 0: [0, 255, 255], 1: [0, 236, 255], 7: [0, 127, 255], 14: [0, 0, 255], 15: [0, 255, 0], 19: [0, 211, 0], 23: [0, 170, 0], 26: [51, 171, 0], 29: [204, 234, 0], 33: [255, 222, 0], 37: [255, 168, 0], 41: [255, 96, 0], 56: [171, 0, 51], 63: [192, 0, 255] };
+  const values = [-999, -99, -3, ...Object.keys(seen).map((v) => +v + .9), 75];
+  const p = await openLab({ answer: labRadar((lon, lat) => (lat < 21.01 ? values[Math.round((lon - 118) / .05)] ?? -99 : -99)) });
+  let img = null;
+  const make = p.w.document.createElement.bind(p.w.document);
+  p.w.document.createElement = (n) => { const el = make(n); if (n === "canvas") img = el; return el; };
+  p.$("labAgain").click();
+  await p.until(() => img && img.img);
+  const at = (i) => [...img.img.slice((120 * 101 + i) * 4, (120 * 101 + i) * 4 + 4)];      // the southern row is the last one
+  assert.deepEqual(at(0), [70, 84, 98, 255], "grey without data");
+  assert.deepEqual([at(1)[3], at(2)[3]], [0, 0]);
+  Object.values(seen).forEach((c, i) => assert.deepEqual(at(3 + i), [...c, 255], `${values[3 + i]} dBZ`));
+  assert.deepEqual(at(values.length - 1), [255, 255, 255, 255]);
+  p.close();
 });

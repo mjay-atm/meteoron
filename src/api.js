@@ -1,5 +1,5 @@
 /**
- * Data API for the weather page (/api/overview, /api/town, /api/towns, /api/rain, /api/stations, /api/points, /api/history).
+ * Data API for the weather page (/api/overview, /api/town, /api/towns, /api/rain, /api/radar, /api/stations, /api/points, /api/history).
  *
  * /api/rain gives the townships' amounts; with map=1 the distribution too, as outlines to draw on the map;
  * with week=1 the periods of CWA's numerical models as well.
@@ -19,9 +19,10 @@ import {
   parseTownAlerts, parseCounty36h, distanceKm, round,
 } from "./cwa.js";
 import { stationHistory } from "./archive.js";
-import { rainForecast } from "./rain.js";
+import { radarEchoes, rainForecast } from "./rain.js";
 
 const RESULT_TTL = 300; // seconds: parsed API results
+const RADAR_TTL = 60; // seconds: radar echoes, which are new every 10 minutes
 const STATIONS_TTL = 120; // seconds: station observations shared by all townships
 const STATIC_TTL = 3600; // seconds: township lists, county forecast points, sunrise/sunset
 const FAIL_TTL = 20; // seconds: a failed build is remembered, so retries do not each reach CWA
@@ -50,7 +51,7 @@ export async function handleApi(request, env, ctx, url) {
 
   const route = url.pathname.replace(/\/+$/, "");
   try {
-    let key, build;
+    let key, build, ttl = RESULT_TTL;
     if (route === "/api/overview") {
       key = "overview";
       build = () => buildOverview(env, ctx);
@@ -77,6 +78,11 @@ export async function handleApi(request, env, ctx, url) {
       const map = url.searchParams.has("map"), week = url.searchParams.has("week");
       key = `rain:${county}:${map}:${week}`;
       build = () => rainForecast(env, county, { map, week });
+    } else if (route === "/api/radar") {
+      // The whole grid: the page picks the area to show, so a visitor's position stays on the device
+      key = "radar";
+      build = () => radarEchoes(env);
+      ttl = RADAR_TTL;
     } else if (route === "/api/stations") {
       const county = normalizeCounty(url.searchParams.get("county") || "");
       if (!county) return jsonRes({ error: "縣市名稱不正確" }, 400, cors);
@@ -95,7 +101,7 @@ export async function handleApi(request, env, ctx, url) {
     } else {
       return jsonRes({ error: "not found" }, 404, cors);
     }
-    const body = await cached(key, build, ctx);
+    const body = await cached(key, build, ctx, ttl);
     return new Response(body, {
       headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "private, max-age=60", ...cors },
     });
@@ -217,7 +223,7 @@ async function once(key, ttl, build, ctx) {
 }
 
 /** Cache a result as JSON text, in memory and in the Cloudflare cache */
-async function cached(key, build, ctx) {
+async function cached(key, build, ctx, ttl) {
   const m = memory.get(key);
   const cache = typeof caches !== "undefined" && caches.default ? caches.default : null;
   const cacheKey = new Request(`https://meteoron.internal/api-cache/${encodeURIComponent(key)}?v=3`); // raise v when a result gains or loses fields
@@ -231,11 +237,11 @@ async function cached(key, build, ctx) {
       }
     } catch { /* recompute when the cache is unavailable */ }
   }
-  return once(key, RESULT_TTL, async () => {
+  return once(key, ttl, async () => {
     const body = JSON.stringify(await build());
     if (cache) {
       const put = cache.put(cacheKey, new Response(body, {
-        headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${RESULT_TTL}` },
+        headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${ttl}` },
       })).catch(() => {});
       if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
     }

@@ -17,16 +17,21 @@
  * draws in its own way.
  *
  * Whatever cannot be read with certainty is left out, never estimated. The files are public and need no key.
+ *
+ * The same object also keeps the latest radar echoes (src/echo.js) for the research page.
  */
 import { outline } from "./contours.js";
 import { UserError } from "./cwa.js";
+import { readEcho } from "./echo.js";
 import { MODELS, modelHours, periodsOf } from "./model.js";
 import { POINTS, ZONES } from "./rain-points.js";
 
 const FILES = "https://cwaopendata.s3.ap-northeast-1.amazonaws.com/";
 const MAPS = ["F-C0035-015", "F-C0035-017", "F-C0035-023", "F-C0035-024"];
 const TYPHOON = ["F-C0041-001", "F-C0041-002", "F-C0041-003", "F-C0041-004", "F-C0041-005", "F-C0041-006", "F-C0041-007", "F-C0041-008"];
+const ECHO = "O-A0059-001";
 const RECHECK_MS = 120000; // how long the last look at the files is good for
+const ECHO_MS = 60000; // the same for the radar echoes
 const RETRY_MS = 60000; // the same after a failure
 const TIMEOUT_MS = 20000;
 const HOUR_MS = 3600000;
@@ -451,6 +456,8 @@ export class RainForecast {
     this.models = {}; // name -> { format, run, periods: [{ issued, s, e, towns }] }
     this.nextModels = 0;
     this.readingModels = null;
+    this.nextEcho = 0;
+    this.readingEcho = null;
   }
 
   async fetch(request) {
@@ -459,6 +466,12 @@ export class RainForecast {
       if (Date.now() >= this.nextModels) this.readingModels ||= this.refreshModels().finally(() => { this.readingModels = null; });
       if (this.readingModels) await this.readingModels;
       return Response.json(this.modelForecast(url.searchParams.get("county") || ""));
+    }
+    if (url.pathname === "/echo") {
+      if (Date.now() >= this.nextEcho) this.readingEcho ||= this.refreshEcho().finally(() => { this.readingEcho = null; });
+      if (this.readingEcho) await this.readingEcho;
+      const { format, etag, ...echo } = this.files.get(ECHO) || {};
+      return Response.json(echo);
     }
     if (url.pathname !== "/rain") return new Response("Not found", { status: 404 });
     if (Date.now() >= this.nextCheck) this.running ||= this.refresh().finally(() => { this.running = null; });
@@ -501,6 +514,21 @@ export class RainForecast {
     }));
     this.failed = failed;
     this.nextCheck = Date.now() + (failed ? RETRY_MS : RECHECK_MS);
+  }
+
+  /** Reads the radar echoes when there are new ones; after a failure the last ones stay, with their own time */
+  async refreshEcho() {
+    let failed = false;
+    try {
+      await this.update(ECHO, `Observation/${ECHO}.json`, async (res) => {
+        const { time, lon, lat, ...grid } = readEcho(await res.json());
+        return { time: iso(time), lon: lon - TWD67.lon, lat: lat - TWD67.lat, ...grid };
+      });
+    } catch (e) {
+      failed = true;
+      console.error({ where: "rain:echo", message: String((e && e.message) || e) });
+    }
+    this.nextEcho = Date.now() + (failed ? RETRY_MS : ECHO_MS);
   }
 
   /** Reads each model's files when a new run is out; until all of them can be read, the last run stays */
@@ -595,6 +623,14 @@ export async function rainForecast(env, county, { map = false, week = false } = 
   // An empty answer after a failure is not kept, so the next visitor gets a new try
   if ((failed || models.failed) && !data.periods.length) throw new UserError("氣象署的雨量預報暫時讀不到，請稍後再試。");
   return { fetched: new Date().toISOString(), ...data };
+}
+
+/** The latest radar echoes: { fetched, time, lon, lat, step, nx, ny, v }, see readEcho(); the first point's position is in TWD97 */
+export async function radarEchoes(env) {
+  if (!env.RAIN) throw new UserError("伺服器還沒設定雷達回波。");
+  const echo = await ask(env, "echo", "");
+  if (!echo.v) throw new UserError("氣象署的雷達回波暫時讀不到，請稍後再試。");
+  return { fetched: new Date().toISOString(), ...echo };
 }
 
 /** Has the numerical models read ahead of the visitors, as a new run takes some 10 seconds */

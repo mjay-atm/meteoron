@@ -16,6 +16,7 @@
 - 「預報雨量」列出鄉鎮在每個時段的累積雨量（mm）：未來 1 小時、未來 48 小時每 12 小時一段，陸上颱風警報期間另有每 6 小時一段。大字是區內最大雨量，下面是整區平均；沒選鄉鎮時列出縣市裡最大的鄉鎮。地圖的雨量顏色和分級同氣象署的定量降水預報圖，並可切換兩種畫法：「各區最大雨量」每個鄉鎮一個值；「雨量分布」依氣象署的資料把雨區重新畫成色塊，疊上鄉鎮界線，縣市外的部分畫得較淡。不到 0.5 mm 和原圖一樣是白色，只塗在陸地上；沒有資料的地方是深灰色。地圖選單裡的「未來 1 小時雨量」直接顯示雷達外延的下一個小時；這一小時結束或資料讀不到時，地圖會說明，不換成別的時段。算法見[預報雨量的算法](#預報雨量的算法)。
 - 觀測頁把縣市裡的每個測站畫在鄉鎮地圖上，點測站看它的讀數和歷史（溫度、溼度、風、雨量、氣壓、日照、紫外線；24 小時到 30 天）。
 - 研究頁（網址結尾是 `/lab`）比較任意幾個行政區的未來一週，不限縣市。風勢、降雨、溫度各一組時序圖，每個行政區一列，共用同一條時間軸和同一個刻度；點圖或左右滑動，每一列的圖上都寫出那個時段的數值。降雨用標題旁的三個按鈕切換：「未來1小時」每區一條橫條，清單中最大的一區是滿條，其餘按比例；「未來一週」是每 12 小時的雨量，打開時先顯示這個；「機率」是降雨機率。一週的雨量依序取定量降水預報圖、3 公里區域模式、全球模式，圖上標出換資料的地方。氣象署沒有預報的時段畫斜線，不當成 0。圖例、模式的起算時間和資料來源收在資訊鈕裡，按了才展開。行政區清單選完就收合，選過的行政區記在這台裝置上。
+- 研究頁最上面是「雷達回波」，氣象署每 10 分鐘更新一次。打開時顯示你周圍 40×40 公里，按鈕可切換到全臺或任一個選過的行政區（整區加上周圍，至少 20×20 公里）。沒有位置，或你的位置附近沒有雷達資料時，先顯示全臺並說明原因。每格約 1.3 公里，照原始格點畫，不內插；顏色和分級同氣象署的雷達圖，0 dBZ 以下不上色；沒有資料的地方是灰色，不和「沒有回波」混在一起。頁面一次載入整份網格，在裝置上取要顯示的範圍，所以切換不用等，你的位置也不會傳出去。
 - 每次打開都向氣象署抓最新資料：縣市一週與今明 36 小時預報、鄉鎮逐三小時與一週預報、預報雨量、最近測站的觀測、天氣警特報、日出日沒。
 - 氣象署授權碼只存在 Cloudflare 的 Secret 裡，不在這個 repo、不在頁面，也不會出現在任何回應裡。
 
@@ -30,6 +31,7 @@
 | `/api/town?county=桃園市&town=桃園區` | 鄉鎮逐三小時預報、附近測站、日出日沒（頁面用） |
 | `/api/towns?county=桃園市` | 縣市內各鄉鎮的一週逐 12 小時預報（各行政區地圖用） |
 | `/api/rain?county=桃園市` | 縣市內各鄉鎮每個時段的預報雨量（頁面用）；加上 `&map=1` 另外附上雨量分布的輪廓，`&week=1` 另外附上數值模式一週的雨量 |
+| `/api/radar` | 最新一次雷達回波的整份網格，壓成文字，格式見 `src/echo.js`（研究頁用） |
 | `/api/stations?county=桃園市` | 縣市內每個測站的目前觀測（測站地圖用） |
 | `/api/points` | 全台有氣溫觀測的測站代碼與位置（頁面用來在裝置上挑最近的測站） |
 | `/api/history?station=467050` | 一個測站最近 31 天的逐時觀測（頁面用） |
@@ -46,7 +48,8 @@ public/geo/         各縣市鄉鎮界線（地圖和定位用，每個縣市一
 src/index.js        Worker 進入點：分流到頁面、資料 API、連接器
 src/api.js          頁面用的資料 API（來源檢查、次數限制、快取）
 src/archive.js      逐時觀測存檔（Durable Object）
-src/rain.js         判讀雨量圖和網格，算出各鄉鎮的預報雨量（Durable Object）
+src/rain.js         判讀雨量圖和網格，算出各鄉鎮的預報雨量，也保存最新的雷達回波（Durable Object）
+src/echo.js         讀取雷達回波網格，壓成文字
 src/model.js        讀取數值模式檔案（GRIB2）裡的雨量
 src/rain-points.js  各鄉鎮的取樣點，由 scripts/build-rain-points.mjs 產生
 src/contours.js     把網格變成各級雨量的輪廓（雨量分布用）
@@ -215,7 +218,7 @@ npm run csp              # 改過頁面程式後，更新 public/_headers 的安
 npx wrangler dev         # 先跑測試再於本機執行；需要 .dev.vars 裡放 CWA_API_KEY（.dev.vars 不會進 git）
 ```
 
-資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天與一週預報、F-C0032-001、F-C0035-015/-017/-023/-024、F-C0041-001 到 -008、F-B0046-001、O-B0045-001、M-A0064、M-A0060、O-A0001-001、O-A0002-001、O-A0003-001、C-B0024-001、W-C0033-001 到 -006、A-B0062-001）。
+資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天與一週預報、F-C0032-001、F-C0035-015/-017/-023/-024、F-C0041-001 到 -008、F-B0046-001、O-B0045-001、M-A0064、M-A0060、O-A0059-001、O-A0001-001、O-A0002-001、O-A0003-001、C-B0024-001、W-C0033-001 到 -006、A-B0062-001）。
 
 ---
 
@@ -231,6 +234,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 - "Forecast rain" (預報雨量) lists the township's total rain in mm for each period: the next hour, 12-hour periods over the next 48 hours and, during land typhoon warnings, 6-hour periods too. The large figure is the largest amount within the township, with its average below; without a township it is the county's wettest one. On the map, rain has the colours and classes of CWA's quantitative precipitation forecast map, drawn in either of two ways: "largest per township" (各區最大雨量), one value each, or "distribution" (雨量分布), CWA's rain areas redrawn as colours under the township borders, fainter outside the county. Below 0.5 mm is white as on CWA's map, on land only; places without data are dark grey. "Rain in the next hour" (未來 1 小時雨量) in the map's menu goes straight to the hour extrapolated from radar; when that hour is over or cannot be read, the map says so and does not switch to another period. See [How forecast rain is worked out](#how-forecast-rain-is-worked-out).
 - The observation page puts every station of the county on a township map; tap one for its readings and history (temperature, humidity, wind, rain, pressure, sunshine, UV; 24 hours to 30 days).
 - The research page (its address ends in `/lab`) compares the coming week of any townships, from any county. Wind, rain and temperature each have a set of time charts with one row per township, all on the same time axis and scale; tap or slide on a chart to have that period's figures written on every row. Three buttons beside the rain heading choose what it shows: 未來1小時 (the next hour) is one bar per township, full for the largest amount in your list and in proportion for the others; 未來一週 (the coming week) is the amount in every 12 hours, and what the page opens on; 機率 is the chance of rain. The week's amounts come from the quantitative precipitation forecast maps, then the 3 km regional model, then the global model, and the chart marks where one takes over from another. Periods without a CWA forecast are hatched, never shown as 0. The keys to the charts, the start times of the model runs and the data sources open from info buttons. The list of townships folds up once you have picked them, and your picks are remembered on this device.
+- The research page opens with the radar echoes (雷達回波), which CWA updates every 10 minutes. The map starts on the 40×40 km around you; buttons switch to all of Taiwan or to any township you picked (all of it with some surroundings, at least 20×20 km). Without a position, or when there is no radar data near you, it shows all of Taiwan and says why. Each cell is about 1.3 km, drawn as it is in the grid and not interpolated. The colours and steps are those of CWA's radar map, and nothing below 0 dBZ is coloured; places without data are grey, so they are not taken for places without an echo. The page loads the whole grid once and picks the area on the device, so switching is instant and your position is never sent.
 - Every visit fetches fresh CWA data: county week and 36-hour forecasts, township 3-hourly and week forecasts, forecast rain, the nearest station's observations, weather warnings, and sunrise/sunset.
 - The CWA key lives only in a Cloudflare secret: never in this repo, the page, or any response.
 
@@ -245,6 +249,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 | `/api/town?county=桃園市&town=桃園區` | Township 3-hourly forecast, nearby stations, sunrise/sunset (for the page) |
 | `/api/towns?county=桃園市` | 12-hourly week forecast for every township in a county (for the map) |
 | `/api/rain?county=桃園市` | Forecast rain of every township in a county for each period (for the page); `&map=1` adds the outlines of the distribution, `&week=1` a week of amounts from the numerical models |
+| `/api/radar` | The whole grid of the latest radar echoes, packed as text, see `src/echo.js` (for the research page) |
 | `/api/stations?county=桃園市` | Current observations of every station in a county (for the station map) |
 | `/api/points` | IDs and positions of all stations reporting a temperature (the page finds the nearest one on the device) |
 | `/api/history?station=467050` | One station's hourly observations for the last 31 days (for the page) |
@@ -261,7 +266,8 @@ public/geo/         Township boundaries per county (one small file each, for the
 src/index.js        Worker entry: routes to the page, data API and connector
 src/api.js          Data API for the page (origin check, rate limit, cache)
 src/archive.js      Hourly observation archive (Durable Object)
-src/rain.js         Reads the rain maps and grids and works out each township's forecast rain (Durable Object)
+src/rain.js         Reads the rain maps and grids and works out each township's forecast rain; also keeps the latest radar echoes (Durable Object)
+src/echo.js         Reads the radar echo grid and packs it as text
 src/model.js        Reads the rain in the numerical models' files (GRIB2)
 src/rain-points.js  Sample points of every township, built by scripts/build-rain-points.mjs
 src/contours.js     Turns a grid into outlines per rain class (for the distribution)
@@ -430,4 +436,4 @@ npm run csp              # after changing the page script, updates the security 
 npx wrangler dev         # runs the tests, then a local server; needs CWA_API_KEY in .dev.vars (not committed)
 ```
 
-Data source: CWA Open Data Platform (F-D0047-091, F-D0047 township 3-day and week forecasts, F-C0032-001, F-C0035-015/-017/-023/-024, F-C0041-001 to -008, F-B0046-001, O-B0045-001, M-A0064, M-A0060, O-A0001-001, O-A0002-001, O-A0003-001, C-B0024-001, W-C0033-001 to -006, A-B0062-001).
+Data source: CWA Open Data Platform (F-D0047-091, F-D0047 township 3-day and week forecasts, F-C0032-001, F-C0035-015/-017/-023/-024, F-C0041-001 to -008, F-B0046-001, O-B0045-001, M-A0064, M-A0060, O-A0059-001, O-A0001-001, O-A0002-001, O-A0003-001, C-B0024-001, W-C0033-001 to -006, A-B0062-001).
