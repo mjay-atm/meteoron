@@ -66,7 +66,7 @@ function openPage({ path = "", local = {}, session = {}, pos = null, version = n
       // jsdom has no canvas: note down what is drawn
       w.Path2D = class { constructor(d) { this.d = d; } };
       w.HTMLCanvasElement.prototype.getContext = function () {
-        const own = { createImageData: (nx, ny) => ({ data: new Uint8ClampedArray(nx * ny * 4) }), putImageData: (img) => { this.img = img.data; }, measureText: (t) => ({ width: 13 * t.length }) };
+        const own = { createImageData: (nx, ny) => ({ data: new Uint8ClampedArray(nx * ny * 4) }), putImageData: (img) => { this.img = img.data; }, measureText: (t) => ({ width: 13 * t.length }), isPointInPath: () => true };
         return new Proxy({}, { set: () => true, get: (_, k) => own[k] || ((...a) => { if (k === "fillRect") drawn.length = 0; drawn.push([k, ...a]); }) });
       };
     },

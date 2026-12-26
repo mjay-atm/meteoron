@@ -2397,7 +2397,8 @@ function paintEcho(area, wide, chosen){
   const mine = near.flatMap(s => s.towns.map(t => ({ s, t, id: `${s.county}|${t.n}` })));
   for (const { s, t, id } of mine) if (id === chosen) { const p = new Path2D(t.d); line(s, p, '#0a121a', 4.4); line(s, p, '#fff', 2.2); }
 
-  /* Names: all of Taiwan has those of the picked townships, a closer look has all. The chosen and larger ones go first, and one that would cover another is left out. */
+  /* Names: all of Taiwan has those of the picked townships, a closer look has all. The chosen and larger ones go first, and one that would cover another
+     or the pin moves aside, on a closer look only within its own township, or is left out. */
   plain();
   const size = (wide ? 12 : 13) * u, taken = [];
   c.font = `600 ${size}px ${ECHO_FONT}`; c.textBaseline = 'middle'; c.textAlign = 'center';
@@ -2422,7 +2423,10 @@ function paintEcho(area, wide, chosen){
   if (wide) for (const m of names) spot(m.x, m.y, 2.5, '#0b1520');
   for (const { s, t, x, y } of names) {
     const { c: county, n: short } = wide ? labName([s.county, t.n]) : { c: '', n: townShort(t.n) }, txt = county + short, half = c.measureText(txt).width / 2 + 2*u, tall = size * .6;
-    const at = (wide ? [[half + 5*u, 0], [-half - 5*u, 0], [0, tall + 6*u], [0, -tall - 6*u]] : [[0, 0], [0, tall + 9*u], [0, -tall - 9*u]]).map(([a, b]) => [x + a, y + b]).find(([a, b]) => free([a - half, b - tall, a + half, b + tall]));
+    const dx = half + (wide ? 5 : 12) * u, dy = tall + (wide ? 6 : 9) * u, own = wide || new Path2D(t.d);
+    const inside = (a, b) => { inFile(s.p); const yes = c.isPointInPath(own, a, b, 'evenodd'); plain(); return yes; };
+    const at = [...(wide ? [] : [[0, 0]]), [dx, 0], [-dx, 0], [0, dy], [0, -dy], ...(wide ? [] : [[0, 2*dy], [0, -2*dy]])].map(([a, b]) => [x + a, y + b])
+      .find(([a, b]) => free([a - half, b - tall, a + half, b + tall]) && (wide || inside(a, b)));
     if (at) { taken.push([at[0] - half, at[1] - tall, at[0] + half, at[1] + tall]); write(txt, ...at); }
   }
 }
