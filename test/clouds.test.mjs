@@ -5,12 +5,13 @@ import { test } from "node:test";
 import { gunzipSync } from "node:zlib";
 import worker from "../src/index.js";
 import { _resetForTests } from "../src/api.js";
-import { AREAS, gridPoint, readClouds } from "../src/clouds.js";
+import { AREAS, cut, gridPoint, halfSides, readClouds } from "../src/clouds.js";
 import { RainForecast } from "../src/rain.js";
 import { satellite } from "./satellite.mjs";
 
 /** The byte for a place in one of the areas */
-const byteAt = ({ v }, name, lat, lon) => { const a = AREAS[name]; return v[Math.round((a.lat - lat) / a.step) * a.nx + Math.round((lon - a.lon) / a.step)]; };
+const byteAt = ({ v }, name, lat, lon) => { const { c0, r0, nx } = cut(AREAS[name]), { every } = AREAS[name], [c, r] = gridPoint(lat, lon); return v[Math.round((r - r0) / every) * nx + Math.round((c - c0) / every)]; };
+const size = (name) => { const { nx, ny } = cut(AREAS[name]); return nx * ny; };
 
 test("satellite file: the projection gives the file's own coordinates", () => {
   // [column, line], then the latitude and longitude CWA's file of 2026-12-26 23:20 has there
@@ -20,19 +21,36 @@ test("satellite file: the projection gives the file's own coordinates", () => {
   }
 });
 
-test("satellite file: each point has the value nearest to it, in whole degrees; missing values stay missing", () => {
-  const { time, areas } = readClouds(satellite({ time: "20261226_1520", value: (c, r) => (c < 900 ? null : r < 700 ? -30.4 : 20.6), set: [[1010, 720, -71.26]] }));
+test("satellite file: the areas in whole degrees, point by point; missing values stay missing", () => {
+  const { time, areas } = readClouds(satellite({ time: "20261226_1520", value: (c, r) => (c < 900 ? null : r < 700 ? -30.4 : 20.6), set: [[1011, 721, -71.26], [270, 1470, -99]] }));
   assert.equal(new Date(time).toISOString(), "2026-12-26T15:20:00.000Z");
-  assert.deepEqual(Object.values(areas).map((a) => a.min), [-71.3, -71.3], "a value between the points counts too");
+  assert.deepEqual(Object.values(areas).map((a) => a.min), [-71.3, -71.3], "a value between the points counts too, one outside the area does not");
   for (const name of ["asia", "taiwan"]) {
-    assert.equal(areas[name].v.length, AREAS[name].nx * AREAS[name].ny);
+    assert.equal(areas[name].v.length, size(name));
     assert.deepEqual([byteAt(areas[name], name, 27, 123), byteAt(areas[name], name, 21, 123), byteAt(areas[name], name, 23, 117)], [110 - 30, 110 + 21, 0], name);
   }
-  // The point is 2 km wide, so the finer area shows it once or twice and only there
-  const cold = [...areas.taiwan.v.entries()].filter(([, b]) => b === 110 - 71).map(([k]) => gridPoint(AREAS.taiwan.lat - Math.floor(k / AREAS.taiwan.nx) * .02, AREAS.taiwan.lon + (k % AREAS.taiwan.nx) * .02));
-  assert.ok(cold.length > 0 && cold.length < 4 && cold.every(([c, r]) => Math.abs(c - 1010) <= .5 && Math.abs(r - 720) <= .5), String(cold));
+  const { c0, r0, nx } = cut(AREAS.taiwan);
+  assert.deepEqual([...areas.taiwan.v.entries()].filter(([, b]) => b === 110 - 71).map(([k]) => [c0 + k % nx, r0 + Math.floor(k / nx)]), [[1011, 721]], "every point once, where the satellite has it");
+  assert.ok(!areas.asia.v.includes(110 - 71), "every second point only");
   assert.ok(!readClouds(satellite({ time: "20261226_1520", value: () => 0 })).areas.asia.v.includes(0), "the file covers both areas whole");
   assert.equal(readClouds(satellite({ time: "20261226_1520", value: () => null })).areas.asia.min, null);
+});
+
+test("areas: the file for Taiwan holds every township with what the page shows around it, the outlying islands included", () => {
+  const { at: [lat, lon] } = AREAS.taiwan, [h, w] = halfSides(AREAS.taiwan), index = JSON.parse(readFileSync(new URL("../public/geo/index.json", import.meta.url), "utf8"));
+  let n = 0;
+  for (const [county, id] of Object.entries(index)) {
+    const g = JSON.parse(readFileSync(new URL(`../public/geo/${id}.json`, import.meta.url), "utf8"));
+    for (const t of g.towns) {
+      const [px, x0, py, y0] = t.p || g.p, pts = t.d.split("M").slice(1).flatMap((l) => { let x = 0, y = 0; return [...l.matchAll(/(-?\d+) (-?\d+)/g)].map((m) => [((x += +m[1]) - x0) / px, ((y += +m[2]) - y0) / py]); });
+      const lons = pts.map((p) => p[0]), lats = pts.map((p) => p[1]), [a, b, c, d] = [Math.min(...lons), Math.max(...lons), Math.min(...lats), Math.max(...lats)];
+      // The page shows a square of 1.14 times the longer side, at least 20 km (townArea); 20 km more on each side also covers the 40 km around anyone in the township
+      const r = Math.max(10, (b - a) * 111.3 * Math.cos((c + d) / 2 * Math.PI / 180) * .57, (d - c) * 110.6 * .57) + 20, y = (c + d) / 2, x = (a + b) / 2;
+      assert.ok(y + r / 110.6 < lat + h && y - r / 110.6 > lat - h && x + r / 99 < lon + w && x - r / 99 > lon - w, county + t.n);
+      n++;
+    }
+  }
+  assert.equal(n, 368);
 });
 
 test("satellite file: one that is not as expected is refused", () => {
@@ -46,8 +64,8 @@ test("coastlines: they lie where the areas are, and the closer map leaves Taiwan
   const points = (d) => d.split("M").slice(1).flatMap((l) => { let x = 0, y = 0; return [...l.matchAll(/(-?\d+)[ ]?(-?\d+)/g)].map((m) => [((x += +m[1]) - p[1]) / p[0], ((y += +m[2]) - p[3]) / p[2]]); });
   assert.deepEqual(Object.keys(paths), Object.keys(AREAS));
   for (const [name, a] of Object.entries(AREAS)) {
-    const all = points(paths[name]), near = (lon, lat, d) => all.some(([x, y]) => Math.hypot(x - lon, y - lat) < d);
-    assert.ok(all.every(([x, y]) => x > a.lon - .4 && x < a.lon + a.step * a.nx + .4 && y < a.lat + .4 && y > a.lat - a.step * a.ny - .4), name);
+    const all = points(paths[name]), near = (lon, lat, d) => all.some(([x, y]) => Math.hypot(x - lon, y - lat) < d), [h, w] = halfSides(a);
+    assert.ok(all.every(([x, y]) => Math.abs(x - a.at[1]) < w + .4 && Math.abs(y - a.at[0]) < h + .4), name);
     assert.ok(near(124.2, 24.4, .2) && near(119.65, 25.6, .3), `${name}: Ishigaki and the coast of Fujian`);
     assert.equal(near(120.85, 21.9, .1), name === "asia", `${name}: the southern tip of Taiwan`);
   }
@@ -72,9 +90,11 @@ test("/api/clouds: both areas from one read of the file, asked about at most onc
   const { asked, saved, get, restart, look } = setup((h) => (h["If-None-Match"] === time ? new Response(null, { status: 304 }) : new Response(satellite({ time, value: (c, r) => -(r % 50) }), { status: 206, headers: { ETag: time } })));
   const res = await get("asia"), d = await open(res);
   assert.deepEqual([res.status, res.headers.get("Content-Encoding"), res.headers.get("Content-Type")], [200, "gzip", "application/octet-stream"]);
-  assert.deepEqual({ ...d, v: d.v.length }, { time: "2026-12-26T23:20:00+08:00", min: -49, ...AREAS.asia, v: AREAS.asia.nx * AREAS.asia.ny });
+  assert.deepEqual({ ...d, v: d.v.length }, { time: "2026-12-26T23:20:00+08:00", min: -49, ...AREAS.asia, down: d.down, nx: d.nx, ny: d.ny, v: size("asia") });
+  // The point straight below the satellite, counted from the first one in the answer
+  assert.ok(gridPoint(0, 140.7).every((p, i) => Math.abs(p - d.down[i] - [cut(AREAS.asia).c0, cut(AREAS.asia).r0][i]) < 1e-9));
   const t = await open(await get("taiwan"));
-  assert.deepEqual([t.time, t.v.length], [d.time, AREAS.taiwan.nx * AREAS.taiwan.ny]);
+  assert.deepEqual([t.time, t.v.length], [d.time, size("taiwan")]);
   assert.deepEqual(asked, ["/Observation/O-A0043-004.hdf bytes=22799174-"], "only the values and what follows them");
   look(); await get("asia"); restart();
   assert.equal((await open(await get("asia"))).time, d.time, "kept in the storage");

@@ -6,6 +6,7 @@ import { JSDOM, VirtualConsole } from "jsdom";
 import worker from "../src/index.js";
 import { installMockCwa, samples, texts, townAlert, H, start3h, tIso } from "./fixtures.mjs";
 import { _resetForTests } from "../src/api.js";
+import { AREAS, cut, gridPoint } from "../src/clouds.js";
 import { readEcho } from "../src/echo.js";
 
 installMockCwa();
@@ -1662,28 +1663,42 @@ test("radar: the colours are those of CWA's radar map, and places without an ech
 });
 
 // ---------- Infrared cloud picture on the research page ----------
-/** /api/clouds with one point per degree, 5 from west to east and 3 from north to south around the area's middle; bytes: whole °C + 110, 0 without data */
-const picture = (bytes, { min = -44.4, time = LAB_NOW - 50 * 60e3, at = [25, 123] } = {}) =>
-  new Response(Buffer.concat([Buffer.from(JSON.stringify({ time: tIso(time), min, at, lon: at[1] - 2, lat: at[0] + 1, step: 1, nx: 5, ny: 3 }) + "\n"), Buffer.from(bytes)]));
-const MILD = Array(15).fill(120), TAIWAN = { min: -10.4, time: LAB_NOW - 40 * 60e3, at: [23.7, 120.9] };
+/** /api/clouds as src/clouds.js packs it: `at` °C everywhere, and cold: [[lat, lon, °C]] at the points nearest to these places; null is no data */
+const picture = (area, at = 10, { cold = [], min = -44.4, time = LAB_NOW - 50 * 60e3 } = {}) => {
+  const { c0, r0, nx, ny } = cut(AREAS[area]), { every } = AREAS[area], [c, r] = straightDown, v = new Uint8Array(nx * ny).fill(at === null ? 0 : at + 110);
+  for (const [lat, lon, t] of cold) { const [x, y] = gridPoint(lat, lon); v[Math.round((y - r0) / every) * nx + Math.round((x - c0) / every)] = t === null ? 0 : t + 110; }
+  return new Response(Buffer.concat([Buffer.from(JSON.stringify({ time: tIso(time), min, ...AREAS[area], down: [c - c0, r - r0], nx, ny }) + "\n"), v]));
+};
+const straightDown = gridPoint(0, 140.7);
+const QUIET = (area) => (area === "taiwan" ? picture(area, 10, { min: -10.4, time: LAB_NOW - 40 * 60e3 }) : picture(area));
 /** A page whose cloud picture is answered by reply(area); near: the section is already in view */
-async function openClouds(reply, { near = true, ...options } = {}) {
-  const p = await openLab({ answer: async (u) => (u.pathname === "/api/clouds" ? reply(u.searchParams.get("area")) : labAnswer(both)(u)), ...options });
+async function openClouds(reply, { near = true, answer = labAnswer(both), ...options } = {}) {
+  const p = await openLab({ answer: async (u) => (u.pathname === "/api/clouds" ? reply(u.searchParams.get("area")) : answer(u)), ...options });
   if (near) p.near();
   return p;
 }
-const cloudCap = (p) => p.$("cloudCap").innerHTML.replace(/<br>/g, " / ").replace(/<[^>]*>/g, "");
-const cloudOn = (p) => ["cloudArea", "cloudLook"].map((id) => [...p.$(id).querySelectorAll("button")].filter((b) => b.getAttribute("aria-pressed") === "true" && b.classList.contains("on")).map((b) => b.textContent).join());
-const cloudPress = (p, name) => [...p.$("labCloud").querySelectorAll(".chips button")].find((b) => b.textContent === name).click();
+const cloudLines = (p) => p.$("cloudCap").innerHTML.split("<br>").map((h) => h.replace(/<[^>]*>/g, ""));
+const cloudCap = (p) => cloudLines(p).join(" / ");
+const cloudMenu = (p) => [...p.$("cloudTown").options].slice(1);
+const cloudOn = (p) => [...["cloudPick", "cloudLook"].map((id) => [...p.$(id).querySelectorAll("button")].filter((b) => b.getAttribute("aria-pressed") === "true" && b.classList.contains("on")).map((b) => b.textContent).join()), ...cloudMenu(p).filter((o) => o.value === p.$("cloudTown").value).map((o) => o.textContent)];
+function cloudPress(p, name) {
+  const b = [...p.$("labCloud").querySelectorAll(".chips button")].find((b) => b.textContent === name);
+  if (b) return b.click();
+  p.$("cloudTown").value = cloudMenu(p).find((o) => o.textContent === name).value;
+  p.$("cloudTown").dispatchEvent(new p.w.Event("change", { bubbles: true }));
+}
 const cloudAsked = (p) => p.requests.filter((r) => r.includes("/api/clouds")).map((r) => r.split("area=")[1]);
 const cloudWritten = (p) => p.clouds.filter((c) => c[0] === "fillText").map((c) => c[1]);
+const allCounties = (p) => p.until(() => p.requests.filter((r) => /geo\/[A-Z]\.json/.test(r)).length === 22).then(p.settle);
+/** The picture on the cloud map: (km east of its middle, km north of it) -> its colour there, [r, g, b, a] */
+const cloudColour = (p, r) => { const { img, width: S } = p.clouds.find((c) => c[0] === "drawImage")[1]; return (x, y) => { const k = (Math.floor((r - y) / (2 * r) * S) * S + Math.floor((r + x) / (2 * r) * S)) * 4; return [...img.slice(k, k + 4)]; }; };
 
 test("clouds: loaded only once the section comes into view; the time is that of the picture and the temperature is named", async () => {
-  const p = await openClouds(() => picture(MILD), { near: false });
+  const p = await openClouds(QUIET, { near: false });
   assert.deepEqual([cloudAsked(p), cloudCap(p), p.$("cloudMap").className, p.requests.some((r) => r.includes("coast"))], [[], "載入中…", "wait", false]);
   p.near();
   await p.until(() => cloudWritten(p).includes("120°E") && p.requests.some((r) => r.endsWith("/geo/coast.json")));
-  assert.equal(cloudCap(p), "11:20 觀測 / 約 50 分鐘前，最低亮溫 -44°C");
+  assert.equal(cloudCap(p), "11:20 觀測 約 50 分鐘前 / 東亞：最低亮溫 -44°C");
   assert.equal(p.$("cloudMap").getAttribute("aria-label"), "衛星雲圖，東亞，11:20 觀測，最低亮溫 -44°C");
   assert.deepEqual([cloudOn(p), p.$("cloudMap").className], [["東亞", "仿氣象署"], ""]);
   assert.equal(p.$("cloudLeg").querySelector("p").textContent, "亮溫，不是氣溫", "in view without opening the panel");
@@ -1696,8 +1711,8 @@ test("clouds: loaded only once the section comes into view; the time is that of 
   p.close();
 });
 
-test("clouds: the colours change without a request, and each area has a picture and a time of its own", async () => {
-  const p = await openClouds((area) => picture(MILD, area === "taiwan" ? TAIWAN : {}));
+test("clouds: the colours change without a request, and each file has a picture and a time of its own", async () => {
+  const p = await openClouds(QUIET);
   await p.until(() => /觀測/.test(cloudCap(p)));
   const scale = () => p.$("cloudLeg").querySelector("i").getAttribute("style"), first = scale();
   cloudPress(p, "只標冷雲");
@@ -1706,11 +1721,9 @@ test("clouds: the colours change without a request, and each area has a picture 
   assert.match(cloudCap(p), /^11:20/);
   cloudPress(p, "臺灣");
   assert.deepEqual([cloudCap(p), p.$("cloudMap").className], ["載入中…", "wait"], "never the other area's picture or time");
-  await p.until(() => cloudCap(p) === "11:30 觀測 / 約 40 分鐘前，最低亮溫 -10°C");
-  await p.until(() => p.requests.filter((r) => /geo\/[A-Z]\.json/.test(r)).length === 22);
-  await p.settle();
-  assert.deepEqual([cloudWritten(p), cloudOn(p)], [["50 km"], ["臺灣", "只標冷雲"]]);
-  assert.ok(p.clouds.filter((c) => c[0] === "stroke").length > 2 * 10, "with the counties around the middle of the map");
+  await p.until(() => cloudCap(p) === "11:30 觀測 約 40 分鐘前 / 臺灣：最低亮溫 -10°C");
+  await allCounties(p);
+  assert.deepEqual([cloudWritten(p).sort(), cloudOn(p)], [["100 km", "中壢", "蘇澳"], ["臺灣", "只標冷雲"]], "the picked townships, as on the radar map");
   cloudPress(p, "東亞");
   assert.match(cloudCap(p), /^11:20/);
   assert.deepEqual(cloudAsked(p), ["asia", "taiwan"]);
@@ -1718,25 +1731,78 @@ test("clouds: the colours change without a request, and each area has a picture 
   p.close();
 });
 
+test("clouds: around me and for a township, the area is that of the radar map, cut out on the device", async () => {
+  const me = [24.965, 121.225], cold = [[me[0] + 5 / 110.6, me[1], -62], [me[0], me[1] + 30 / 100.9, -75]];
+  const p = await openClouds((area) => (area === "taiwan" ? picture(area, 10, { cold }) : picture(area)), { pos: me, answer: labRadar(twoEchoes) });
+  await p.until(() => /觀測/.test(cloudCap(p)) && /所在地周圍/.test(caption(p)));
+  cloudPress(p, "所在地");
+  await p.until(() => /所在地/.test(cloudCap(p)));
+  await allCounties(p);
+  assert.equal(cloudCap(p), "11:20 觀測 約 50 分鐘前 / 所在地周圍 40×40 公里：最低亮溫 -62°C", "not the colder point outside the area");
+  assert.equal(p.$("cloudMap").getAttribute("aria-label"), "衛星雲圖，所在地周圍，11:20 觀測，最低亮溫 -62°C");
+  assert.deepEqual(cloudWritten(p), written(p), "the same names at the same scale");
+  assert.ok(cloudWritten(p).includes("10 km") && cloudWritten(p).includes("中壢"));
+  assert.deepEqual(p.clouds.filter((c) => c[0] === "fillText"), p.drawn.filter((c) => c[0] === "fillText"), "and at the same places");
+  const at = cloudColour(p, 20), mild = at(0, 0);
+  assert.notDeepEqual(at(0, 5), mild, "the cold point is 5 km north of the middle");
+  for (const [x, y] of [[0, 9], [0, 1], [4, 5], [-4, 5]]) assert.deepEqual(at(x, y), mild, "and about 2 km wide");
+  const n = p.requests.length;
+  cloudPress(p, "蘇澳"); area(p, "蘇澳");
+  assert.equal(cloudLines(p)[1].split("：")[0], caption(p).split("：")[0], "the same size");
+  assert.deepEqual([cloudOn(p), p.$("cloudTown").className], [["", "仿氣象署", "蘇澳"], "on"]);
+  assert.deepEqual(p.clouds.filter((c) => c[0] === "fillText"), p.drawn.filter((c) => c[0] === "fillText"));
+  assert.equal(p.requests.length, n, "no new request");
+  assert.ok(!p.requests.some((r) => /24\.96|121\.2/.test(r)), "the position is in no request");
+  p.$("labAdd").click();
+  p.$("labTags").querySelector('[data-n="蘇澳鎮"]').click();
+  assert.deepEqual([cloudOn(p), cloudMenu(p).map((o) => o.textContent), cloudLines(p)[1]], [["臺灣", "仿氣象署"], ["中壢"], "臺灣：最低亮溫 -44°C"], "a township taken off the list");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("clouds: without a position it shows Taiwan, far from Taiwan East Asia, and says why", async () => {
+  const p = await openClouds(QUIET);
+  await p.until(() => /觀測/.test(cloudCap(p)));
+  assert.deepEqual(cloudOn(p), ["東亞", "仿氣象署"], "a refused position does not change another view");
+  cloudPress(p, "所在地");
+  await p.until(() => /臺灣：/.test(cloudCap(p)) && /權限/.test(cloudCap(p)));
+  assert.equal(cloudLines(p)[1], "臺灣：最低亮溫 -10°C。沒有拿到位置權限，先顯示臺灣。允許定位後再按「所在地」。");
+  assert.deepEqual(cloudOn(p), ["臺灣", "仿氣象署"]);
+  cloudPress(p, "東亞");
+  assert.equal(cloudLines(p)[1], "東亞：最低亮溫 -44°C");
+  assert.deepEqual(p.errors, []);
+  p.close();
+  const far = await openClouds(QUIET, { pos: [35.68, 139.76] });
+  await far.until(() => /觀測/.test(cloudCap(far)));
+  cloudPress(far, "所在地");
+  await far.until(() => /不在/.test(cloudCap(far)));
+  assert.deepEqual([cloudLines(far)[1], cloudOn(far)], ["東亞：最低亮溫 -44°C。你的位置不在臺灣附近，先顯示東亞。", ["東亞", "仿氣象署"]]);
+  assert.deepEqual(far.errors, []);
+  far.close();
+});
+
 test("clouds: missing points are hatched and named; a failure is named and keeps the last picture with its own time", async () => {
-  let reply = () => picture([0, ...MILD.slice(1)]), now = LAB_NOW;
+  // A pixel is over 9 km here and a point 4 to 5 km, so a few points around the middle are missing
+  const gap = [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => [25 + i * .04, 123 + j * .04, null]));
+  let reply = () => picture("asia", 10, { cold: gap }), now = LAB_NOW;
   const p = await openClouds(() => reply(), { now: () => now });
   await p.until(() => /觀測/.test(cloudCap(p)));
-  assert.equal(cloudCap(p), "11:20 觀測 / 約 50 分鐘前，最低亮溫 -44°C。斜線是沒有資料的地方。");
+  assert.equal(cloudCap(p), "11:20 觀測 約 50 分鐘前 / 東亞：最低亮溫 -44°C。斜線是沒有資料的地方。");
   const order = p.clouds.map((c) => c[0]);
   assert.ok(order.indexOf("stroke") < order.indexOf("drawImage"), "the hatching lies under the picture, which is clear there");
+  assert.equal(cloudColour(p, 1640)(0, 0)[3], 0);
   reply = () => Response.json({ error: "測試。" }, { status: 502 });
   now += 100 * 60e3;
   p.$("labAgain").click();
   await p.until(() => /抓不到/.test(cloudCap(p)));
-  assert.equal(cloudCap(p), "11:20 觀測 / 約 3 小時前，最低亮溫 -44°C。衛星雲圖暫時抓不到：測試。斜線是沒有資料的地方。");
-  reply = () => picture(Array(15).fill(0), { min: null, time: now - 50 * 60e3 });
+  assert.equal(cloudCap(p), "11:20 觀測 約 3 小時前 / 東亞：最低亮溫 -44°C。衛星雲圖暫時抓不到：測試。斜線是沒有資料的地方。");
+  reply = () => picture("asia", null, { min: null, time: now - 50 * 60e3 });
   p.$("labAgain").click();
   await p.until(() => /沒有衛星資料/.test(cloudCap(p)));
-  assert.equal(cloudCap(p), "13:00 觀測 / 約 50 分鐘前，沒有衛星資料。斜線是沒有資料的地方。");
+  assert.equal(cloudCap(p), "13:00 觀測 約 50 分鐘前 / 東亞：沒有衛星資料。斜線是沒有資料的地方。");
   assert.deepEqual(p.errors, []);
   p.close();
-  for (const [bad, why] of [[() => Response.json({ error: "測試" }, { status: 502 }), "測試"], [() => picture([1, 2, 3]), "資料不完整"]]) {
+  for (const [bad, why] of [[() => Response.json({ error: "測試" }, { status: 502 }), "測試"], [() => new Response('{"nx":5,"ny":5}\nabc'), "資料不完整"]]) {
     const q = await openClouds(bad);
     await q.until(() => /抓不到/.test(cloudCap(q)));
     assert.deepEqual([cloudCap(q), q.$("cloudMap").className, q.errors], [`衛星雲圖暫時抓不到：${why}。`, "wait", []]);
@@ -1747,16 +1813,15 @@ test("clouds: missing points are hatched and named; a failure is named and keeps
 test("clouds: the colours stand at the temperatures the scale gives, and nothing above -20 °C is coloured on the second one", async () => {
   // Medians read from CWA's enhanced globe (O-C0042-005) of 2026-12-26 23:40 beside the temperatures of the same scan
   const cwa = { 24: [1, 3, 241], 20: [1, 59, 254], 10: [2, 117, 253], 5: [1, 146, 253], 1: [2, 169, 253], [-2]: [2, 153, 2], [-10]: [0, 194, 1], [-19]: [6, 242, 1], [-23]: [195, 156, 2], [-28]: [252, 253, 5], [-38]: [251, 2, 2], [-49]: [255, 253, 249], [-57]: [2, 4, 5], [-62]: [11, 193, 199], [-71]: [250, 114, 250], [-75]: [253, 167, 250], [-85]: [255, 249, 255] };
-  const at = Object.keys(cwa).map(Number), more = [-20, -21, -25, -26, -31, -32, -42, -43, -53, -54, -59, -60, -64, -65, 45, -105];
-  const temps = [...at, ...more], bytes = [0, ...temps.map((t) => t + 110)], n = bytes.length;
-  const p = await openClouds(() => new Response(Buffer.concat([Buffer.from(JSON.stringify({ time: tIso(LAB_NOW), min: -105, at: [25, 123], lon: 120, lat: 25, step: .1, nx: n, ny: 1 }) + "\n"), Buffer.from(bytes)])), { near: false });
-  const imgs = [], make = p.w.document.createElement.bind(p.w.document);
-  p.w.document.createElement = (name) => { const el = make(name); if (name === "canvas") imgs.push(el); return el; };
-  p.near();
-  await p.until(() => imgs.some((el) => el.width === n && el.img));
-  const colours = () => { const px = imgs.filter((el) => el.width === n && el.img).at(-1).img; return (t) => { const k = bytes.indexOf(t + 110) * 4; return [...px.slice(k, k + 3)]; }; };
-  const px = imgs.find((el) => el.width === n && el.img).img;
-  assert.deepEqual([px[3], px[7]], [0, 255], "clear without data");
+  const at = Object.keys(cwa).map(Number), more = [-20, -21, -25, -26, -31, -32, -42, -43, -53, -54, -59, -60, -64, -65, 45, -105], temps = [...at, ...more];
+  // One point for each temperature, 100 km apart along 22 and 28 N
+  const place = (i) => [i % 2 ? 22 : 28, 110 + Math.floor(i / 2)], km = ([lat, lon]) => [(lon - 123) * 111.3 * Math.cos(25 * Math.PI / 180), (lat - 25) * 110.6];
+  const p = await openClouds((area) => picture(area, 15, { cold: temps.map((t, i) => [...place(i), t]) }));
+  // Each point is 4 to 5 km wide, a pixel over 9 km here, so the colours are looked for around the place
+  Object.defineProperty(p.$("cloudMap"), "clientWidth", { value: 1640 });
+  await p.until(() => /觀測/.test(cloudCap(p)));
+  const colours = () => { const look = cloudColour(p, 1640), mild = String(look(0, 0)); return (t) => { const [x, y] = km(place(temps.indexOf(t))); for (const dx of [0, -2, 2]) for (const dy of [0, -2, 2]) { const c = look(x + dx, y + dy); if (String(c) !== mild) return c.slice(0, 3); } return null; }; };
+  cloudPress(p, "只標冷雲"); cloudPress(p, "仿氣象署");
   const a = colours();
   for (const t of at) assert.ok(a(t).every((v, i) => Math.abs(v - cwa[t][i]) <= 14), `${t} °C: ${a(t)} for ${cwa[t]}`);
   const steps = more.slice(0, 14);

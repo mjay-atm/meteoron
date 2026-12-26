@@ -2,7 +2,7 @@
 // Usage: node scripts/build-coast.mjs <path to land-10m.json> [out-file, default public/geo/coast.json]
 // The output is committed, so rerun only when the areas in src/clouds.js change.
 import { readFileSync, writeFileSync } from "node:fs";
-import { AREAS } from "../src/clouds.js";
+import { AREAS, halfSides } from "../src/clouds.js";
 
 const [src, out = "public/geo/coast.json"] = process.argv.slice(2);
 if (!src) { console.error("Usage: node scripts/build-coast.mjs <land-10m.json> [out-file]"); process.exit(1); }
@@ -34,8 +34,8 @@ function simplify(pts, off) {
 const mid = AREAS.asia.at, p = [UNITS * Math.cos(mid[0] * Math.PI / 180), 0, -UNITS, 0], perKm = UNITS / 110.6;
 p[1] = -mid[1] * p[0]; p[3] = mid[0] * UNITS;
 const result = { p: p.map((v) => Math.round(v * 100) / 100) };
-for (const [name, { lon, lat, step, nx, ny }] of Object.entries(AREAS)) {
-  const { off, least } = DETAIL[name], [w, s, e, n] = [lon - MARGIN, lat - step * (ny - 1) - MARGIN, lon + step * (nx - 1) + MARGIN, lat + MARGIN];
+for (const [name, area] of Object.entries(AREAS)) {
+  const { off, least } = DETAIL[name], [lat, lon] = area.at, [y, x] = halfSides(area).map((v) => v + MARGIN), [w, s, e, n] = [lon - x, lat - y, lon + x, lat + y];
   let d = "";
   for (const ring of rings) {
     const [x0, y0, x1, y1] = box(ring);

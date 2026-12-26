@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0f1a24">
 <title>metéōron</title>
-<meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或按定位，入口有預報、觀測與研究三張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和各鄉鎮市區的地圖預報，觀測頁有測站地圖、測站讀數與歷史曲線，以及全台測站格子；研究頁（/lab）有附近、全臺和自選行政區的雷達回波圖，以及東亞和臺灣的紅外線衛星雲圖，並比較多個行政區未來一週的風勢、降雨與溫度。像手機天氣 App 的單頁。">
+<meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或按定位，入口有預報、觀測與研究三張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和各鄉鎮市區的地圖預報，觀測頁有測站地圖、測站讀數與歷史曲線，以及全台測站格子；研究頁（/lab）有附近、全臺和自選行政區的雷達回波圖，以及範圍相同、另可看臺灣和東亞的紅外線衛星雲圖，並比較多個行政區未來一週的風勢、降雨與溫度。像手機天氣 App 的單頁。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -21,7 +21,7 @@ button,select{font:inherit;color:var(--ink)}
 .bar{--pl:12px;--pr:22px;display:flex;gap:8px;align-items:center;margin-bottom:10px}
 .bar select,.bar .btn{height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px}
 /* appearance:none because iOS Safari sets its own min-height and padding on natively drawn selects. Below 16px text it would zoom in on focus. */
-.bar select,#labMore select,#echoTown{-webkit-appearance:none;appearance:none;max-width:200px;padding:0 var(--pr) 0 var(--pl);background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 14' fill='none' stroke='%238fa3b5' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.2 4.8 4.5 1.5l3.3 3.3M1.2 9.2l3.3 3.3 3.3-3.3'/%3E%3C/svg%3E") no-repeat right 9px center/9px 14px}
+.bar select,#labMore select,.areas select{-webkit-appearance:none;appearance:none;max-width:200px;padding:0 var(--pr) 0 var(--pl);background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 14' fill='none' stroke='%238fa3b5' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.2 4.8 4.5 1.5l3.3 3.3M1.2 9.2l3.3 3.3 3.3-3.3'/%3E%3C/svg%3E") no-repeat right 9px center/9px 14px}
 /* Room for the longest names: 3 characters for a county, 4 for a township */
 #cty{flex:1 1 calc(3em + var(--pl) + var(--pr) + 2px)}
 #town{flex:1 1 calc(4em + var(--pl) + var(--pr) + 2px)}
@@ -270,13 +270,13 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #labStat{margin:10px 0 0}
 /* Radar echoes: a square map, so its height is known before the data arrives */
 #labEcho h2,#labCloud h2,#labBox h2{align-items:center;gap:8px;margin:0;white-space:nowrap}
-#echoPick{gap:6px;margin:6px 0 8px}
-#echoPick button{flex:none;min-height:40px;padding:0 13px;font-size:16px}
-#echoTown{--pl:14px;--pr:26px;flex:1 1 0;min-width:0;max-width:320px;height:40px;border:1px solid var(--line);border-radius:999px;font-size:16px;color:var(--soft)}
-#echoTown.on{border-color:var(--acc);color:var(--acc);font-weight:700}
-#echoTown[hidden]{display:none}
-#echoTown option{color:var(--ink);background:var(--card)}
-#labEcho .mhd,#labCloud .mhd{margin:0 0 6px;min-height:42px}
+.areas{gap:6px;margin:6px 0 8px}
+.areas button{flex:none;min-height:40px;padding:0 13px;font-size:16px}
+.areas select{--pl:14px;--pr:26px;flex:1 1 0;min-width:0;max-width:320px;height:40px;border:1px solid var(--line);border-radius:999px;font-size:16px;color:var(--soft)}
+.areas select.on{border-color:var(--acc);color:var(--acc);font-weight:700}
+.areas select[hidden]{display:none}
+.areas option{color:var(--ink);background:var(--card)}
+#labEcho .mhd{margin:0 0 6px;min-height:42px}
 #echoCap b,#cloudCap b{color:var(--ink)}
 #echoCap b:first-child,#cloudCap b:first-child{font-size:15px}
 #echoCap span,#cloudCap span{white-space:nowrap}
@@ -289,7 +289,7 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #echoLeg span:first-child{transform:none}
 #echoLeg span:last-child,#cloudLeg span:last-child{right:0;transform:none}
 /* Infrared cloud picture: the same kind of map. Its scale has a name, because the temperatures on it are easily taken for those of the air. */
-#cloudArea button{flex:none;min-height:40px;padding:0 13px;font-size:16px}
+#cloudCap{margin:0 0 6px;min-height:42px}
 #cloudLeg p{margin:0 0 3px;font-size:13px}
 #cloudLeg b{color:var(--ink)}
 /* The time axis stays in view while the charts scroll under it */
@@ -466,7 +466,7 @@ footer p{margin:0 0 6px}
     <section id="labEcho">
       <div class="lh"><h2>雷達回波</h2><button class="tip" id="echoTip" type="button" data-tip="echo" aria-label="雷達回波圖的說明" aria-expanded="false" aria-controls="tip-echo"></button></div>
       <div class="tipX" id="tip-echo" hidden><p><b>dBZ</b> 是回波強度，通常越大雨越強，但不是地面雨量。</p><p>一格約 1.3 公里，每 10 分鐘更新，顏色和氣象署的雷達圖相同；沒有上色是沒有 0 dBZ 以上的回波，最大值寫 0 dBZ。</p><p>‹ 和 › 每次移動 10 分鐘，最早到 24 小時前；↻ 回到最新。</p></div>
-      <div class="chips" id="echoPick" role="group" aria-label="雷達回波圖的範圍">
+      <div class="chips areas" id="echoPick" role="group" aria-label="雷達回波圖的範圍">
         <button type="button" data-v="me">所在地</button><button type="button" data-v="all">全臺</button>
         <select id="echoTown" aria-label="關注行政區"></select></div>
       <div class="mhd"><p class="cap" id="echoCap" role="status"></p>
@@ -481,9 +481,12 @@ footer p{margin:0 0 6px}
         <button class="tip" id="cloudTip" type="button" data-tip="cloud" aria-label="衛星雲圖的說明" aria-expanded="false" aria-controls="tip-cloud"></button></div>
       <div class="tipX" id="tip-cloud" hidden><p><b>亮溫</b>是由衛星收到的紅外線（向日葵九號頻道 13，10.4 微米）換算的溫度：有雲的地方接近雲頂的溫度，沒有雲的地方接近地面或海面的溫度，都不是氣溫。通常越冷，雲頂越高；薄雲會透出下方的熱，亮溫比雲頂高。</p>
         <p><b>仿氣象署</b>的顏色是拿氣象署的色調強化雲圖比對出來的，換色的溫度可能差約 0.5°C。<b>只標冷雲</b>從 -20°C 以下開始上色。兩種配色都只看溫度，所以很冷的地面也會上色。</p>
-        <p>每 10 分鐘一張，氣象署約在觀測後 50 分鐘公開；↻ 更新。一格約 2 公里，東亞圖每兩格取一格。</p></div>
-      <div class="mhd"><p class="cap" id="cloudCap" role="status"></p>
-        <div class="chips" id="cloudArea" role="group" aria-label="衛星雲圖的範圍"><button type="button" data-v="asia">東亞</button><button type="button" data-v="taiwan">臺灣</button></div></div>
+        <p>「所在地」和行政區的範圍和雷達回波圖相同，但一格約 2 公里，只看得出大概。衛星從東南方斜看臺灣，高雲在圖上會偏向西北：雲頂 10 公里高時約偏 7 公里。兩張圖的時間不同，把雷達按 ‹ 退回雲圖的時間再比較。</p>
+        <p>每 10 分鐘觀測一次，氣象署通常在 50 分鐘後公開，有時更久；↻ 更新。東亞圖每兩格取一格。</p></div>
+      <div class="chips areas" id="cloudPick" role="group" aria-label="衛星雲圖的範圍">
+        <button type="button" data-v="me">所在地</button><button type="button" data-v="taiwan">臺灣</button><button type="button" data-v="asia">東亞</button>
+        <select id="cloudTown" aria-label="關注行政區"></select></div>
+      <p class="cap" id="cloudCap" role="status"></p>
       <canvas id="cloudMap" role="img" aria-label="衛星雲圖"></canvas>
       <div class="legend" id="cloudLeg"></div>
     </section>
@@ -500,7 +503,7 @@ footer p{margin:0 0 6px}
   <footer>
     <p id="srcBar" hidden>資料來源：中央氣象署開放資料平臺<button class="tip" id="srcTip" type="button" data-tip="src" aria-label="資料來源和位置的說明" aria-expanded="false" aria-controls="tip-src"></button></p>
     <div id="tip-src"><p>資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、定量降水預報圖（F-C0035-015、-017、-023、-024）、未來 1 小時雷達降雨預報（F-B0046-001，搭配 O-B0045-001）、颱風警報期間 6 小時定量降水預報（F-C0041）、數值預報模式的雨量（3 公里區域模式 M-A0064、全球模式 M-A0060）、雷達整合回波（O-A0059-001）、向日葵九號頻道 13 亮溫（O-A0043-004）、氣象站觀測（O-A0001-001、O-A0003-001、雨量 O-A0002-001）、有人氣象站過去 30 天觀測（C-B0024-001）、天氣警特報（W-C0033-001 到 -006，含低溫特報和高溫資訊）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。衛星雲圖的海岸線：Natural Earth（公眾領域），經 world-atlas 轉檔後簡化。</p>
-    <p>你的座標只在瀏覽器裡用來找你所在的縣市、鄉鎮和最近的測站，以及決定雷達回波圖的範圍，不會傳出去；找到或你選的縣市、鄉鎮和測站會送到本站的資料服務取得天氣資料，縣市和鄉鎮也會記在這台裝置上。</p></div>
+    <p>你的座標只在瀏覽器裡用來找你所在的縣市、鄉鎮和最近的測站，以及決定雷達回波圖和衛星雲圖的範圍，不會傳出去；找到或你選的縣市、鄉鎮和測站會送到本站的資料服務取得天氣資料，縣市和鄉鎮也會記在這台裝置上。</p></div>
   </footer>
 </div>
 <script>
@@ -1983,7 +1986,7 @@ $('labAgain').addEventListener('click', () => { checkVersion(); loadLab(true); d
 function setLab(list){
   labList = list;
   try { localStorage.setItem('wxLab', JSON.stringify(list)); } catch(e) {}
-  loadLab(); drawLab(); drawEcho();
+  loadLab(); drawLab(); drawEcho(); drawClouds();
 }
 const without = (c, n) => labList.filter(x => x[0] !== c || x[1] !== n);
 /* The short name of a picked township; c: its county (臺北), only where another picked one has the same short name */
@@ -2317,7 +2320,7 @@ function countyShapes(g){
   });
 }
 let echoDue = 0;
-const drawEchoSoon = () => { echoDue ||= requestAnimationFrame(() => { echoDue = 0; if (st.view === 'lab') { drawEcho(); if (cloudArea === 'taiwan') drawClouds(); } }); };      // that map has the counties too
+const drawEchoSoon = () => { echoDue ||= requestAnimationFrame(() => { echoDue = 0; if (st.view === 'lab') { drawEcho(); drawClouds(); } }); };
 function loadShapes(){
   echoGeoErr = false;
   for (const c of ORDER) if (!SHAPES.has(c)) loadGeo(c).then(g => { SHAPES.set(c, countyShapes(g)); }, () => { echoGeoErr = true; }).then(drawEchoSoon);
@@ -2326,7 +2329,7 @@ const echoMs = d => Date.parse(d.time);
 /* Asked for again after 5 minutes when the page is shown again, or with ↻, which also goes back to the latest; where I am is then looked up again too */
 function loadEcho(again = false){
   loadShapes();
-  if (echoMe && echoView === 'me') findMe();
+  if (echoMe && (echoView === 'me' || cloudView === 'me')) findMe();
   if (again) { echoGoal = echoLost = 0; for (const [t, d] of FRAMES) if (!d.v) FRAMES.delete(t); }      // a missing time may have come since
   if (!echoBusy && (again || Date.now() - echoAt > 5*60e3)) {
     echoBusy = true; echoAt = Date.now();
@@ -2364,10 +2367,12 @@ function openEcho(){
   if (!echoOpened) { echoOpened = true; echoMe = me && me.at || null; if (!echoMe) findMe(); }
   loadEcho();
 }
+/* For both maps */
 function findMe(){
-  position().then(at => { echoMe = at; if (echoView === 'me') echoNote = ''; }, why => {
-    if (!echoMe) offMe(`${why}，先顯示全臺。允許定位後再按「所在地」。`);
-    else if (echoView === 'me') echoNote = `${why}，沿用先前的位置。`;
+  const tell = (echoTxt, cloudTxt = echoTxt) => { if (echoView === 'me') echoNote = echoTxt; if (cloudView === 'me') cloudNote = cloudTxt; };
+  position().then(at => { echoMe = at; tell(''); }, why => {
+    if (echoMe) return tell(`${why}，沿用先前的位置。`);
+    offMe(`${why}，先顯示全臺。允許定位後再按「所在地」。`); offMeClouds('taiwan', `${why}，先顯示臺灣。允許定位後再按「所在地」。`);
   }).then(drawEchoSoon);
 }
 /* All of Taiwan instead of where I am, unless another area was picked meanwhile */
@@ -2402,26 +2407,33 @@ function echoIn(area){
 }
 /* A time with its date when it is not of today; beside another time, only when it is of another day */
 const clock = (t, beside) => { const iso = new Date(t).toISOString(), same = beside && dkey(iso) === dkey(new Date(beside).toISOString()); return `${dayDiff(iso) && !same ? md(iso) + ' ' : ''}${hm(iso)}`; };
-const ago = min => `約 ${min < 90 ? Math.round(min / 10) * 10 + ' 分鐘' : Math.round(min / 60) + ' 小時'}前`;
+const ago = min => `約 ${min < 115 ? Math.round(min / 10) * 10 + ' 分鐘' : Math.round(min / 60) + ' 小時'}前`;
 /* Written only when it changes, so a button keeps its focus and screen readers do not repeat the line */
 const PUT = {};
 const putHtml = (id, html) => { if (PUT[id] !== html) $(id).innerHTML = PUT[id] = html; };
+/* The menu shows the township on the map, or its own name; that is no choice, so the same township can be picked again */
+function drawMenu(id, view){
+  const menu = $(id);
+  putHtml(id, '<option value="" disabled hidden>關注行政區</option>' + labList.map(x => { const { c, n } = labName(x); return `<option value="${esc(x.join('|'))}">${esc(c + n)}</option>`; }).join(''));
+  menu.value = view.includes('|') ? view : ''; menu.classList.toggle('on', !!menu.value); menu.hidden = !labList.length;
+}
+/* The square a map shows for a view: 20 km around me, or a township with its surroundings; null for the other views, and while it is not known */
+const ownArea = view => { const [c, n] = view.split('|'); return view === 'me' ? echoMe && { at: echoMe, r: NEAR_KM } : n ? townArea(c, n) : null; };
+/* What a caption calls it */
+const areaName = (view, { r }) => `${view === 'me' ? '所在地周圍' : view.split('|')[1]} ${Math.round(2 * r)}×${Math.round(2 * r)} 公里`;
 function drawEcho(){
   if (echoView.includes('|') && !labList.some(x => x.join('|') === echoView)) { echoView = echoMe ? 'me' : 'all'; echoNote = ''; }      // its township was taken off the list
   const last = !!echo && !!echoNew && echo.time === echoNew.time;
   if (last && echoView === 'me' && echoMe && !echoIn({ at: echoMe, r: NEAR_KM }).some) offMe('你的位置附近沒有雷達資料，先顯示全臺。');
   for (const b of $('echoPick').querySelectorAll('button')) { const on = b.dataset.v === echoView; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
-  /* The menu shows the township on the map, or its own name; that is no choice, so the same township can be picked again */
-  const menu = $('echoTown');
-  putHtml('echoTown', '<option value="" disabled hidden>關注行政區</option>' + labList.map(x => { const { c, n } = labName(x); return `<option value="${esc(x.join('|'))}">${esc(c + n)}</option>`; }).join(''));
-  menu.value = echoView.includes('|') ? echoView : ''; menu.classList.toggle('on', !!menu.value); menu.hidden = !labList.length;
+  drawMenu('echoTown', echoView);
   if (!$('echoLeg').firstChild) {
     const at = v => `${(v / ECHO_TOP * 100).toFixed(1)}%`;
     $('echoLeg').innerHTML = `<i style="background:linear-gradient(90deg,${ECHO_COLOURS.slice(0, -1).map(([v]) => `rgb(${echoRgb(v)}) ${at(v)}`).join()})"></i><div>${[0, 10, 20, 30, 40, 50, 60].map(v => `<span style="left:${at(v)}">${v}</span>`).join('')}<span>dBZ</span></div>`;
   }
 
-  const [c, n] = echoView.split('|'), own = echoView === 'me' ? echoMe && { at: echoMe, r: NEAR_KM } : n && townArea(c, n), area = own || ALL, wide = area === ALL;
-  const got = echo && echo.v && echoIn(area), side = Math.round(2 * area.r), name = echoView === 'me' && own ? '所在地周圍' : own ? n : '全臺';
+  const n = echoView.split('|')[1], own = ownArea(echoView), area = own || ALL, wide = !own;
+  const got = echo && echo.v && echoIn(area), name = own ? areaName(echoView, own) : '全臺';
   /* Without an echo the largest value reads 0; no data at all is something else */
   const seen = !echo ? '' : !got || !got.some ? '沒有雷達資料' : `最大 ${Math.max(0, got.most)} dBZ${got.most === ECHO_TOP ? ' 以上' : ''}`, old = last ? (Date.now() - echoMs(echo)) / 60e3 : 0;
   const notes = [echoNote,
@@ -2434,10 +2446,10 @@ function drawEcho(){
   const shown = echo && echoMs(echo), newest = echo && echoMs(echoNew), goal = echoGoal || newest;
   const when = echo ? `${clock(shown)} 觀測` : '';
   const state = !echo ? '' : goal !== shown ? `正在載入 ${clock(goal, shown)}…` : echoLost ? `${clock(echoLost, shown)} 暫時抓不到，請再按一次` : last ? '最新' : `最新是 ${clock(newest, shown)}`;
-  putHtml('echoCap', (echo ? `<b>${when}</b> <span>${state}</span><br>` : '') + (seen ? `${esc(name)}${wide ? '' : ` ${side}×${side} 公里`}：<b>${seen}</b>` : echoErr ? '' : '載入中…') + (notes.length ? `${seen ? '。' : ''}${esc(notes.join(''))}` : ''));
+  putHtml('echoCap', (echo ? `<b>${when}</b> <span>${state}</span><br>` : '') + (seen ? `${esc(name)}：<b>${seen}</b>` : echoErr ? '' : '載入中…') + (notes.length ? `${seen ? '。' : ''}${esc(notes.join(''))}` : ''));
   $('echoPrev').disabled = !echo || goal - ECHO_STEP < Date.now() - ECHO_BACK; $('echoNext').disabled = !echo || goal >= newest;
   $('echoMap').classList.toggle('wait', !echo || !echo.v);
-  $('echoMap').setAttribute('aria-label', `雷達回波圖，${name}${seen ? `，${when}，${seen}` : ''}`);
+  $('echoMap').setAttribute('aria-label', `雷達回波圖，${name.split(' ')[0]}${seen ? `，${when}，${seen}` : ''}`);
   paintEcho(area, wide, own && n ? echoView : '');
 }
 const MAP_FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';
@@ -2467,7 +2479,7 @@ function mapOn(cv, { at: [lat0, lon0], r }){
   return { c, u, S, km, kx, ky, X, Y, plain, inFile, line, write, font, ruler, near };
 }
 function paintEcho(area, wide, chosen){
-  const { c, u, S, km, kx, ky, X, Y, plain, inFile, line, write, font, ruler, near } = mapOn($('echoMap'), area);
+  const map = mapOn($('echoMap'), area), { c, km, kx, ky, X, Y, plain, inFile, near } = map;
   /* The counties' outlines are simplified one by one; the wide line closes the gaps between them */
   c.fillStyle = c.strokeStyle = '#22323f';
   for (const s of near) { const f = inFile(s.p); c.lineWidth = .35 * km / f; c.fill(s.land, 'evenodd'); c.stroke(s.border); }
@@ -2477,8 +2489,13 @@ function paintEcho(area, wide, chosen){
     c.imageSmoothingEnabled = false;      // each grid point as it is, not blended with those around it
     if (W > 0 && H > 0) c.drawImage(img, i0, ny - 1 - j1, W, H, X(lon + (i0 - .5) * step), Y(lat + (j1 + .5) * step), W * step * kx, H * step * ky);
   }
-  if (!wide) for (const s of near) line(s.p, s.land, 'rgba(230,238,245,.38)', .8);
-  for (const s of near) line(s.p, s.border, 'rgba(230,238,245,.75)', wide ? .7 : 1.3);
+  paintPlaces(map, wide, chosen);
+}
+/* Borders, names, my position and the scale, on either map. wide: all of Taiwan. bright: every colour can lie under a line, so each one is light on a dark edge. */
+function paintPlaces({ c, u, S, X, Y, plain, inFile, line, write, font, ruler, near }, wide, chosen, bright = false){
+  const lines = (part, colour, width) => { if (bright) for (const s of near) line(s.p, s[part], 'rgba(0,0,0,.55)', width + 1.7); for (const s of near) line(s.p, s[part], bright ? '#fff' : colour, width); };
+  if (!wide) lines('land', 'rgba(230,238,245,.38)', bright ? .6 : .8);
+  lines('border', 'rgba(230,238,245,.75)', wide ? .7 : 1.3);
   const mine = near.flatMap(s => s.towns.map(t => ({ s, t, id: `${s.county}|${t.n}` })));
   for (const { s, t, id } of mine) if (id === chosen) { const p = new Path2D(t.d); line(s.p, p, '#0a121a', 4.4); line(s.p, p, '#fff', 2.2); }
 
@@ -2512,8 +2529,9 @@ function paintEcho(area, wide, chosen){
 }
 
 /* ---------- Infrared cloud picture on the research page (/api/clouds) ----------
-   Himawari-9's channel 13 as brightness temperatures, which are not those of the air; see src/clouds.js. An area is loaded when it is shown for
-   the first time, and nothing before the section comes into view. The time written is always that of the picture. */
+   Himawari-9's channel 13 as brightness temperatures, which are not those of the air; see src/clouds.js. There are two files, East Asia and Taiwan. The second
+   also serves the closer looks, which have the same areas as on the radar map: they are cut out on this device, so my position is not sent. A file is loaded when
+   it is needed for the first time, and nothing before the section comes into view. The time written is always that of the picture. */
 /* Colours by whole °C, from warm to cold: they change evenly between two of these, and at once where the two are 1 °C apart.
    cwa: read off CWA's own enhanced picture with the temperatures of the same scan, 2026-12-26 23:40; its steps are right to about 0.5 °C.
    cold: grey, with colours from -20 °C down. */
@@ -2529,12 +2547,14 @@ const cloudRgb = (look, t) => {
 };
 const CLOUD_ZERO = 110;      // the byte of 0 °C; 0 is no data
 const CLOUD_NAMES = { asia: '東亞', taiwan: '臺灣' };
-const CLOUD = new Map();     // area -> { d: its picture, see readCloud(), at: when asked for, busy, err, img: d as a canvas, look: its colours }
-let cloudArea = 'asia', cloudLook = 'cwa';      // what the map shows; not remembered
+const CLOUD = new Map();     // file -> { d: its picture, see readCloud(), at: when asked for, busy, err }
+let cloudView = 'asia', cloudLook = 'cwa';      // what the map shows: asia, taiwan, me, or a picked township as "county|name"; its colours; not remembered
+let cloudNote = '';          // why the map does not show my position
 let cloudNear = false, cloudEye = null;      // the section has come into view; what waits for that
+let cloudPic = { key: '' };  // the last picture drawn, see cloudPixels(), and what it is of
 let coast = null, coastErr = false, coastBusy = false;      // coastlines: { p, asia, taiwan }, as paths
 
-/* The answer of /api/clouds: a line of JSON, then a byte per point from north to south -> { time, min, at, lon, lat, step, nx, ny, v } */
+/* The answer of /api/clouds: a line of JSON, then a byte per point of the satellite's grid -> { time, min, at, r, every, down, nx, ny, v } */
 function readCloud(buf){
   const b = new Uint8Array(buf), i = b.indexOf(10), d = JSON.parse(new TextDecoder().decode(b.subarray(0, i)));
   d.v = b.subarray(i + 1);
@@ -2549,6 +2569,7 @@ function openClouds(){
   cloudEye = new IntersectionObserver(list => { if (list.some(x => x.isIntersecting)) { cloudEye.disconnect(); cloudNear = true; loadClouds(); } });
   cloudEye.observe($('labCloud'));
 }
+const cloudFile = () => cloudView === 'asia' ? 'asia' : 'taiwan';
 /* Asked for again after 5 minutes when the page is shown again, or with ↻ */
 function loadClouds(again = false){
   if (!cloudNear) return;
@@ -2559,62 +2580,95 @@ function loadClouds(again = false){
       .then(() => { coastBusy = false; drawClouds(); });
   }
   if (again) for (const r of CLOUD.values()) r.at = 0;
-  const area = cloudArea, r = CLOUD.get(area) || { d: null, at: 0, busy: false, err: '' };
-  CLOUD.set(area, r);
+  const file = cloudFile(), r = CLOUD.get(file) || { d: null, at: 0, busy: false, err: '' };
+  CLOUD.set(file, r);
   if (!r.busy && Date.now() - r.at > 5*60e3) {
     r.busy = true; r.at = Date.now();
-    api(`/api/clouds?area=${area}`, true).then(b => { r.d = readCloud(b); r.err = ''; r.img = null; }).catch(e => { r.err = e.message; r.at = 0; })
+    api(`/api/clouds?area=${file}`, true).then(b => { r.d = readCloud(b); r.err = ''; }).catch(e => { r.err = e.message; r.at = 0; })
       .then(() => { r.busy = false; drawClouds(); });
   }
   drawClouds();
 }
-$('cloudArea').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { cloudArea = b.dataset.v; loadClouds(); } });
+/* Another view instead of where I am, unless one was picked meanwhile */
+function offMeClouds(view, why){ if (cloudView === 'me') { cloudView = view; cloudNote = why; loadClouds(); } }
+function pickClouds(v){
+  cloudView = v; cloudNote = '';
+  if (v === 'me') findMe();
+  if (echoGeoErr) loadShapes();
+  loadClouds();
+}
+$('cloudPick').addEventListener('click', e => { const b = e.target.closest('button'); if (b) pickClouds(b.dataset.v); });
+$('cloudTown').addEventListener('change', e => pickClouds(e.target.value));
 $('cloudLook').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { cloudLook = b.dataset.v; drawClouds(); } });
-/* One pixel per point, clear where there is no data */
-function cloudImage({ nx, ny, v }, look){
-  const cv = document.createElement('canvas'); cv.width = nx; cv.height = ny;
-  const c = cv.getContext('2d'), img = c.createImageData(nx, ny), px = new Uint32Array(img.data.buffer);
+/* A place -> where the satellite sees it, in points from the one straight below it: [to the east, to the south]. The same projection as in src/clouds.js. */
+function seenAt(lat, lon){
+  const q = Math.PI / 180, a = Math.atan(.993305616 * Math.tan(lat * q)), r = 6356.7523 / Math.sqrt(1 - .00669438444 * Math.cos(a) ** 2), l = (lon - 140.7) * q;
+  const x = 42164 - r * Math.cos(a) * Math.cos(l), y = r * Math.cos(a) * Math.sin(l), z = r * Math.sin(a), k = 20466275 / 65536 / q;
+  return [k * Math.atan2(y, x), -k * Math.asin(z / Math.hypot(x, y, z))];
+}
+/* The picture for a map: every pixel has the colour of the point it lies in, so the points keep the shape and place they have for the satellite.
+   -> { img: a canvas, clear without data; low: the coldest byte in it, 0 without any; gaps: some pixels are without data } */
+function cloudPixels({ v, nx, ny, every, down }, look, { S, km }, { at: [lat0, lon0], r }){
+  const cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const c = cv.getContext('2d'), img = c.createImageData(S, S), px = new Uint32Array(img.data.buffer), B = 16;      // the projection is worked out every B pixels; between these places it is straight enough
   const colours = Uint32Array.from({ length: 256 }, (_, x) => { if (!x) return 0; const [r, g, b] = cloudRgb(look, x - CLOUD_ZERO); return (255 << 24 | b << 16 | g << 8 | r) >>> 0; });
-  for (let k = 0; k < px.length; k++) px[k] = colours[v[k]];
+  const point = (x, y) => seenAt(lat0 + (r - y / km) / latKm, lon0 + (x / km - r) / lonKm(lat0)).map((p, i) => (p + down[i]) / every);
+  let low = 256, gaps = false;
+  for (let y0 = 0; y0 < S; y0 += B) for (let x0 = 0, a = point(0, y0), b = point(0, y0 + B); x0 < S; x0 += B) {
+    const a1 = point(x0 + B, y0), b1 = point(x0 + B, y0 + B);
+    for (let j = 0; j < B && y0 + j < S; j++) {
+      const t = (j + .5) / B, i0 = a[0] + (b[0] - a[0]) * t, j0 = a[1] + (b[1] - a[1]) * t, di = (a1[0] + (b1[0] - a1[0]) * t - i0) / B, dj = (a1[1] + (b1[1] - a1[1]) * t - j0) / B;
+      for (let i = 0; i < B && x0 + i < S; i++) {
+        const p = Math.round(i0 + di * (i + .5)), q = Math.round(j0 + dj * (i + .5)), x = p >= 0 && q >= 0 && p < nx && q < ny ? v[q * nx + p] : 0;
+        if (!x) gaps = true; else { px[(y0 + j) * S + x0 + i] = colours[x]; if (x < low) low = x; }
+      }
+    }
+    a = a1; b = b1;
+  }
   c.putImageData(img, 0, 0);
-  return cv;
+  return { img: cv, low: low === 256 ? 0 : low, gaps };
 }
 function drawClouds(){
   if (st.view !== 'lab') return;
-  for (const [id, v] of [['cloudArea', cloudArea], ['cloudLook', cloudLook]]) for (const b of $(id).querySelectorAll('button')) { const on = b.dataset.v === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  if (cloudView.includes('|') && !labList.some(x => x.join('|') === cloudView)) { cloudView = 'taiwan'; cloudNote = ''; }      // its township was taken off the list
+  for (const [id, v] of [['cloudPick', cloudView], ['cloudLook', cloudLook]]) for (const b of $(id).querySelectorAll('button')) { const on = b.dataset.v === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  drawMenu('cloudTown', cloudView);
   /* The scale, from 30 to -90 °C. A step stands halfway between its two temperatures. */
   const at = t => `${((30 - t) / 1.2).toFixed(1)}%`, C = CLOUD_LOOKS[cloudLook];
   const stops = C.flatMap((c, i) => [C[i-1], C[i+1]].filter(x => x && Math.abs(x[0] - c[0]) === 1).map(x => (x[0] + c[0]) / 2).concat(c[0]).sort((a, b) => b - a).map(t => `rgb(${c.slice(1)}) ${at(t)}`));
   putHtml('cloudLeg', `<p><b>亮溫</b>，不是氣溫</p><i style="background:linear-gradient(90deg,${stops.join()})"></i><div aria-hidden="true">${[20, 0, -20, -40, -60, -80].map(t => `<span style="left:${at(t)}">${t}</span>`).join('')}<span>°C</span></div>`);
 
-  const r = CLOUD.get(cloudArea), d = r && r.d, name = CLOUD_NAMES[cloudArea], ms = d && Date.parse(d.time);
-  const notes = [r && r.err && `衛星雲圖暫時抓不到：${r.err.replace(/。$/, '')}。`,
-    coastErr && '海岸線暫時載不到，請按 ↻ 再試。',
-    d && d.v.includes(0) && '斜線是沒有資料的地方。'].filter(Boolean);
-  const when = d ? `${clock(ms)} 觀測` : '', seen = !d ? '' : d.min == null ? '沒有衛星資料' : `最低亮溫 ${Math.round(d.min)}°C`;      // the buttons beside it name the area
-  putHtml('cloudCap', (d ? `<b>${when}</b><br><span>${ago((Date.now() - ms) / 60e3)}</span>，<b>${seen}</b>` : r && r.err ? '' : '載入中…') + (notes.length ? `${d ? '。' : ''}${esc(notes.join(''))}` : ''));
+  const file = cloudFile(), r = CLOUD.get(file), d = r && r.d, own = ownArea(cloudView), area = own || d, map = mapOn($('cloudMap'), area || { at: [25, 123], r: 1 });
+  if (d) {
+    const key = [d.time, file, cloudLook, map.S, area.at, area.r].join();
+    if (cloudPic.key !== key) cloudPic = { key, ...cloudPixels(d, cloudLook, map, area) };
+    if (own && cloudView === 'me' && d.min != null && !cloudPic.low) return offMeClouds('asia', '你的位置不在臺灣附近，先顯示東亞。');
+    paintClouds(map, own, file);
+  }
+  /* A whole file has its lowest value with it; a closer look has that of the points on the map */
+  const least = d && (own ? cloudPic.low ? cloudPic.low - CLOUD_ZERO : null : d.min), ms = d && Date.parse(d.time), name = own ? areaName(cloudView, own) : CLOUD_NAMES[file];
+  const when = d ? `${clock(ms)} 觀測` : '', seen = !d ? '' : least == null ? '沒有衛星資料' : `最低亮溫 ${Math.round(least)}°C`, n = cloudView.split('|')[1];
+  const notes = [cloudNote, r && r.err && `衛星雲圖暫時抓不到：${r.err.replace(/。$/, '')}。`,
+    (coastErr || (echoGeoErr && file === 'taiwan')) && '部分界線暫時載不到，請按 ↻ 再試。',
+    !own && cloudView === 'me' && '正在取得你的位置，先顯示臺灣。',
+    !own && n && !echoGeoErr && '界線載入中，先顯示臺灣。',
+    d && cloudPic.gaps && '斜線是沒有資料的地方。'].filter(Boolean);
+  putHtml('cloudCap', (d ? `<b>${when}</b> <span>${ago((Date.now() - ms) / 60e3)}</span><br>${esc(name)}：<b>${seen}</b>` : r && r.err ? '' : '載入中…') + (notes.length ? `${d ? '。' : ''}${esc(notes.join(''))}` : ''));
   $('cloudMap').classList.toggle('wait', !d);
-  $('cloudMap').setAttribute('aria-label', `衛星雲圖，${name}${d ? `，${when}，${seen}` : ''}`);
-  if (d) paintClouds(r); else mapOn($('cloudMap'), { at: [25, 123], r: 1 });
+  $('cloudMap').setAttribute('aria-label', `衛星雲圖，${name.split(' ')[0]}${d ? `，${when}，${seen}` : ''}`);
 }
-function paintClouds(r){
-  const { d } = r, asia = cloudArea === 'asia';
-  const { c, u, S, kx, ky, X, Y, plain, line, write, font, ruler, near } = mapOn($('cloudMap'), { at: d.at, r: d.step * (d.ny - 1) / 2 * latKm });
-  if (d.v.includes(0)) {
+function paintClouds(map, own, file){
+  const { c, u, S, X, Y, plain, line, write, font } = map;
+  if (cloudPic.gaps) {
     c.strokeStyle = '#46586a'; c.lineWidth = 1.5 * u; c.beginPath();
     for (let x = -S; x < S; x += 7 * u) { c.moveTo(x, S); c.lineTo(x + S, 0); }
     c.stroke();
   }
-  if (!r.img || r.look !== cloudLook) { r.img = cloudImage(d, cloudLook); r.look = cloudLook; }
-  c.imageSmoothingEnabled = false;      // each point as it is, not blended with those around it
-  c.drawImage(r.img, X(d.lon - d.step / 2), Y(d.lat + d.step / 2), d.nx * d.step * kx, d.ny * d.step * ky);
-  /* Every colour can lie under a line, so each one is light on a dark edge */
-  const both = (p, path, width) => { line(p, path, 'rgba(0,0,0,.55)', width + 1.8); line(p, path, '#fff', width); };
-  if (coast) both(coast.p, coast[cloudArea], .9);
-  if (!asia) { for (const s of near) line(s.p, s.border, 'rgba(0,0,0,.55)', 2.4); for (const s of near) line(s.p, s.border, '#fff', .7); }
-  plain(); font(11);
-  if (!asia) return void ruler();
+  c.drawImage(cloudPic.img, 0, 0);
+  if (coast) { line(coast.p, coast[file], 'rgba(0,0,0,.55)', 2.7); line(coast.p, coast[file], '#fff', .9); plain(); }
+  if (file === 'taiwan') return paintPlaces(map, !own, own && cloudView.includes('|') ? cloudView : '', true);
   /* A length would hold only near the middle of so wide a map, so it has degrees instead */
+  font(11);
   c.lineWidth = u; c.strokeStyle = 'rgba(255,255,255,.3)'; c.beginPath();
   for (const x of [110, 120, 130]) { c.moveTo(X(x), 0); c.lineTo(X(x), S); }
   for (const y of [20, 30]) { c.moveTo(0, Y(y)); c.lineTo(S, Y(y)); }
