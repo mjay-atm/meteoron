@@ -17,7 +17,7 @@ const ZERO = 110; // of the packed values: 1 is -109 °C, 110 is 0 °C
 export const CLOUDS = "O-A0043-004";
 export const CLOUD_RANGE = `bytes=${FROM}-`;
 
-/** What the page can show: the square of 2r km around `at`, [lat, lon], with every point or every second one in both directions */
+/** What the page gets: the square of 2r km around `at`, [lat, lon], with every point or every second one in both directions. All its views but East Asia are cut out of taiwan. */
 export const AREAS = { asia: { at: [25, 123], r: 1640, every: 2 }, taiwan: { at: [23.7, 120.9], r: 450, every: 1 } };
 /** Half the sides of an area in degrees: [lat, lon] */
 export const halfSides = ({ at: [lat], r }) => [r / 110.6, r / (111.3 * Math.cos(lat * RAD))];
