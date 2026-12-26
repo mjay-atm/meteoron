@@ -1445,8 +1445,15 @@ const near = (lon, lat, x, y, d) => Math.abs(lon - x) < d && Math.abs(lat - y) <
 /** 35 dBZ around 中壢, 52 around 蘇澳, no echo elsewhere */
 const twoEchoes = (lon, lat) => (near(lon, lat, 121.22, 24.96, .06) ? 35.9 : near(lon, lat, 121.85, 24.55, .06) ? 52 : -99);
 const labRadar = (value, time) => { const rest = labAnswer(both); return (u) => (u.pathname === "/api/radar" ? radar(value, time) : rest(u)); };
-const areas = (p) => [...p.$("echoPick").children].map((b) => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : ""));
-const area = (p, name) => [...p.$("echoPick").children].find((b) => b.textContent === name).click();
+/** The two buttons and the townships in the menu; * is the area on the map */
+const areaButtons = (p) => [...p.$("echoPick").querySelectorAll("button")], areaMenu = (p) => [...p.$("echoTown").options].slice(1);
+const areas = (p) => [...areaButtons(p).map((b) => b.textContent + (b.getAttribute("aria-pressed") === "true" ? "*" : "")), ...areaMenu(p).map((o) => o.textContent + (o.value === p.$("echoTown").value ? "*" : ""))];
+function area(p, name) {
+  const b = areaButtons(p).find((b) => b.textContent === name);
+  if (b) return b.click();
+  p.$("echoTown").value = areaMenu(p).find((o) => o.textContent === name).value;
+  p.$("echoTown").dispatchEvent(new p.w.Event("change", { bubbles: true }));
+}
 /** The two lines above the map: the time of the picture, and what the area shows */
 const capLines = (p) => p.$("echoCap").innerHTML.split("<br>").map((h) => h.replace(/<[^>]*>/g, ""));
 const caption = (p) => capLines(p).at(-1), taken = (p) => (capLines(p).length > 1 ? capLines(p)[0] : "");
@@ -1454,10 +1461,10 @@ const written = (p) => p.drawn.filter((c) => c[0] === "fillText").map((c) => c[1
 
 test("radar: opens on the 40 km around me; the buttons change the area at once, without a new request", async () => {
   const p = await openLab({ pos: [24.965, 121.225], answer: labRadar(twoEchoes) });
-  await p.until(() => caption(p) === "所在地周圍 40×40 公里：圖中最強 35 dBZ" && written(p).includes("平鎮"));
+  await p.until(() => caption(p) === "所在地周圍 40×40 公里：最大 35 dBZ" && written(p).includes("平鎮"));
   assert.deepEqual(areas(p), ["所在地*", "全臺", "中壢", "蘇澳"]);
   assert.equal(taken(p), "12:00 觀測 最新");
-  assert.equal(p.$("echoMap").getAttribute("aria-label"), "雷達回波圖，所在地周圍，12:00 觀測，圖中最強 35 dBZ");
+  assert.equal(p.$("echoMap").getAttribute("aria-label"), "雷達回波圖，所在地周圍，12:00 觀測，最大 35 dBZ");
   // 40 km across the picture: the grid's step of 0.05 degrees is 5.53 km from south to north
   const [, , , , , rows, , , , height] = p.drawn.find((c) => c[0] === "drawImage");
   assert.ok(Math.abs(height / rows / p.$("echoMap").width - 5.53 / 40) < .001);
@@ -1465,18 +1472,19 @@ test("radar: opens on the 40 km around me; the buttons change the area at once, 
   await p.until(() => p.requests.filter((r) => r.includes("/geo/")).length === 22);
   const n = p.requests.length;
   area(p, "蘇澳");
-  assert.match(caption(p), /^蘇澳鎮 (\d+)×\1 公里：圖中最強 52 dBZ$/);
-  assert.deepEqual([areas(p), p.w.document.activeElement.textContent], [["所在地", "全臺", "中壢", "蘇澳*"], "蘇澳"]);
+  assert.match(caption(p), /^蘇澳鎮 (\d+)×\1 公里：最大 52 dBZ$/);
+  assert.deepEqual([areas(p), p.$("echoTown").className], [["所在地", "全臺", "中壢", "蘇澳*"], "on"]);
   assert.ok(written(p).includes("蘇澳") && !written(p).includes("中壢"));
   area(p, "全臺");
-  assert.equal(caption(p), "全臺：圖中最強 52 dBZ");
+  assert.equal(caption(p), "全臺：最大 52 dBZ");
+  assert.deepEqual([p.$("echoTown").value, p.$("echoTown").className, p.$("echoTown").options[0].textContent], ["", "", "關注行政區"], "closed, the menu has its own name again");
   assert.deepEqual(written(p).sort(), ["100 km", "中壢", "蘇澳"], "the picked townships only");
   assert.equal(p.requests.length, n);
   assert.ok(!p.requests.some((r) => /24\.96|121\.2/.test(r)), "the position is in no request");
   p.w.navigator.geolocation.getCurrentPosition = (ok, err) => err({ code: 2 });
   area(p, "所在地");
   await p.until(() => /先前/.test(caption(p)));
-  assert.equal(caption(p), "所在地周圍 40×40 公里：圖中最強 35 dBZ。沒有取得位置，沿用先前的位置。");
+  assert.equal(caption(p), "所在地周圍 40×40 公里：最大 35 dBZ。沒有取得位置，沿用先前的位置。");
   assert.deepEqual(p.errors, []);
   p.close();
 });
@@ -1484,10 +1492,10 @@ test("radar: opens on the 40 km around me; the buttons change the area at once, 
 test("radar: without a position, or far from the radars, it shows all of Taiwan and says why", async () => {
   const p = await openLab({ answer: labRadar(() => -99) });
   await p.until(() => /位置權限/.test(caption(p)));
-  assert.equal(caption(p), "全臺：沒有 0 dBZ 以上的回波。沒有拿到位置權限，先顯示全臺。允許定位後再按「所在地」。");
+  assert.equal(caption(p), "全臺：最大 0 dBZ。沒有拿到位置權限，先顯示全臺。允許定位後再按「所在地」。");
   assert.deepEqual(areas(p), ["所在地", "全臺*", "中壢", "蘇澳"]);
   area(p, "中壢");
-  assert.equal(caption(p), "中壢區 20×20 公里：沒有 0 dBZ 以上的回波", "a small township is shown with what is around it");
+  assert.equal(caption(p), "中壢區 20×20 公里：最大 0 dBZ", "a small township is shown with what is around it");
   p.close();
   const far = await openLab({ pos: [35.68, 139.76], answer: labRadar(() => -99) });
   await far.until(() => /位置附近沒有雷達資料/.test(caption(far)));
@@ -1505,7 +1513,7 @@ test("radar: the buttons follow the list of townships, and the map leaves one th
   assert.deepEqual(areas(p), ["所在地*", "全臺", "中壢"]);
   assert.match(caption(p), /^所在地周圍/);
   p.$("labTags").querySelector("button").click();
-  assert.deepEqual(areas(p), ["所在地*", "全臺"], "the map stays with nothing picked");
+  assert.deepEqual([areas(p), p.$("echoTown").hidden], [["所在地*", "全臺"], true], "the map stays with nothing picked");
   assert.deepEqual([p.$("labEcho").closest("[hidden]"), p.$("labCharts").hidden], [null, true]);
   assert.deepEqual(p.errors, []);
   p.close();
@@ -1516,11 +1524,11 @@ test("radar: no data is not shown as no echo; an old picture and a failure are n
   let answer = labRadar((lon, lat) => (lat > 24.9 ? -999 : -99), LAB_NOW - 50 * 60e3);
   const p = await openLab({ pos: [24.965, 121.225], answer: (u) => answer(u) });
   await p.until(() => /^所在地/.test(caption(p)));
-  assert.equal(caption(p), "所在地周圍 40×40 公里：沒有 0 dBZ 以上的回波。這是約 50 分鐘前的回波。灰色是沒有雷達資料的地方。");
+  assert.equal(caption(p), "所在地周圍 40×40 公里：最大 0 dBZ。這是約 50 分鐘前的回波。灰色是沒有雷達資料的地方。");
   answer = (u) => (u.pathname === "/api/radar" ? Response.json({ error: "測試" }, { status: 502 }) : labAnswer(both)(u));
   p.$("labAgain").click();
   await p.until(() => /抓不到/.test(caption(p)));
-  assert.match(caption(p), /^所在地周圍 40×40 公里：沒有 0 dBZ 以上的回波。雷達回波暫時抓不到：測試/, "the last picture stays");
+  assert.match(caption(p), /^所在地周圍 40×40 公里：最大 0 dBZ。雷達回波暫時抓不到：測試/, "the last picture stays");
   p.close();
   const none = await openLab({ pos: [24.965, 121.225], answer: (u) => answer(u) });
   await none.until(() => /^雷達回波暫時抓不到：測試。$/.test(caption(none)));
@@ -1539,7 +1547,7 @@ const labPast = (special = () => {}, newest = () => LAB_NOW - 600e3) => {
     return special(tIso(ms).slice(11, 16), time) || radar(() => Math.max(0, 40 - (LAB_NOW - 600e3 - ms) / 600e3), ms);
   };
 };
-const strongest = (n) => `中壢區 20×20 公里：圖中最強 ${n} dBZ`;
+const strongest = (n) => `中壢區 20×20 公里：最大 ${n} dBZ`;
 const pasts = (p) => p.requests.filter((r) => r.includes("/api/radar?time=")).map((r) => r.split("time=")[1]);
 
 test("radar: ‹ and › move 10 minutes in the same area, and the time is always that of the picture", async () => {
@@ -1555,7 +1563,7 @@ test("radar: ‹ and › move 10 minutes in the same area, and the time is alway
   open();
   await p.until(() => taken(p) === "11:50 觀測 最新是 12:00");
   assert.deepEqual([caption(p), areas(p), p.$("echoNext").disabled], [strongest(39), ["所在地", "全臺", "中壢*", "蘇澳"], false]);
-  assert.match(p.$("echoMap").getAttribute("aria-label"), /中壢區，11:50 觀測，圖中最強 39 dBZ/);
+  assert.match(p.$("echoMap").getAttribute("aria-label"), /中壢區，11:50 觀測，最大 39 dBZ/);
   await p.until(() => pasts(p).length === 2);
   assert.deepEqual(pasts(p), ["2026-12-24T11:50:00+08:00", "2026-12-24T11:40:00+08:00"], "and the one before it, for the next tap");
   p.$("echoPrev").click();
@@ -1608,6 +1616,23 @@ test("radar: quick taps go straight to the time asked for, and end 24 hours back
   while (!p.$("echoPrev").disabled) p.$("echoPrev").click();
   await p.until(() => taken(p) === "12/23 12:10 觀測 最新是 12:00");
   assert.equal(p.$("echoNext").disabled, false);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("radar: the menu keeps the townships in one row, with the county where two have the same name", async () => {
+  const picks = [["新竹市", "東區"], ["嘉義市", "東區"], ["桃園市", "中壢區"], ["宜蘭縣", "蘇澳鎮"]];
+  // The radars see nothing north of 24.7 N
+  const p = await openLab({ local: { wxLab: picks }, answer: labRadar((lon, lat) => (lat > 24.7 ? -999 : -99)) });
+  await p.until(() => /位置權限/.test(caption(p)));
+  assert.deepEqual(areas(p), ["所在地", "全臺*", "新竹東區", "嘉義東區", "中壢", "蘇澳"]);
+  assert.equal(p.$("echoPick").children.length, 3);
+  area(p, "中壢");
+  assert.equal(caption(p), "中壢區 20×20 公里：沒有雷達資料", "no data is not 0");
+  area(p, "全臺");
+  assert.equal(caption(p), "全臺：最大 0 dBZ。灰色是沒有雷達資料的地方。");
+  area(p, "中壢");
+  assert.deepEqual(areas(p).filter((x) => x.endsWith("*")), ["中壢*"], "the same township again");
   assert.deepEqual(p.errors, []);
   p.close();
 });
