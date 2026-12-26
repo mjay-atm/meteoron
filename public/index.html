@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0f1a24">
 <title>metéōron</title>
-<meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或按定位，入口有預報、觀測與研究三張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和各鄉鎮市區的地圖預報，觀測頁有測站地圖、測站讀數與歷史曲線，以及全台測站格子；研究頁（/lab）自選多個行政區，比較未來一週的風勢、降雨與溫度。像手機天氣 App 的單頁。">
+<meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或按定位，入口有預報、觀測與研究三張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和各鄉鎮市區的地圖預報，觀測頁有測站地圖、測站讀數與歷史曲線，以及全台測站格子；研究頁（/lab）有附近、全臺和自選行政區的雷達回波圖，並比較多個行政區未來一週的風勢、降雨與溫度。像手機天氣 App 的單頁。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -268,6 +268,23 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #labTags{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 #labDone{width:100%;height:44px;margin-top:12px;border:0;border-radius:12px;background:var(--acc);color:#0b1520;font-weight:700}
 #labStat{margin:10px 0 0}
+/* Radar echoes: a square map, so its height is known before the data arrives */
+#labEcho h2,#labBox h2{align-items:center;gap:8px;margin:0;white-space:nowrap}
+#echoPick{flex-wrap:wrap;margin:6px 0 8px}
+#echoPick button{flex:none;padding:0 11px;font-size:14px}
+#echoPick small{margin-right:2px;font-size:11px;font-weight:400}
+#labEcho .mhd{margin:0 0 6px;min-height:42px}
+#echoCap b{color:var(--ink)}
+#echoCap b:first-child{font-size:15px}
+#echoCap span{white-space:nowrap}
+#echoMap{display:block;width:min(100%,72vh);aspect-ratio:1;margin:0 auto;border-radius:14px;background:#0a121a}
+#echoMap.wait{opacity:.4}
+#echoLeg{display:block;width:min(100%,72vh);margin:8px auto 14px;font-size:11px;font-variant-numeric:tabular-nums}
+#echoLeg i{display:block}
+#echoLeg div{position:relative;height:17px}
+#echoLeg span{position:absolute;transform:translateX(-50%)}
+#echoLeg span:first-child{transform:none}
+#echoLeg span:last-child{right:0;transform:none}
 /* The time axis stays in view while the charts scroll under it */
 #labBar{position:sticky;top:0;z-index:2;margin:4px -16px 0;padding:4px 16px 0;background:var(--bg);border-bottom:1px solid var(--line)}
 #labBar .mhd{margin:0;min-height:44px}
@@ -278,7 +295,6 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #labBar text{fill:var(--soft);font-size:11px}
 #labBar text.d{fill:var(--ink);font-size:13px;font-weight:700}
 .lh{display:flex;align-items:center;gap:8px;min-height:36px;margin:10px 0 2px}
-#labBox h2{align-items:center;gap:8px;margin:0;white-space:nowrap}
 .lh .chips button{padding:0 9px}
 #labBox h2 small{font-size:13px}
 #labBox .hi{color:#f0a35a}
@@ -440,6 +456,16 @@ footer p{margin:0 0 6px}
     <div id="labMore" hidden><p class="cap" id="labHint">先選縣市，再點行政區（可多選）。</p><select id="labCty" aria-label="選擇縣市"></select>
       <div class="chips" id="labTowns" role="group" aria-label="選擇行政區，可以多選"></div><div class="tags" id="labTags" role="group" aria-label="已選的行政區"></div>
       <button class="btn" id="labDone" type="button">完成</button></div>
+    <section id="labEcho">
+      <div class="lh"><h2>雷達回波</h2><button class="tip" id="echoTip" type="button" data-tip="echo" aria-label="雷達回波圖的說明" aria-expanded="false" aria-controls="tip-echo"></button></div>
+      <div class="tipX" id="tip-echo" hidden><p><b>dBZ</b> 是回波強度，通常越大雨越強，但不是地面雨量。</p><p>一格約 1.3 公里，每 10 分鐘更新，顏色和氣象署的雷達圖相同；沒有上色是沒有 0 dBZ 以上的回波。</p><p>‹ 和 › 每次移動 10 分鐘，最早到 24 小時前；↻ 回到最新。</p></div>
+      <div class="chips" id="echoPick" role="group" aria-label="雷達回波圖的範圍"></div>
+      <div class="mhd"><p class="cap" id="echoCap" role="status"></p>
+        <button class="btn" id="echoPrev" type="button" aria-label="雷達回波往前 10 分鐘">‹</button>
+        <button class="btn" id="echoNext" type="button" aria-label="雷達回波往後 10 分鐘">›</button></div>
+      <canvas id="echoMap" role="img" aria-label="雷達回波圖"></canvas>
+      <div class="legend" id="echoLeg" aria-hidden="true"></div>
+    </section>
     <p class="status" id="labStat" role="status"></p>
     <div id="labCharts" hidden>
       <div id="labBar"><div class="mhd"><p class="cap" id="labCap" aria-live="polite"></p>
@@ -452,8 +478,8 @@ footer p{margin:0 0 6px}
 
   <footer>
     <p id="srcBar" hidden>資料來源：中央氣象署開放資料平臺<button class="tip" id="srcTip" type="button" data-tip="src" aria-label="資料來源和位置的說明" aria-expanded="false" aria-controls="tip-src"></button></p>
-    <div id="tip-src"><p>資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、定量降水預報圖（F-C0035-015、-017、-023、-024）、未來 1 小時雷達降雨預報（F-B0046-001，搭配 O-B0045-001）、颱風警報期間 6 小時定量降水預報（F-C0041）、數值預報模式的雨量（3 公里區域模式 M-A0064、全球模式 M-A0060）、氣象站觀測（O-A0001-001、O-A0003-001、雨量 O-A0002-001）、有人氣象站過去 30 天觀測（C-B0024-001）、天氣警特報（W-C0033-001 到 -006，含低溫特報和高溫資訊）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。</p>
-    <p>你的座標只在瀏覽器裡用來找你所在的縣市、鄉鎮和最近的測站，不會傳出去；找到或你選的縣市、鄉鎮和測站會送到本站的資料服務取得天氣資料，縣市和鄉鎮也會記在這台裝置上。</p></div>
+    <div id="tip-src"><p>資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、定量降水預報圖（F-C0035-015、-017、-023、-024）、未來 1 小時雷達降雨預報（F-B0046-001，搭配 O-B0045-001）、颱風警報期間 6 小時定量降水預報（F-C0041）、數值預報模式的雨量（3 公里區域模式 M-A0064、全球模式 M-A0060）、雷達整合回波（O-A0059-001）、氣象站觀測（O-A0001-001、O-A0003-001、雨量 O-A0002-001）、有人氣象站過去 30 天觀測（C-B0024-001）、天氣警特報（W-C0033-001 到 -006，含低溫特報和高溫資訊）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。</p>
+    <p>你的座標只在瀏覽器裡用來找你所在的縣市、鄉鎮和最近的測站，以及決定雷達回波圖的範圍，不會傳出去；找到或你選的縣市、鄉鎮和測站會送到本站的資料服務取得天氣資料，縣市和鄉鎮也會記在這台裝置上。</p></div>
   </footer>
 </div>
 <script>
@@ -683,19 +709,19 @@ const stationFor = m => findStation(m).catch(() => null);
 const soon = p => Promise.race([p, new Promise(r => setTimeout(r, 8000, null))]);
 const kmTxt = km => (km < 9.95 ? Math.max(km, .1).toFixed(1) : String(Math.round(km)));
 
+/* My position, [lat, lon]; rejects with the reason, in words for the page */
+const position = () => new Promise((ok, no) => {
+  if (!('geolocation' in navigator)) return no('這個瀏覽器不提供位置');
+  const timer = setTimeout(() => no('沒有取得位置'), 15000);
+  try {
+    navigator.geolocation.getCurrentPosition(p => { clearTimeout(timer); ok([p.coords.latitude, p.coords.longitude]); },
+      err => { clearTimeout(timer); no(err && err.code === 1 ? '沒有拿到位置權限' : '沒有取得位置'); }, {timeout:12000, maximumAge:600000});
+  } catch(e) { clearTimeout(timer); no('這個頁面不允許定位'); }
+});
 function locate(){
   const msg = $('stat');
-  if (!('geolocation' in navigator)) { msg.textContent = '這個瀏覽器不提供位置，請用選單選縣市'; return; }
   msg.textContent = '正在請求你的位置…';
-  let done = false;
-  const fail = t => { if (done) return; done = true; msg.textContent = t; };
-  const timer = setTimeout(() => fail('沒有取得位置，請用選單選縣市'), 15000);
-  try {
-    navigator.geolocation.getCurrentPosition(p => {
-      if (done) return; done = true; clearTimeout(timer);
-      goTo([p.coords.latitude, p.coords.longitude]);
-    }, err => { clearTimeout(timer); fail(err && err.code === 1 ? '沒有拿到位置權限，請用選單選縣市' : '沒有取得位置，請用選單選縣市'); }, {timeout:12000, maximumAge:600000});
-  } catch(e) { clearTimeout(timer); fail('這個頁面不允許定位，請用選單選縣市'); }
+  position().then(goTo, why => { msg.textContent = `${why}，請用選單選縣市`; });
 }
 /* Move to the place at a position, with the station nearest to it */
 async function goTo(at){
@@ -730,7 +756,7 @@ $('again').addEventListener('click', () => { checkVersion(); refresh(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   checkVersion();
-  if (st.view === 'lab') { loadLab(); drawLab(); } else if (OV && oldData(loadedAt)) refresh();
+  if (st.view === 'lab') { loadLab(); drawLab(); loadEcho(); } else if (OV && oldData(loadedAt)) refresh();
 });
 /* Loaded more than 10 minutes ago or before midnight, so that 今天 and 明天 match the date */
 const oldData = at => Date.now() - at > 10*60e3 || dayDiff(new Date(at).toISOString()) !== 0;
@@ -1898,7 +1924,7 @@ let labMore = false, labC = '', labShown = '';      // picker: open, its county,
 let labSel = null, labHeld = null;   // start of the marked period (ms); the one a mouse click holds while the pointer moves
 let labGeo = null;                   // what is drawn: { rows, T: its periods, X: ms -> px, scales }
 let labRain = 'week';                // what the rain section shows: hour, week or pop; not remembered
-const labTips = new Set();           // open info panels: ws, rain, src; not remembered
+const labTips = new Set();           // open info panels: echo, ws, rain, src; not remembered
 const LAB = new Map();               // county -> { fc: /api/towns, rain: /api/rain with the week, fcErr, rainErr, at: when asked for, left: answers to come }
 let labOpened = false;
 function openLab(){
@@ -1911,6 +1937,7 @@ function openLab(){
   }
   loadLab();
   render();
+  openEcho();
 }
 function loadLab(again = false){
   for (const c of new Set(labList.map(x => x[0]))) {
@@ -1926,13 +1953,13 @@ function loadLab(again = false){
     }
   }
 }
-$('labAgain').addEventListener('click', () => { checkVersion(); loadLab(true); drawLab(); });
+$('labAgain').addEventListener('click', () => { checkVersion(); loadLab(true); drawLab(); loadEcho(true); });
 
 /* Picker */
 function setLab(list){
   labList = list;
   try { localStorage.setItem('wxLab', JSON.stringify(list)); } catch(e) {}
-  loadLab(); drawLab();
+  loadLab(); drawLab(); drawEcho();
 }
 const without = (c, n) => labList.filter(x => x[0] !== c || x[1] !== n);
 /* The short name of a picked township; c: its county (臺北), only where another picked one has the same short name */
@@ -2161,8 +2188,8 @@ function labHead(C, rows){
   return `<div class="lh"><h2>${C.n}${C.sub ? ` <small>${C.sub}</small>` : ''}</h2>${pick}${tip ? `<button class="tip" type="button" data-tip="${C.k}" aria-label="${C.n}圖的說明" aria-expanded="${open}" aria-controls="tip-${C.k}">${INFO_ICON}</button>` : ''}</div>`
     + (tip ? `<div class="tipX" id="tip-${C.k}"${open ? '' : ' hidden'}>${tip}</div>` : '') + note;
 }
-$('srcTip').innerHTML = INFO_ICON;
-for (const id of ['labBox', 'srcBar']) $(id).addEventListener('click', e => {
+$('srcTip').innerHTML = $('echoTip').innerHTML = INFO_ICON;
+for (const id of ['labEcho', 'labBox', 'srcBar']) $(id).addEventListener('click', e => {
   const b = e.target.closest('.tip'); if (!b) return;
   const x = $(b.getAttribute('aria-controls')), open = x.hidden;
   x.hidden = !open; b.setAttribute('aria-expanded', String(open));
@@ -2210,7 +2237,239 @@ $('labBox').addEventListener('pointermove', e => {
 $('labBox').addEventListener('pointerup', e => { if (e.pointerType !== 'mouse' && labTap !== null) markLab(labTap = null); });
 $('labBox').addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && labHeld === null) markLab(null); });
 let labW = 0;
-window.addEventListener('resize', () => { const w = $('labBox').clientWidth; if (st.view === 'lab' && w && w !== labW) { labW = w; drawLab(); } });
+window.addEventListener('resize', () => { const w = $('labBox').clientWidth; if (st.view === 'lab' && w && w !== labW) { labW = w; drawLab(); drawEcho(); } });
+
+/* ---------- Radar echoes on the research page (/api/radar) ----------
+   The whole grid is loaded, and the outlines of all counties, so changing the area is instant and my position decides only what is drawn, on this device.
+   Earlier times are loaded one by one, when they are asked for. The time written is always that of the picture. */
+/* CWA's colours by dBZ; between two of these they change evenly. Everything over 66 has the last one. */
+const ECHO_COLOURS = [[0,0,255,255],[14,0,0,255],[15,0,255,0],[20,0,200,0],[25,0,150,0],[30,255,255,0],[35,255,200,0],[40,255,120,0],[45,255,0,0],[50,200,0,0],[55,150,0,0],[60,255,0,255],[65,150,0,255],[66,255,255,255]];
+const echoRgb = v => {
+  const j = Math.max(1, ECHO_COLOURS.findIndex(c => c[0] >= v)), a = ECHO_COLOURS[j-1], b = ECHO_COLOURS[j], k = (v - a[0]) / (b[0] - a[0]);
+  return [1, 2, 3].map(i => Math.floor(a[i] + (b[i] - a[i]) * k + 1e-9));
+};
+const ECHO_TOP = 66, NEAR_KM = 20, ALL = { at: [24.1, 120.35], r: 270 };      // an area is a square: at, its middle; r, half of its side in km
+const latKm = 110.6, lonKm = lat => 111.3 * Math.cos(lat * Math.PI / 180);      // km per degree
+const ECHO_STEP = 10*60e3, ECHO_BACK = 24*36e5;      // between two times; how far back from now
+let echo = null;             // what the map shows: /api/radar with v as numbers (dBZ, -1 no echo, -2 no data) and img, its picture; v is null when CWA has none for that time
+let echoNew = null;          // the latest /api/radar, as sent
+let echoErr = '', echoAt = 0, echoBusy = false;      // echoAt: when the latest was asked for
+let echoGoal = 0, echoStep = 0, echoLost = 0;      // times in ms: the one asked for with the arrows (0: the latest), the one being loaded, the last one that failed
+const FRAMES = new Map();    // time in ms -> /api/radar of a past time, as sent
+let echoView = 'me';         // what the map shows: me, all, or a picked township as "county|name"; not remembered
+let echoMe = null, echoNote = '';      // my position; why the map does not show it
+let echoGeoErr = false;
+const SHAPES = new Map();    // county -> its outlines, ready to draw: [{ p, towns, land, border }], one for each position and scale used in its file
+
+/* Values from the packed text: a character for the value, then how often it repeats when that is more than once; see src/echo.js */
+function unpackEcho(text, n){
+  const v = new Int8Array(n);
+  for (let i = 0, k = 0; i < text.length;) {
+    const x = text.charCodeAt(i++) - 60;
+    let run = 0;
+    for (let d; (d = text.charCodeAt(i) - 48) >= 0 && d < 10; i++) run = run * 10 + d;
+    v.fill(x, k, k += run || 1);
+  }
+  return v;
+}
+/* One pixel per grid point, north up; clear where there is no echo and grey where there is no data */
+function echoImage({ nx, ny, v }){
+  const cv = document.createElement('canvas'); cv.width = nx; cv.height = ny;
+  const c = cv.getContext('2d'), img = c.createImageData(nx, ny), px = new Uint32Array(img.data.buffer);
+  const [none, ...colours] = [[70, 84, 98], ...Array.from({ length: ECHO_TOP + 1 }, (_, x) => echoRgb(x))].map(([r, g, b]) => (255 << 24 | b << 16 | g << 8 | r) >>> 0);
+  v.forEach((x, k) => { if (x !== -1) px[(ny - 1 - Math.floor(k / nx)) * nx + k % nx] = x < 0 ? none : colours[x]; });
+  c.putImageData(img, 0, 0);
+  return cv;
+}
+/* A county's border is made of the sides that only one of its townships has */
+function countyShapes(g){
+  return [...new Set(g.towns.map(t => t.p || g.p))].map(p => {
+    const towns = g.towns.filter(t => (t.p || g.p) === p), sides = new Map();
+    for (const pts of towns.flatMap(t => rings(t.d))) pts.forEach((b, i) => {
+      const a = pts.at(i - 1), key = [a, b].map(String).sort().join();
+      if (sides.has(key)) sides.delete(key); else sides.set(key, `M${a}L${b}`);
+    });
+    return { p, towns, land: new Path2D(towns.map(t => t.d).join('')), border: new Path2D([...sides.values()].join('')) };
+  });
+}
+let echoDue = 0;
+const drawEchoSoon = () => { echoDue ||= requestAnimationFrame(() => { echoDue = 0; if (st.view === 'lab') drawEcho(); }); };
+function loadShapes(){
+  echoGeoErr = false;
+  for (const c of ORDER) if (!SHAPES.has(c)) loadGeo(c).then(g => { SHAPES.set(c, countyShapes(g)); }, () => { echoGeoErr = true; }).then(drawEchoSoon);
+}
+const echoMs = d => Date.parse(d.time);
+/* Asked for again after 5 minutes when the page is shown again, or with ↻, which also goes back to the latest; where I am is then looked up again too */
+function loadEcho(again = false){
+  loadShapes();
+  if (echoMe && echoView === 'me') findMe();
+  if (again) { echoGoal = echoLost = 0; for (const [t, d] of FRAMES) if (!d.v) FRAMES.delete(t); }      // a missing time may have come since
+  if (!echoBusy && (again || Date.now() - echoAt > 5*60e3)) {
+    echoBusy = true; echoAt = Date.now();
+    api('/api/radar').then(d => { if (echoNew) FRAMES.set(echoMs(echoNew), echoNew); echoNew = d; echoErr = ''; }, e => { echoErr = e.message; echoAt = 0; })
+      .then(() => { echoBusy = false; seekEcho(); });
+  }
+  seekEcho();
+}
+/* Shows the time asked for once it is here; until then the last picture stays, with its own time */
+function seekEcho(){
+  if (echoNew) {
+    if (echoGoal >= echoMs(echoNew) || echoGoal < Date.now() - ECHO_BACK) echoGoal = 0;
+    const d = echoGoal ? FRAMES.get(echoGoal) : echoNew;
+    if (!d) loadFrame(echoGoal);
+    else if (!echo || echo.time !== d.time) { echo = { ...d, v: d.v && unpackEcho(d.v, d.nx * d.ny) }; if (echo.v) echo.img = echoImage(echo); }
+  }
+  if (st.view === 'lab') drawEcho();
+}
+/* One time after the other, so quick taps skip those in between. A time that failed is asked for again only by a tap. */
+function loadFrame(t){
+  if (echoStep || t < Date.now() - ECHO_BACK || FRAMES.has(t)) return;
+  echoStep = t;
+  api(`/api/radar?time=${encodeURIComponent(new Date(t + 8*36e5).toISOString().slice(0, 19) + '+08:00')}`)
+    .then(d => { FRAMES.set(t, d); return true; }, () => { if (echoGoal === t) { echoLost = t; echoGoal = echoMs(echo); } })
+    .then(ok => { echoStep = 0; seekEcho(); if (ok) frameAhead(); });
+}
+/* The time before the one shown, for the next tap */
+const frameAhead = () => { if (FRAMES.has(echoGoal)) loadFrame(echoGoal - ECHO_STEP); };
+const stepEcho = d => { echoGoal = (echoGoal || echoMs(echoNew)) + d * ECHO_STEP; echoLost = 0; seekEcho(); frameAhead(); };
+$('echoPrev').addEventListener('click', () => stepEcho(-1));
+$('echoNext').addEventListener('click', () => stepEcho(1));
+/* The first look at my position is asked for when the page opens, as the map starts there */
+let echoOpened = false;
+function openEcho(){
+  if (!echoOpened) { echoOpened = true; echoMe = me && me.at || null; if (!echoMe) findMe(); }
+  loadEcho();
+}
+function findMe(){
+  position().then(at => { echoMe = at; if (echoView === 'me') echoNote = ''; }, why => {
+    if (!echoMe) offMe(`${why}，先顯示全臺。允許定位後再按「所在地」。`);
+    else if (echoView === 'me') echoNote = `${why}，沿用先前的位置。`;
+  }).then(drawEchoSoon);
+}
+/* All of Taiwan instead of where I am, unless another area was picked meanwhile */
+function offMe(why){ if (echoView === 'me') { echoView = 'all'; echoNote = why; } }
+$('echoPick').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  echoView = b.dataset.v; echoNote = '';
+  if (echoView === 'me') findMe();
+  if (echoGeoErr) loadShapes();
+  drawEcho(); [...$('echoPick').children].find(b => b.dataset.v === echoView).focus({ preventScroll: true });
+});
+/* The square around a township, at least 20 km wide, as a grid cell is over 1 km; null until its outline is here */
+function townArea(c, n){
+  for (const { p, towns } of SHAPES.get(c) || []) {
+    const t = towns.find(t => t.n === n); if (!t) continue;
+    const [x0, y0, x1, y1] = bounds([t]), lat = ((y0 + y1) / 2 - p[3]) / p[2];
+    return { at: [lat, ((x0 + x1) / 2 - p[1]) / p[0]], r: Math.max(10, (x1 - x0) / p[0] * lonKm(lat) * .57, (y0 - y1) / p[2] * latKm * .57) };
+  }
+  return null;
+}
+/* The grid points in an area: [first column, first row, last column, last row] */
+function echoCells({ at: [lat, lon], r }){
+  const { lon: x0, lat: y0, step, nx, ny } = echo, w = r / lonKm(lat), h = r / latKm;
+  return [Math.max(0, Math.ceil((lon - w - x0) / step)), Math.max(0, Math.ceil((lat - h - y0) / step)), Math.min(nx - 1, Math.floor((lon + w - x0) / step)), Math.min(ny - 1, Math.floor((lat + h - y0) / step))];
+}
+/* The strongest echo in an area: -1 without any; and the shares of the area with and without data */
+function echoIn(area){
+  const [i0, j0, i1, j1] = echoCells(area); let most = -2, none = 0, some = 0;
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = echo.v[j * echo.nx + i]; if (x > most) most = x; if (x === -2) none++; else some++; }
+  return { most, none, some };
+}
+/* Written only when it changes, so a button keeps its focus and screen readers do not repeat the line */
+const PUT = {};
+const putHtml = (id, html) => { if (PUT[id] !== html) $(id).innerHTML = PUT[id] = html; };
+function drawEcho(){
+  if (echoView.includes('|') && !labList.some(x => x.join('|') === echoView)) { echoView = echoMe ? 'me' : 'all'; echoNote = ''; }      // its township was taken off the list
+  const last = !!echo && !!echoNew && echo.time === echoNew.time;
+  if (last && echoView === 'me' && echoMe && !echoIn({ at: echoMe, r: NEAR_KM }).some) offMe('你的位置附近沒有雷達資料，先顯示全臺。');
+  const picks = [['me', '所在地'], ['all', '全臺'], ...labList.map(x => { const { c, n } = labName(x); return [x.join('|'), (c ? `<small>${esc(c)}</small>` : '') + esc(n)]; })];
+  putHtml('echoPick', picks.map(([v, name]) => `<button type="button" data-v="${esc(v)}" class="${v === echoView ? 'on' : ''}" aria-pressed="${v === echoView}">${name}</button>`).join(''));
+  if (!$('echoLeg').firstChild) {
+    const at = v => `${(v / ECHO_TOP * 100).toFixed(1)}%`;
+    $('echoLeg').innerHTML = `<i style="background:linear-gradient(90deg,${ECHO_COLOURS.slice(0, -1).map(([v]) => `rgb(${echoRgb(v)}) ${at(v)}`).join()})"></i><div>${[0, 10, 20, 30, 40, 50, 60].map(v => `<span style="left:${at(v)}">${v}</span>`).join('')}<span>dBZ</span></div>`;
+  }
+
+  const [c, n] = echoView.split('|'), own = echoView === 'me' ? echoMe && { at: echoMe, r: NEAR_KM } : n && townArea(c, n), area = own || ALL, wide = area === ALL;
+  const got = echo && echo.v && echoIn(area), side = Math.round(2 * area.r), name = echoView === 'me' && own ? '所在地周圍' : own ? n : '全臺';
+  const seen = !got ? echo ? '沒有雷達資料' : '' : got.most < 0 ? '沒有 0 dBZ 以上的回波' : `圖中最強 ${got.most} dBZ${got.most === ECHO_TOP ? ' 以上' : ''}`, old = last ? (Date.now() - echoMs(echo)) / 60e3 : 0;
+  const notes = [echoNote,
+    echoErr && `雷達回波暫時抓不到：${echoErr.replace(/。$/, '')}。`,
+    echoGeoErr && '部分界線暫時載不到，請按 ↻ 再試。',
+    !own && echoView === 'me' && '正在取得你的位置，先顯示全臺。',
+    !own && n && !echoGeoErr && '界線載入中，先顯示全臺。',
+    old > 30 && `這是約 ${old < 90 ? Math.round(old / 10) * 10 + ' 分鐘' : Math.round(old / 60) + ' 小時'}前的回波。`,
+    got && got.none && '灰色是沒有雷達資料的地方。'].filter(Boolean);
+  /* A time with its date when it is not of today; beside the time shown, only when it is of another day */
+  const shown = echo && echoMs(echo), newest = echo && echoMs(echoNew), goal = echoGoal || newest;
+  const clock = (t, beside) => { const iso = new Date(t).toISOString(), same = beside && dkey(iso) === dkey(new Date(beside).toISOString()); return `${dayDiff(iso) && !same ? md(iso) + ' ' : ''}${hm(iso)}`; };
+  const when = echo ? `${clock(shown)} 觀測` : '';
+  const state = !echo ? '' : goal !== shown ? `正在載入 ${clock(goal, shown)}…` : echoLost ? `${clock(echoLost, shown)} 暫時抓不到，請再按一次` : last ? '最新' : `最新是 ${clock(newest, shown)}`;
+  putHtml('echoCap', (echo ? `<b>${when}</b> <span>${state}</span><br>` : '') + (seen ? `${esc(name)}${wide ? '' : ` ${side}×${side} 公里`}：<b>${seen}</b>` : echoErr ? '' : '載入中…') + (notes.length ? `${seen ? '。' : ''}${esc(notes.join(''))}` : ''));
+  $('echoPrev').disabled = !echo || goal - ECHO_STEP < Date.now() - ECHO_BACK; $('echoNext').disabled = !echo || goal >= newest;
+  $('echoMap').classList.toggle('wait', !echo || !echo.v);
+  $('echoMap').setAttribute('aria-label', `雷達回波圖，${name}${seen ? `，${when}，${seen}` : ''}`);
+  paintEcho(area, wide, own && n ? echoView : '');
+}
+const ECHO_FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';
+function paintEcho(area, wide, chosen){
+  const cv = $('echoMap'), css = cv.clientWidth || 358, u = Math.min(window.devicePixelRatio || 1, 3), S = Math.round(css * u), c = cv.getContext('2d');
+  if (cv.width !== S) cv.width = cv.height = S;
+  const { at: [lat0, lon0], r } = area, km = S / (2*r), kx = km * lonKm(lat0), ky = km * latKm, X = lon => S/2 + (lon - lon0) * kx, Y = lat => S/2 - (lat - lat0) * ky;
+  const plain = () => c.setTransform(1, 0, 0, 1, 0, 0);
+  /* From here on, coordinates are those of an outline file; returns the pixels per unit */
+  const inFile = ([px, x0, py, y0]) => { c.setTransform(kx / px, 0, 0, -ky / py, X(-x0 / px), Y(-y0 / py)); return kx / px; };
+  const w = r / lonKm(lat0), h = r / latKm;
+  const near = [...SHAPES].filter(([n]) => { const [a, b, x, y] = GEO_BOX[n]; return x > lon0 - w && a < lon0 + w && y > lat0 - h && b < lat0 + h; }).flatMap(([county, list]) => list.map(s => ({ ...s, county })));
+  c.lineJoin = c.lineCap = 'round';
+  plain(); c.fillStyle = '#0a121a'; c.fillRect(0, 0, S, S);
+  /* The counties' outlines are simplified one by one; the wide line closes the gaps between them */
+  c.fillStyle = c.strokeStyle = '#22323f';
+  for (const s of near) { const f = inFile(s.p); c.lineWidth = .35 * km / f; c.fill(s.land, 'evenodd'); c.stroke(s.border); }
+  plain();
+  if (echo && echo.v) {
+    const { lon, lat, step, nx, ny, img } = echo, [i0, j0, i1, j1] = echoCells({ at: area.at, r: r + 3 }), W = i1 - i0 + 1, H = j1 - j0 + 1;
+    c.imageSmoothingEnabled = false;      // each grid point as it is, not blended with those around it
+    if (W > 0 && H > 0) c.drawImage(img, i0, ny - 1 - j1, W, H, X(lon + (i0 - .5) * step), Y(lat + (j1 + .5) * step), W * step * kx, H * step * ky);
+  }
+  const line = (s, path, colour, width) => { c.lineWidth = width * u / inFile(s.p); c.strokeStyle = colour; c.stroke(path); };
+  if (!wide) for (const s of near) line(s, s.land, 'rgba(230,238,245,.38)', .8);
+  for (const s of near) line(s, s.border, 'rgba(230,238,245,.75)', wide ? .7 : 1.3);
+  const mine = near.flatMap(s => s.towns.map(t => ({ s, t, id: `${s.county}|${t.n}` })));
+  for (const { s, t, id } of mine) if (id === chosen) { const p = new Path2D(t.d); line(s, p, '#0a121a', 4.4); line(s, p, '#fff', 2.2); }
+
+  /* Names: all of Taiwan has those of the picked townships, a closer look has all. The chosen and larger ones go first, and one that would cover another
+     or the pin moves aside, on a closer look only within its own township, or is left out. */
+  plain();
+  const size = (wide ? 12 : 13) * u, taken = [];
+  c.font = `600 ${size}px ${ECHO_FONT}`; c.textBaseline = 'middle'; c.textAlign = 'center';
+  const free = b => b[0] > 0 && b[1] > 0 && b[2] < S && b[3] < S && !taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
+  const write = (txt, x, y) => { c.lineWidth = 3 * u; c.strokeStyle = 'rgba(10,20,30,.8)'; c.strokeText(txt, x, y); c.fillStyle = '#fff'; c.fillText(txt, x, y); };
+  const spot = (x, y, d, colour) => { c.beginPath(); c.arc(x, y, d * u, 0, 2 * Math.PI); c.fillStyle = colour; c.fill(); c.lineWidth = 1.6 * u; c.strokeStyle = '#fff'; c.stroke(); taken.push([x - d*u, y - d*u, x + d*u, y + d*u]); };
+  /* The pin of the 定位 button with its tip at my position; white, as every other bright colour can be an echo */
+  const pin = (x, y, f) => {
+    c.setTransform(f * u, 0, 0, f * u, x - 12 * f * u, y - 21.5 * f * u);
+    const p = new Path2D('M12 21.5s-7.5-6-7.5-11.8a7.5 7.5 0 0 1 15 0c0 5.8-7.5 11.8-7.5 11.8z'); c.lineWidth = 5; c.strokeStyle = '#0b1520'; c.stroke(p); c.fillStyle = '#fff'; c.fill(p);
+    c.beginPath(); c.arc(12, 9.7, 2.8, 0, 2 * Math.PI); c.fillStyle = '#0b1520'; c.fill(); plain();
+    taken.push([x - 9 * f * u, y - 21 * f * u, x + 9 * f * u, y]);
+  };
+  /* Scale */
+  const len = [100, 50, 20, 10, 5, 2].find(v => v <= r * .6), x1 = 12 * u, y1 = S - 12 * u;
+  c.lineWidth = 2 * u; c.strokeStyle = '#fff'; c.beginPath(); c.moveTo(x1, y1 - 4*u); c.lineTo(x1, y1); c.lineTo(x1 + len * km, y1); c.lineTo(x1 + len * km, y1 - 4*u); c.stroke();
+  write(`${len} km`, x1 + len * km / 2, y1 - 10*u);
+  taken.push([0, y1 - 20*u, x1 + len * km + 6*u, S]);
+  if (echoMe) { const x = X(echoMe[1]), y = Y(echoMe[0]); if (x > 0 && y > 0 && x < S && y < S) pin(x, y, wide ? .75 : 1.1); }
+  const names = mine.filter(m => !wide || labList.some(x => x.join('|') === m.id)).map(m => ({ ...m, x: X((m.t.x - m.s.p[1]) / m.s.p[0]), y: Y((m.t.y - m.s.p[3]) / m.s.p[2]), size: m.t.r / m.s.p[0] }))
+    .sort((a, b) => (b.id === chosen) - (a.id === chosen) || b.size - a.size);
+  if (wide) for (const m of names) spot(m.x, m.y, 2.5, '#0b1520');
+  for (const { s, t, x, y } of names) {
+    const { c: county, n: short } = wide ? labName([s.county, t.n]) : { c: '', n: townShort(t.n) }, txt = county + short, half = c.measureText(txt).width / 2 + 2*u, tall = size * .6;
+    const dx = half + (wide ? 5 : 12) * u, dy = tall + (wide ? 6 : 9) * u, own = wide || new Path2D(t.d);
+    const inside = (a, b) => { inFile(s.p); const yes = c.isPointInPath(own, a, b, 'evenodd'); plain(); return yes; };
+    const at = [...(wide ? [] : [[0, 0]]), [dx, 0], [-dx, 0], [0, dy], [0, -dy], ...(wide ? [] : [[0, 2*dy], [0, -2*dy]])].map(([a, b]) => [x + a, y + b])
+      .find(([a, b]) => free([a - half, b - tall, a + half, b + tall]) && (wide || inside(a, b)));
+    if (at) { taken.push([at[0] - half, at[1] - tall, at[0] + half, at[1] + tall]); write(txt, ...at); }
+  }
+}
 
 /* ---------- Startup ---------- */
 const saved = store.get();

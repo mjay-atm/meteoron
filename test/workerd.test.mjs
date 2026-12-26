@@ -106,3 +106,32 @@ test("workerd: /api/rain?week=1 reads both models", { skip: miniflare ? false : 
     await mf.dispose();
   }
 });
+
+test("workerd: /api/radar reads CWA's radar grid, all 811,401 points of it, the latest and a past one", { skip: miniflare ? false : "miniflare is not available" }, async () => {
+  const nx = 921, ny = 881, value = (k) => (k % nx < 100 ? "-9.990E+02" : k % 7 ? "-9.900E+01" : (k % 60).toExponential(3).toUpperCase());
+  const last = Math.floor(Date.now() / 6e5) * 6e5, past = tw(last - HOUR), content = Array.from({ length: nx * ny }, (_, k) => value(k)).join(",");
+  const parameterSet = { StartPointLongitude: "115.0", StartPointLatitude: "18.0", GridResolution: "0.0125", DateTime: tw(last), GridDimensionX: String(nx), GridDimensionY: String(ny), Reflectivity: "dBZ" };
+  const file = JSON.stringify({ cwaopendata: { dataset: { datasetInfo: { parameterSet }, contents: { contentDescription: "雷達", content } } } });
+  // The history API has the same file as XML
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><cwaopendata xmlns="urn:cwa:gov:tw:cwacommon:0.1"><dataset><datasetInfo><parameterSet>${Object.entries({ ...parameterSet, DateTime: past }).map(([k, v]) => `<${k}>${v}</${k}>`).join("")}</parameterSet></datasetInfo><contents><contentDescription>雷達</contentDescription><content>${content}</content></contents></dataset></cwaopendata>`;
+  const mf = start((url, Response) => {
+    if (url.host === "storage.example") return new Response(xml);
+    if (url.pathname.endsWith(`/getData/O-A0059-001/${past.slice(0, 19).replace(/[-T:]/g, "/")}`)) return new Response(null, { status: 302, headers: { Location: "https://storage.example/past.xml" } });
+    return url.pathname.endsWith("/O-A0059-001.json") ? new Response(file, { headers: { ETag: '"a"' } }) : new Response("", { status: 404 });
+  });
+  try {
+    const get = async (query) => {
+      const res = await mf.dispatchFetch(`http://localhost/api/radar${query}`, { headers: { "Sec-Fetch-Site": "same-origin" } });
+      assert.equal(res.status, 200, query);
+      return res.json();
+    };
+    const d = await get("");
+    assert.deepEqual([d.time, d.nx, d.ny, [...d.v.matchAll(/\D(\d*)/g)].reduce((n, m) => n + (+m[1] || 1), 0)], [tw(last), nx, ny, nx * ny]);
+    assert.ok(d.v.startsWith(":100"));
+    const before = await get(`?time=${encodeURIComponent(past)}`);
+    assert.deepEqual([before.time, before.v === d.v], [past, true]);
+    assert.deepEqual((({ time, v }) => [time, v])(await get(`?time=${encodeURIComponent(tw(last - 2 * HOUR))}`)), [tw(last - 2 * HOUR), null], "no file for that time");
+  } finally {
+    await mf.dispose();
+  }
+});
