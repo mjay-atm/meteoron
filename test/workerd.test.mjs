@@ -1,12 +1,14 @@
 // Runs the Worker in Cloudflare's own runtime (workerd, installed with wrangler) to check what Node cannot:
-// the Durable Object bindings, their storage, the cron handler, the redirect of a history file and unpacking a rain map.
+// the Durable Object bindings, their storage, the cron handler, the redirect of a history file, unpacking a rain map and handing on compressed bytes.
 // Skipped in Workers Builds, so a problem starting the runtime there cannot block a deploy; GitHub's test always runs it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { about, globe, region } from "./grib.mjs";
+import { satellite } from "./satellite.mjs";
 
 const miniflare = process.env.WORKERS_CI ? null : await import("miniflare").catch(() => null);
 const HOUR = 3600e3;
@@ -131,6 +133,28 @@ test("workerd: /api/radar reads CWA's radar grid, all 811,401 points of it, the 
     const before = await get(`?time=${encodeURIComponent(past)}`);
     assert.deepEqual([before.time, before.v === d.v], [past, true]);
     assert.deepEqual((({ time, v }) => [time, v])(await get(`?time=${encodeURIComponent(tw(last - 2 * HOUR))}`)), [tw(last - 2 * HOUR), null], "no file for that time");
+  } finally {
+    await mf.dispose();
+  }
+});
+
+test("workerd: /api/clouds reads the values of CWA's satellite file and hands them on compressed", { skip: miniflare ? false : "miniflare is not available" }, async () => {
+  const file = satellite({ time: "20261226_1520", value: (c, r) => 20 - (r % 60) }), ranges = [];
+  const mf = start((url, Response, request) => {
+    ranges.push(request.headers.get("Range"));
+    return url.pathname.endsWith("/O-A0043-004.hdf") ? new Response(file, { status: 206, headers: { ETag: '"a"' } }) : new Response("", { status: 404 });
+  });
+  try {
+    for (const area of ["asia", "taiwan"]) {
+      const res = await mf.dispatchFetch(`http://localhost/api/clouds?area=${area}`, { headers: { "Sec-Fetch-Site": "same-origin" } });
+      assert.equal(res.status, 200, area);
+      let b = Buffer.from(await res.arrayBuffer());
+      if (b[0] === 0x1f && b[1] === 0x8b) b = gunzipSync(b);      // depends on whether the client here unpacks it, as browsers do
+      const i = b.indexOf(10), d = JSON.parse(b.subarray(0, i));
+      assert.deepEqual([d.time, d.min, b.length - i - 1], ["2026-12-26T23:20:00+08:00", -39, d.nx * d.ny]);
+      assert.ok(b.subarray(i + 1).every((x) => x >= 71 && x <= 130), "one layer of compression, whole degrees");
+    }
+    assert.deepEqual(ranges, ["bytes=22799174-"], "one read for both areas");
   } finally {
     await mf.dispose();
   }

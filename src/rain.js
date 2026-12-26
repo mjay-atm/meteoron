@@ -19,8 +19,10 @@
  * Whatever cannot be read with certainty is left out, never estimated. The files are public and need no key.
  *
  * The same object also keeps the radar echoes (src/echo.js) for the research page: the latest ones, and those of the last
- * day that a visitor asked for, which come from CWA's history API and need the key.
+ * day that a visitor asked for, which come from CWA's history API and need the key. And it keeps the latest infrared
+ * cloud picture (src/clouds.js), cut to the areas the page shows.
  */
+import { CLOUD_RANGE, CLOUDS, packArea, readClouds } from "./clouds.js";
 import { outline } from "./contours.js";
 import { UserError, cwaHistoryFile } from "./cwa.js";
 import { readEcho } from "./echo.js";
@@ -34,6 +36,7 @@ const ECHO = "O-A0059-001";
 const HOUR_MS = 3600000;
 const RECHECK_MS = 120000; // how long the last look at the files is good for
 const ECHO_MS = 60000; // the same for the radar echoes
+const CLOUD_MS = 60000; // the same for the cloud picture
 const ECHO_STEP_MS = 600000; // CWA has radar echoes for every 10 minutes
 const ECHO_KEEP_MS = 25 * HOUR_MS; // how far back they can be asked for; older ones are deleted
 const RETRY_MS = 60000; // the same after a failure
@@ -477,6 +480,8 @@ export class RainForecast {
     this.nextEcho = 0;
     this.readingEcho = null;
     this.lastPast = Promise.resolve(); // the last look for past echoes
+    this.nextClouds = 0;
+    this.readingClouds = null;
   }
 
   async fetch(request) {
@@ -500,6 +505,12 @@ export class RainForecast {
       if (this.readingEcho) await this.readingEcho;
       const { format, etag, ...echo } = this.files.get(ECHO) || {};
       return Response.json(echo);
+    }
+    if (url.pathname === "/clouds") {
+      if (Date.now() >= this.nextClouds) this.readingClouds ||= this.refreshClouds().finally(() => { this.readingClouds = null; });
+      if (this.readingClouds) await this.readingClouds;
+      const file = this.files.get(CLOUDS);
+      return file ? new Response(file.areas[url.searchParams.get("area")]) : new Response("No picture", { status: 503 });
     }
     if (url.pathname !== "/rain") return new Response("Not found", { status: 404 });
     if (Date.now() >= this.nextCheck) this.running ||= this.refresh().finally(() => { this.running = null; });
@@ -558,6 +569,22 @@ export class RainForecast {
       console.error({ where: "rain:echo", message: String((e && e.message) || e) });
     }
     this.nextEcho = Date.now() + (failed ? RETRY_MS : ECHO_MS);
+  }
+
+  /** Reads the cloud picture when there is a new one; after a failure the last one stays, with its own time */
+  async refreshClouds() {
+    let failed = false;
+    try {
+      await this.update(CLOUDS, `Observation/${CLOUDS}.hdf`, async (res) => {
+        const { time, areas } = readClouds(new Uint8Array(await res.arrayBuffer())), packed = {};
+        for (const [name, area] of Object.entries(areas)) packed[name] = await packArea(iso(time), name, area);
+        return { time: iso(time), areas: packed };
+      }, CLOUD_RANGE);
+    } catch (e) {
+      failed = true;
+      console.error({ where: "rain:clouds", message: String((e && e.message) || e) });
+    }
+    this.nextClouds = Date.now() + (failed ? RETRY_MS : CLOUD_MS);
   }
 
   /** The echoes of a past time (ms), kept from an earlier look or read from CWA's history API; v is null when CWA has no file for that time */
@@ -637,10 +664,11 @@ export class RainForecast {
     return res;
   }
 
-  async update(id, path, read) {
+  /** Reads a file again only when it has changed. range: the bytes needed, as in get() */
+  async update(id, path, read, range) {
     const old = this.files.get(id) || await this.storage.get(id);
     if (old) this.files.set(id, old);
-    const res = await this.get(path, old && old.format === FORMAT ? old.etag : undefined);
+    const res = await this.get(path, old && old.format === FORMAT ? old.etag : undefined, range);
     if (res.status === 304) return old;
     const file = { format: FORMAT, etag: res.headers.get("ETag"), ...await read(res) };
     this.files.set(id, file);
@@ -683,15 +711,24 @@ export async function radarEchoes(env, time) {
   return { fetched: new Date().toISOString(), ...echo };
 }
 
+/** The latest cloud picture of one area, compressed with gzip, see packArea() */
+export async function cloudPicture(env, area) {
+  if (!env.RAIN) throw new UserError("伺服器還沒設定衛星雲圖。");
+  const res = await call(env, `clouds?area=${area}`);
+  if (!res.ok) throw new UserError("氣象署的衛星雲圖資料暫時讀不到，請稍後再試。");
+  return res.arrayBuffer();
+}
+
 /** Has the numerical models read ahead of the visitors, as a new run takes some 10 seconds */
 export async function readModels(env) {
   if (!env.RAIN) return;
   try { await ask(env, "model", ""); } catch (e) { console.error({ where: "rain:cron", message: String((e && e.message) || e) }); }
 }
 
+const call = (env, what) => env.RAIN.get(env.RAIN.idFromName("taiwan"), { locationHint: "apac" }).fetch(`https://rain/${what}`);
+
 async function ask(env, what, county, more = "") {
-  const stub = env.RAIN.get(env.RAIN.idFromName("taiwan"), { locationHint: "apac" });
-  const res = await stub.fetch(`https://rain/${what}?county=${encodeURIComponent(county)}${more}`);
+  const res = await call(env, `${what}?county=${encodeURIComponent(county)}${more}`);
   if (!res.ok) throw new Error(`rain forecast: HTTP ${res.status}`);
   return res.json();
 }

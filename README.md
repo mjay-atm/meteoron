@@ -18,6 +18,7 @@
 - 研究頁（網址結尾是 `/lab`）比較任意幾個行政區的未來一週，不限縣市。風勢、降雨、溫度各一組時序圖，每個行政區一列，共用同一條時間軸和同一個刻度；點圖或左右滑動，每一列的圖上都寫出那個時段的數值。降雨用標題旁的三個按鈕切換：「未來1小時」每區一條橫條，清單中最大的一區是滿條，其餘按比例；「未來一週」是每 12 小時的雨量，打開時先顯示這個；「機率」是降雨機率。一週的雨量依序取定量降水預報圖、3 公里區域模式、全球模式，圖上標出換資料的地方。氣象署沒有預報的時段畫斜線，不當成 0。圖例、模式的起算時間和資料來源收在資訊鈕裡，按了才展開。行政區清單選完就收合，選過的行政區記在這台裝置上。
 - 研究頁最上面是「雷達回波」，氣象署每 10 分鐘更新一次。打開時顯示你周圍 40×40 公里，按鈕可切換到全臺，選單可切換到任一個選過的行政區（整區加上周圍，至少 20×20 公里）。沒有位置，或你的位置附近沒有雷達資料時，先顯示全臺並說明原因。每格約 1.3 公里，照原始格點畫，不內插；顏色和分級同氣象署的雷達圖，0 dBZ 以下不上色；圖上方寫範圍內的最大值，沒有回波時是 0 dBZ；沒有資料的地方是灰色，整個範圍都沒有時寫「沒有雷達資料」，不和「沒有回波」混在一起。頁面一次載入整份網格，在裝置上取要顯示的範圍，所以切換不用等，你的位置也不會傳出去。
 - 雷達回波的 ‹ › 每次移動 10 分鐘，最早到 24 小時前，範圍不變；↻ 回到最新。過去的回波按到時才從氣象署的歷史 API 讀取，讀過的由 Worker 保存一天。畫面上的時間一定是圖的觀測時間：載入中保留原來的圖和時間，氣象署沒有檔案的時間寫明沒有資料，不用別的時間代替。
+- 雷達回波下面是「衛星雲圖」：向日葵九號頻道 13（10.4 微米紅外線）的**亮溫**，也就是雲頂的溫度，沒有雲的地方是地面或海面的溫度，**不是氣溫**，圖例上直接標明。兩種配色：「仿氣象署」的顏色拿氣象署的色調強化雲圖和同一次掃描的亮溫比對得出，換色的溫度可能差約 0.5°C；「只標冷雲」平常是灰階，-20°C 以下才上色。兩個範圍：「東亞」約 3300×3300 公里，打開時先顯示這個；「臺灣」約 900×900 公里。每 10 分鐘一張，氣象署約在觀測後 50 分鐘公開，圖上方寫觀測時間、距離現在多久和範圍內的最低亮溫。圖用原始數值重新畫，每一點取最近的一個觀測點（約 2 公里），不內插；沒有資料的地方畫斜線。這個區塊捲到畫面上才載入，東亞約 260 KB，臺灣約 50 KB。
 - 每次打開都向氣象署抓最新資料：縣市一週與今明 36 小時預報、鄉鎮逐三小時與一週預報、預報雨量、最近測站的觀測、天氣警特報、日出日沒。
 - 氣象署授權碼只存在 Cloudflare 的 Secret 裡，不在這個 repo、不在頁面，也不會出現在任何回應裡。
 
@@ -33,6 +34,7 @@
 | `/api/towns?county=桃園市` | 縣市內各鄉鎮的一週逐 12 小時預報（各行政區地圖用） |
 | `/api/rain?county=桃園市` | 縣市內各鄉鎮每個時段的預報雨量（頁面用）；加上 `&map=1` 另外附上雨量分布的輪廓，`&week=1` 另外附上數值模式一週的雨量 |
 | `/api/radar` | 最新一次雷達回波的整份網格，壓成文字，格式見 `src/echo.js`；加上 `time=2026-12-26T21:50:00%2B08:00` 為最近一天內某個時間的回波，`v` 為 `null` 表示氣象署沒有那個時間的檔案（研究頁用） |
+| `/api/clouds?area=asia` | 最新一張紅外線雲圖的亮溫，`area` 是 `asia` 或 `taiwan`：第一行是 JSON（時間、範圍、最低亮溫），後面每一點一個位元組，格式見 `src/clouds.js`（研究頁用） |
 | `/api/stations?county=桃園市` | 縣市內每個測站的目前觀測（測站地圖用） |
 | `/api/points` | 全台有氣溫觀測的測站代碼與位置（頁面用來在裝置上挑最近的測站） |
 | `/api/history?station=467050` | 一個測站最近 31 天的逐時觀測（頁面用） |
@@ -45,12 +47,13 @@
 ```
 public/index.html   天氣頁面（HTML、CSS、JavaScript 都在這一個檔案）
 public/_headers     頁面的安全標頭
-public/geo/         各縣市鄉鎮界線（地圖和定位用，每個縣市一個小檔）
+public/geo/         各縣市鄉鎮界線（地圖和定位用，每個縣市一個小檔）和雲圖用的海岸線（coast.json）
 src/index.js        Worker 進入點：分流到頁面、資料 API、連接器
 src/api.js          頁面用的資料 API（來源檢查、次數限制、快取）
 src/archive.js      逐時觀測存檔（Durable Object）
-src/rain.js         判讀雨量圖和網格，算出各鄉鎮的預報雨量，也保存雷達回波（Durable Object）
+src/rain.js         判讀雨量圖和網格，算出各鄉鎮的預報雨量，也保存雷達回波和衛星雲圖（Durable Object）
 src/echo.js         讀取雷達回波網格，壓成文字
+src/clouds.js       讀取衛星檔案（HDF4）的亮溫，切出頁面要的範圍
 src/model.js        讀取數值模式檔案（GRIB2）裡的雨量
 src/rain-points.js  各鄉鎮的取樣點，由 scripts/build-rain-points.mjs 產生
 src/contours.js     把網格變成各級雨量的輪廓（雨量分布用）
@@ -60,6 +63,7 @@ test/               用模擬資料的測試（npm test）
 scripts/build-pages.mjs        產生 GitHub Pages 版頁面和 /lab（加上 Worker 網址、版本號和安全政策）
 scripts/csp.mjs                計算頁面程式的雜湊，更新 public/_headers（npm run csp）
 scripts/build-geo.mjs          產生 public/geo/ 的界線檔（界線資料更新時才需要重跑）
+scripts/build-coast.mjs        產生 public/geo/coast.json（雲圖的範圍改變時才需要重跑）
 scripts/build-rain-points.mjs  產生 src/rain-points.js（界線資料或雨量圖的版面改變時才需要重跑）
 .github/workflows/pages.yml    GitHub Pages 自動發佈
 .github/workflows/test.yml     每次推送和 PR 都跑測試，並試建 Worker（不部署）
@@ -210,6 +214,12 @@ node scripts/build-geo.mjs node_modules/taiwan-atlas/towns-10t.json public/geo
 
 之後執行 `npm test`；如果縣市範圍變了，測試會列出頁面裡 `GEO_BOX` 的新內容。
 
+衛星雲圖的海岸線來自 [Natural Earth](https://www.naturalearthdata.com/)（公眾領域），取自 [world-atlas](https://github.com/topojson/world-atlas)（ISC 授權）的 `land-10m.json`，切出範圍並簡化。臺灣的放大圖改用上面的縣市界線。重新產生：
+
+```sh
+node scripts/build-coast.mjs node_modules/world-atlas/land-10m.json
+```
+
 ### 開發與測試
 
 ```sh
@@ -237,6 +247,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 - The research page (its address ends in `/lab`) compares the coming week of any townships, from any county. Wind, rain and temperature each have a set of time charts with one row per township, all on the same time axis and scale; tap or slide on a chart to have that period's figures written on every row. Three buttons beside the rain heading choose what it shows: 未來1小時 (the next hour) is one bar per township, full for the largest amount in your list and in proportion for the others; 未來一週 (the coming week) is the amount in every 12 hours, and what the page opens on; 機率 is the chance of rain. The week's amounts come from the quantitative precipitation forecast maps, then the 3 km regional model, then the global model, and the chart marks where one takes over from another. Periods without a CWA forecast are hatched, never shown as 0. The keys to the charts, the start times of the model runs and the data sources open from info buttons. The list of townships folds up once you have picked them, and your picks are remembered on this device.
 - The research page opens with the radar echoes (雷達回波), which CWA updates every 10 minutes. The map starts on the 40×40 km around you; a button switches to all of Taiwan and a menu to any township you picked (all of it with some surroundings, at least 20×20 km). Without a position, or when there is no radar data near you, it shows all of Taiwan and says why. Each cell is about 1.3 km, drawn as it is in the grid and not interpolated. The colours and steps are those of CWA's radar map, and nothing below 0 dBZ is coloured; the largest value in the area stands above the map and reads 0 dBZ without an echo. Places without data are grey, and an area without any data is named as such, so neither is taken for a place without an echo. The page loads the whole grid once and picks the area on the device, so switching is instant and your position is never sent.
 - ‹ › on the radar echoes move 10 minutes at a time, up to 24 hours back, and keep the area; ↻ returns to the latest. Past echoes are read from CWA's history API only when asked for, and the Worker keeps those it has read for a day. The time shown is always the observation time of the picture: while another one loads, the last picture and its time stay, and a time without a file at CWA is shown as having no data, never filled with another one.
+- Below the radar echoes is the infrared cloud picture (衛星雲圖): **brightness temperatures** from Himawari-9's channel 13 (10.4 µm), those of the cloud tops, or of the ground or sea where there is no cloud. They are **not air temperatures**, and the scale says so. There are two sets of colours. 仿氣象署 (like CWA's) was read off CWA's enhanced cloud picture with the temperatures of the same scan, and its steps may be off by about 0.5 °C; 只標冷雲 (cold clouds only) is grey, with colours from -20 °C down. There are two areas: 東亞 (East Asia, about 3300×3300 km), which it opens on, and 臺灣 (Taiwan, about 900×900 km). A picture comes every 10 minutes and CWA publishes it about 50 minutes after the observation; the observation time, its age and the lowest brightness temperature in the area stand above the map. It is drawn from the values themselves: each point has the nearest observed one (about 2 km apart), never one interpolated between them, and places without data are hatched. The section loads when it scrolls into view, some 260 KB for East Asia and 50 KB for Taiwan.
 - Every visit fetches fresh CWA data: county week and 36-hour forecasts, township 3-hourly and week forecasts, forecast rain, the nearest station's observations, weather warnings, and sunrise/sunset.
 - The CWA key lives only in a Cloudflare secret: never in this repo, the page, or any response.
 
@@ -252,6 +263,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 | `/api/towns?county=桃園市` | 12-hourly week forecast for every township in a county (for the map) |
 | `/api/rain?county=桃園市` | Forecast rain of every township in a county for each period (for the page); `&map=1` adds the outlines of the distribution, `&week=1` a week of amounts from the numerical models |
 | `/api/radar` | The whole grid of the latest radar echoes, packed as text, see `src/echo.js`; with `time=2026-12-26T21:50:00%2B08:00` the echoes of a time in the last day, where `v` is `null` when CWA has no file for that time (for the research page) |
+| `/api/clouds?area=asia` | Brightness temperatures of the latest infrared cloud picture, with `area` either `asia` or `taiwan`: a line of JSON (time, area, lowest value), then a byte per point, see `src/clouds.js` (for the research page) |
 | `/api/stations?county=桃園市` | Current observations of every station in a county (for the station map) |
 | `/api/points` | IDs and positions of all stations reporting a temperature (the page finds the nearest one on the device) |
 | `/api/history?station=467050` | One station's hourly observations for the last 31 days (for the page) |
@@ -264,12 +276,13 @@ Connector tools: `township_forecast`, `county_forecast_36h`, `current_observatio
 ```
 public/index.html   Weather page (HTML, CSS and JavaScript in one file)
 public/_headers     Security headers for the page
-public/geo/         Township boundaries per county (one small file each, for the maps and locating)
+public/geo/         Township boundaries per county (one small file each, for the maps and locating) and the coastlines of the cloud picture (coast.json)
 src/index.js        Worker entry: routes to the page, data API and connector
 src/api.js          Data API for the page (origin check, rate limit, cache)
 src/archive.js      Hourly observation archive (Durable Object)
-src/rain.js         Reads the rain maps and grids and works out each township's forecast rain; also keeps the radar echoes (Durable Object)
+src/rain.js         Reads the rain maps and grids and works out each township's forecast rain; also keeps the radar echoes and the cloud picture (Durable Object)
 src/echo.js         Reads the radar echo grid and packs it as text
+src/clouds.js       Reads the brightness temperatures in the satellite file (HDF4) and cuts out the areas for the page
 src/model.js        Reads the rain in the numerical models' files (GRIB2)
 src/rain-points.js  Sample points of every township, built by scripts/build-rain-points.mjs
 src/contours.js     Turns a grid into outlines per rain class (for the distribution)
@@ -279,6 +292,7 @@ test/               Tests with mocked data (npm test)
 scripts/build-pages.mjs        Builds the GitHub Pages site with /lab (adds the Worker URL, version and security policy)
 scripts/csp.mjs                Hashes the page script and updates public/_headers (npm run csp)
 scripts/build-geo.mjs          Builds public/geo/ (rerun only when boundary data changes)
+scripts/build-coast.mjs        Builds public/geo/coast.json (rerun only when the cloud picture's areas change)
 scripts/build-rain-points.mjs  Builds src/rain-points.js (rerun only when boundary data or the rain map's layout changes)
 .github/workflows/pages.yml    GitHub Pages publishing
 .github/workflows/test.yml     Tests and a trial Worker build on every push and PR (no deploy)
@@ -428,6 +442,12 @@ node scripts/build-geo.mjs node_modules/taiwan-atlas/towns-10t.json public/geo
 ```
 
 Then run `npm test`; if a county's bounds changed, it prints the new `GEO_BOX` for the page.
+
+The coastlines of the cloud picture come from [Natural Earth](https://www.naturalearthdata.com/) (public domain), via `land-10m.json` in [world-atlas](https://github.com/topojson/world-atlas) (ISC), cut to the areas and simplified. The closer map of Taiwan uses the county borders above instead. To rebuild:
+
+```sh
+node scripts/build-coast.mjs node_modules/world-atlas/land-10m.json
+```
 
 ### Development and tests
 
