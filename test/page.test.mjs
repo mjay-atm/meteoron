@@ -1664,10 +1664,10 @@ test("radar: the colours are those of CWA's radar map, and places without an ech
 
 // ---------- Infrared cloud picture on the research page ----------
 /** /api/clouds as src/clouds.js packs it: `at` °C everywhere, and cold: [[lat, lon, °C]] at the points nearest to these places; null is no data */
-const picture = (area, at = 10, { cold = [], min = -44.4, time = LAB_NOW - 50 * 60e3 } = {}) => {
+const picture = (area, at = 10, { cold = [], min = -44.4, time = LAB_NOW - 50 * 60e3, source = "noaa" } = {}) => {
   const { c0, r0, nx, ny } = cut(AREAS[area]), { every } = AREAS[area], [c, r] = straightDown, v = new Uint8Array(nx * ny).fill(at === null ? 0 : at + 110);
   for (const [lat, lon, t] of cold) { const [x, y] = gridPoint(lat, lon); v[Math.round((y - r0) / every) * nx + Math.round((x - c0) / every)] = t === null ? 0 : t + 110; }
-  return new Response(Buffer.concat([Buffer.from(JSON.stringify({ time: tIso(time), min, ...AREAS[area], down: [c - c0, r - r0], nx, ny }) + "\n"), v]));
+  return new Response(Buffer.concat([Buffer.from(JSON.stringify({ time: tIso(time), source, min, ...AREAS[area], down: [c - c0, r - r0], nx, ny }) + "\n"), v]));
 };
 const straightDown = gridPoint(0, 140.7);
 const QUIET = (area) => (area === "taiwan" ? picture(area, 10, { cold: [[23.7, 121, -10]], time: LAB_NOW - 40 * 60e3 }) : picture(area));
@@ -1701,7 +1701,7 @@ test("clouds: loaded only once the section comes into view; the time is that of 
   assert.equal(cloudCap(p), "11:20 觀測 約 50 分鐘前 / 東亞：最低亮溫 -44°C");
   assert.equal(p.$("cloudMap").getAttribute("aria-label"), "衛星雲圖，東亞，11:20 觀測，最低亮溫 -44°C");
   assert.deepEqual([cloudOn(p), p.$("cloudMap").className], [["東亞", "仿氣象署"], ""]);
-  assert.equal(p.$("cloudLeg").querySelector("p").textContent, "亮溫，不是氣溫", "in view without opening the panel");
+  assert.deepEqual([...p.$("cloudLeg").querySelectorAll("p span")].map((x) => x.textContent), ["亮溫，不是氣溫", "來源：NOAA、日本氣象廳"], "in view without opening the panel");
   assert.ok(p.$("tip-cloud").hidden);
   p.$("cloudTip").click();
   assert.deepEqual([p.$("tip-cloud").hidden, p.$("cloudTip").getAttribute("aria-expanded")], [false, "true"]);
@@ -1799,6 +1799,28 @@ test("clouds: without a position it shows 全臺, far from Taiwan East Asia, and
   assert.deepEqual([cloudLines(far)[1], cloudOn(far)], ["東亞：最低亮溫 -44°C。你的位置不在臺灣附近，先顯示東亞。", ["東亞", "仿氣象署"]]);
   assert.deepEqual(far.errors, []);
   far.close();
+});
+
+test("clouds: the source of the picture shown is named; an old one is called old, and an older one never replaces it", async () => {
+  let reply = () => picture("asia", 10, { source: "cwa" }), now = LAB_NOW;
+  const p = await openClouds(() => reply(), { now: () => now }), source = () => p.$("cloudLeg").querySelectorAll("p span")[1]?.textContent, late = () => !!p.$("cloudCap").querySelector(".late");
+  assert.equal(source(), undefined, "not before there is one");
+  const again = async (next) => { reply = next; const n = cloudAsked(p).length; p.$("labAgain").click(); await p.until(() => cloudAsked(p).length > n); await p.settle(); };
+  await p.until(() => /觀測/.test(cloudCap(p)));
+  assert.deepEqual([source(), late()], ["來源：氣象署", false]);
+  await again(() => picture("asia", 10, { time: LAB_NOW - 20 * 60e3 }));
+  assert.deepEqual([cloudCap(p), source()], ["11:50 觀測 約 20 分鐘前 / 東亞：最低亮溫 -44°C", "來源：NOAA、日本氣象廳"]);
+  await again(() => picture("asia", 10, { source: "cwa" }));
+  assert.deepEqual([cloudLines(p)[0], source()], ["11:50 觀測 約 20 分鐘前", "來源：NOAA、日本氣象廳"]);
+  // The sources stand still at 11:50
+  now = LAB_NOW + 55 * 60e3;
+  await again(() => picture("asia", 10, { time: LAB_NOW - 20 * 60e3 }));
+  assert.deepEqual([cloudCap(p), late()], ["11:50 觀測 約 80 分鐘前 / 東亞：最低亮溫 -44°C", false]);
+  now += 60e3;
+  await again(() => picture("asia", 10, { time: LAB_NOW - 20 * 60e3 }));
+  assert.deepEqual([cloudCap(p), late()], ["11:50 觀測 約 80 分鐘前 / 東亞：最低亮溫 -44°C。這張雲圖是舊的，目前讀不到更新的資料。", true]);
+  assert.deepEqual(p.errors, []);
+  p.close();
 });
 
 test("clouds: missing points are hatched and named; a failure is named and keeps the last picture with its own time", async () => {

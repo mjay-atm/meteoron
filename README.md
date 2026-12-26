@@ -18,7 +18,7 @@
 - 研究頁（網址結尾是 `/lab`）比較任意幾個行政區的未來一週，不限縣市。風勢、降雨、溫度各一組時序圖，每個行政區一列，共用同一條時間軸和同一個刻度；點圖或左右滑動，每一列的圖上都寫出那個時段的數值。降雨用標題旁的三個按鈕切換：「未來1小時」每區一條橫條，清單中最大的一區是滿條，其餘按比例；「未來一週」是每 12 小時的雨量，打開時先顯示這個；「機率」是降雨機率。一週的雨量依序取定量降水預報圖、3 公里區域模式、全球模式，圖上標出換資料的地方。氣象署沒有預報的時段畫斜線，不當成 0。圖例、模式的起算時間和資料來源收在資訊鈕裡，按了才展開。行政區清單選完就收合，選過的行政區記在這台裝置上。
 - 研究頁最上面是「雷達回波」，氣象署每 10 分鐘更新一次。打開時顯示你周圍 40×40 公里，按鈕可切換到全臺，選單可切換到任一個選過的行政區（整區加上周圍，至少 20×20 公里）。沒有位置，或你的位置附近沒有雷達資料時，先顯示全臺並說明原因。每格約 1.3 公里，照原始格點畫，不內插；顏色和分級同氣象署的雷達圖，0 dBZ 以下不上色；圖上方寫範圍內的最大值，沒有回波時是 0 dBZ；沒有資料的地方是灰色，整個範圍都沒有時寫「沒有雷達資料」，不和「沒有回波」混在一起。頁面一次載入整份網格，在裝置上取要顯示的範圍，所以切換不用等，你的位置也不會傳出去。
 - 雷達回波的 ‹ › 每次移動 10 分鐘，最早到 24 小時前，範圍不變；↻ 回到最新。過去的回波按到時才從氣象署的歷史 API 讀取，讀過的由 Worker 保存一天。畫面上的時間一定是圖的觀測時間：載入中保留原來的圖和時間，氣象署沒有檔案的時間寫明沒有資料，不用別的時間代替。
-- 雷達回波下面是「衛星雲圖」：向日葵九號頻道 13（10.4 微米紅外線）的**亮溫**，也就是雲頂的溫度，沒有雲的地方是地面或海面的溫度，**不是氣溫**，圖例上直接標明。兩種配色：「仿氣象署」的顏色拿氣象署的色調強化雲圖和同一次掃描的亮溫比對得出，換色的溫度可能差約 0.5°C；「只標冷雲」平常是灰階，-20°C 以下才上色。按鈕切換三個範圍：「東亞」約 3300×3300 公里，打開時先顯示這個；「全臺」約 540×540 公里；「所在地」是你周圍 40×40 公里。選單可切換到任一個選過的行政區。除了東亞，每個範圍都和雷達回波完全相同，臺灣在兩張圖上的位置和大小也一樣，方便比較。沒有位置時先顯示全臺，人在臺灣附近以外時先顯示東亞，並說明原因。每 10 分鐘一張，氣象署通常在觀測後 50 分鐘公開，有時更久；圖上方寫觀測時間、距離現在多久和範圍內的最低亮溫，和雷達回波的時間不同，比較時可用雷達的 ‹ 退回雲圖的時間。圖照原始觀測點畫，不內插：臺灣附近每點約 2 公里，放大後看得到一格一格；東亞每兩點取一點。衛星從東南方斜看臺灣，高雲在圖上的位置會偏西北，雲頂 10 公里高約偏 7 公里。沒有資料的地方畫斜線。這個區塊捲到畫面上才載入，東亞約 250 KB，臺灣約 50 KB；全臺、所在地和行政區用臺灣的檔案，在裝置上取範圍，你的位置不會傳出去。
+- 雷達回波下面是「衛星雲圖」：向日葵九號頻道 13（10.4 微米紅外線）的**亮溫**，也就是雲頂的溫度，沒有雲的地方是地面或海面的溫度，**不是氣溫**，圖例上直接標明。兩種配色：「仿氣象署」的顏色拿氣象署的色調強化雲圖和同一次掃描的亮溫比對得出，換色的溫度可能差約 0.5°C；「只標冷雲」平常是灰階，-20°C 以下才上色。按鈕切換三個範圍：「東亞」約 3300×3300 公里，打開時先顯示這個；「全臺」約 540×540 公里；「所在地」是你周圍 40×40 公里。選單可切換到任一個選過的行政區。除了東亞，每個範圍都和雷達回波完全相同，臺灣在兩張圖上的位置和大小也一樣，方便比較。沒有位置時先顯示全臺，人在臺灣附近以外時先顯示東亞，並說明原因。每 10 分鐘一張（衛星每天 10:40 和 22:40 不觀測），資料來自 NOAA 或氣象署，圖例旁寫出這張圖用的是哪一個，見[衛星雲圖的資料來源](#衛星雲圖的資料來源)。圖上方寫觀測時間、距離現在多久和範圍內的最低亮溫，和雷達回波的時間不同，比較時可用雷達的 ‹ 退回雲圖的時間；超過 75 分鐘的圖會寫明是舊的。圖照原始觀測點畫，不內插：臺灣附近每點約 2 公里，放大後看得到一格一格；東亞每兩點取一點。衛星從東南方斜看臺灣，高雲在圖上的位置會偏西北，雲頂 10 公里高約偏 7 公里。沒有資料的地方畫斜線。這個區塊捲到畫面上才載入，東亞約 250 KB，臺灣約 50 KB；全臺、所在地和行政區用臺灣的檔案，在裝置上取範圍，你的位置不會傳出去。
 - 每次打開都向氣象署抓最新資料：縣市一週與今明 36 小時預報、鄉鎮逐三小時與一週預報、預報雨量、最近測站的觀測、天氣警特報、日出日沒。
 - 氣象署授權碼只存在 Cloudflare 的 Secret 裡，不在這個 repo、不在頁面，也不會出現在任何回應裡。
 
@@ -34,7 +34,7 @@
 | `/api/towns?county=桃園市` | 縣市內各鄉鎮的一週逐 12 小時預報（各行政區地圖用） |
 | `/api/rain?county=桃園市` | 縣市內各鄉鎮每個時段的預報雨量（頁面用）；加上 `&map=1` 另外附上雨量分布的輪廓，`&week=1` 另外附上數值模式一週的雨量 |
 | `/api/radar` | 最新一次雷達回波的整份網格，壓成文字，格式見 `src/echo.js`；加上 `time=2026-12-26T21:50:00%2B08:00` 為最近一天內某個時間的回波，`v` 為 `null` 表示氣象署沒有那個時間的檔案（研究頁用） |
-| `/api/clouds?area=asia` | 最新一張紅外線雲圖的亮溫，`area` 是 `asia` 或 `taiwan`：第一行是 JSON（時間、範圍、最低亮溫），後面每一點一個位元組，格式見 `src/clouds.js`（研究頁用） |
+| `/api/clouds?area=asia` | 最新一張紅外線雲圖的亮溫，`area` 是 `asia` 或 `taiwan`：第一行是 JSON（時間、來源、範圍、最低亮溫），後面每一點一個位元組，格式見 `src/clouds.js`（研究頁用） |
 | `/api/stations?county=桃園市` | 縣市內每個測站的目前觀測（測站地圖用） |
 | `/api/points` | 全台有氣溫觀測的測站代碼與位置（頁面用來在裝置上挑最近的測站） |
 | `/api/history?station=467050` | 一個測站最近 31 天的逐時觀測（頁面用） |
@@ -53,7 +53,7 @@ src/api.js          頁面用的資料 API（來源檢查、次數限制、快�
 src/archive.js      逐時觀測存檔（Durable Object）
 src/rain.js         判讀雨量圖和網格，算出各鄉鎮的預報雨量，也保存雷達回波和衛星雲圖（Durable Object）
 src/echo.js         讀取雷達回波網格，壓成文字
-src/clouds.js       讀取衛星檔案（HDF4）的亮溫，切出頁面要的範圍
+src/clouds.js       讀取 NOAA（HDF5）和氣象署（HDF4）衛星檔案的亮溫，切出頁面要的範圍
 src/model.js        讀取數值模式檔案（GRIB2）裡的雨量
 src/rain-points.js  各鄉鎮的取樣點，由 scripts/build-rain-points.mjs 產生
 src/contours.js     把網格變成各級雨量的輪廓（雨量分布用）
@@ -154,6 +154,22 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 node scripts/build-rain-points.mjs node_modules/taiwan-atlas/towns-10t.json
 ```
 
+### 衛星雲圖的資料來源
+
+兩個來源是向日葵九號的同一次觀測，都是公開檔案，不需要授權碼：
+
+| 來源 | 資料 | 觀測後多久公開 |
+|---|---|---|
+| NOAA | AHI-L2-FLDK-ISatSS，[AWS 上的公開資料](https://registry.opendata.aws/noaa-himawari/)。整個地球分成 88 塊，讀涵蓋東亞和臺灣的 16 塊，共約 5 MB | 約 15 分鐘 |
+| 氣象署 | O-A0043-004，只讀亮溫的部分，約 5.7 MB | 約 50 分鐘，有時停好幾個小時 |
+
+- **順序**：`wrangler.toml` 的 `CLOUD_FIRST` 決定先用哪一個（`noaa` 或 `cwa`）。先用的那個最新一張超過 40 分鐘（NOAA）或 75 分鐘（氣象署）時，才再問另一個。
+- **時間不倒退**：只有觀測時間較新的圖才會換上，所以換來源時不會跳回較早的時間。兩邊都沒有更新時，保留最後一張和它的時間，頁面會寫明是舊的。
+- **不完整的觀測**：NOAA 的 16 塊沒有到齊，或衛星沒有觀測（每天 10:40 和 22:40）時，用前一次完整的觀測，不拼湊。
+- **核對**：2026-12-27 03:20 的觀測，兩個來源在東亞範圍內的位置相同，亮溫最多差 0.08°C。
+- **執行**：有人看雲圖時才問有沒有新的，最多 1 分鐘一次；結果和預報雨量存在同一個 Durable Object。檔案的格式和預期不同時不採用。
+- **標示**：衛星屬於日本氣象廳（JMA），NOAA 和 JMA 要求使用者標明來源。頁面上的圖把亮溫取整數再上色，不是原始資料；NOAA 和 JMA 沒有為本站背書。
+
 ### 保護方式
 
 資料 API 的網址是公開的，所以有三層保護：
@@ -229,7 +245,7 @@ npm run csp              # 改過頁面程式後，更新 public/_headers 的安
 npx wrangler dev         # 先跑測試再於本機執行；需要 .dev.vars 裡放 CWA_API_KEY（.dev.vars 不會進 git）
 ```
 
-資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天與一週預報、F-C0032-001、F-C0035-015/-017/-023/-024、F-C0041-001 到 -008、F-B0046-001、O-B0045-001、M-A0064、M-A0060、O-A0059-001、O-A0001-001、O-A0002-001、O-A0003-001、C-B0024-001、W-C0033-001 到 -006、A-B0062-001）。
+資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天與一週預報、F-C0032-001、F-C0035-015/-017/-023/-024、F-C0041-001 到 -008、F-B0046-001、O-B0045-001、M-A0064、M-A0060、O-A0059-001、O-A0043-004、O-A0001-001、O-A0002-001、O-A0003-001、C-B0024-001、W-C0033-001 到 -006、A-B0062-001）。衛星雲圖另取自 NOAA 公開的向日葵九號資料（AHI-L2-FLDK-ISatSS，衛星屬於日本氣象廳）。
 
 ---
 
@@ -247,7 +263,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 - The research page (its address ends in `/lab`) compares the coming week of any townships, from any county. Wind, rain and temperature each have a set of time charts with one row per township, all on the same time axis and scale; tap or slide on a chart to have that period's figures written on every row. Three buttons beside the rain heading choose what it shows: 未來1小時 (the next hour) is one bar per township, full for the largest amount in your list and in proportion for the others; 未來一週 (the coming week) is the amount in every 12 hours, and what the page opens on; 機率 is the chance of rain. The week's amounts come from the quantitative precipitation forecast maps, then the 3 km regional model, then the global model, and the chart marks where one takes over from another. Periods without a CWA forecast are hatched, never shown as 0. The keys to the charts, the start times of the model runs and the data sources open from info buttons. The list of townships folds up once you have picked them, and your picks are remembered on this device.
 - The research page opens with the radar echoes (雷達回波), which CWA updates every 10 minutes. The map starts on the 40×40 km around you; a button switches to all of Taiwan and a menu to any township you picked (all of it with some surroundings, at least 20×20 km). Without a position, or when there is no radar data near you, it shows all of Taiwan and says why. Each cell is about 1.3 km, drawn as it is in the grid and not interpolated. The colours and steps are those of CWA's radar map, and nothing below 0 dBZ is coloured; the largest value in the area stands above the map and reads 0 dBZ without an echo. Places without data are grey, and an area without any data is named as such, so neither is taken for a place without an echo. The page loads the whole grid once and picks the area on the device, so switching is instant and your position is never sent.
 - ‹ › on the radar echoes move 10 minutes at a time, up to 24 hours back, and keep the area; ↻ returns to the latest. Past echoes are read from CWA's history API only when asked for, and the Worker keeps those it has read for a day. The time shown is always the observation time of the picture: while another one loads, the last picture and its time stay, and a time without a file at CWA is shown as having no data, never filled with another one.
-- Below the radar echoes is the infrared cloud picture (衛星雲圖): **brightness temperatures** from Himawari-9's channel 13 (10.4 µm), those of the cloud tops, or of the ground or sea where there is no cloud. They are **not air temperatures**, and the scale says so. There are two sets of colours. 仿氣象署 (like CWA's) was read off CWA's enhanced cloud picture with the temperatures of the same scan, and its steps may be off by about 0.5 °C; 只標冷雲 (cold clouds only) is grey, with colours from -20 °C down. Buttons switch between three areas: 東亞 (East Asia, about 3300×3300 km), which it opens on, 全臺 (all of Taiwan, about 540×540 km) and 所在地, the 40×40 km around you. A menu switches to any township you picked. Every area but East Asia is exactly that of the radar echoes, with Taiwan at the same place and size in both pictures, so the two can be compared. Without a position it shows all of Taiwan, and away from Taiwan East Asia, and says why. A picture comes every 10 minutes and CWA usually publishes it 50 minutes after the observation, sometimes later; the observation time, its age and the lowest brightness temperature in the area stand above the map, and the time is not that of the radar echoes; to compare, take the radar echoes back to it with ‹. The satellite's points are drawn as they are and not interpolated: near Taiwan each is about 2 km wide, so they show as blocks up close; East Asia has every second point. The satellite sees Taiwan at a slant from the south-east, so high clouds appear too far north-west, by about 7 km for a top at 10 km. Places without data are hatched. The section loads when it scrolls into view, some 250 KB for East Asia and 50 KB for Taiwan; all of Taiwan, the area around you and those of townships are cut out of the Taiwan file on the device, so your position is never sent.
+- Below the radar echoes is the infrared cloud picture (衛星雲圖): **brightness temperatures** from Himawari-9's channel 13 (10.4 µm), those of the cloud tops, or of the ground or sea where there is no cloud. They are **not air temperatures**, and the scale says so. There are two sets of colours. 仿氣象署 (like CWA's) was read off CWA's enhanced cloud picture with the temperatures of the same scan, and its steps may be off by about 0.5 °C; 只標冷雲 (cold clouds only) is grey, with colours from -20 °C down. Buttons switch between three areas: 東亞 (East Asia, about 3300×3300 km), which it opens on, 全臺 (all of Taiwan, about 540×540 km) and 所在地, the 40×40 km around you. A menu switches to any township you picked. Every area but East Asia is exactly that of the radar echoes, with Taiwan at the same place and size in both pictures, so the two can be compared. Without a position it shows all of Taiwan, and away from Taiwan East Asia, and says why. A picture comes every 10 minutes (the satellite skips 10:40 and 22:40 every day), from NOAA or from CWA; the scale names the one it is from, see [Sources of the cloud picture](#sources-of-the-cloud-picture). The observation time, its age and the lowest brightness temperature in the area stand above the map, and the time is not that of the radar echoes; to compare, take the radar echoes back to it with ‹. A picture older than 75 minutes is called old. The satellite's points are drawn as they are and not interpolated: near Taiwan each is about 2 km wide, so they show as blocks up close; East Asia has every second point. The satellite sees Taiwan at a slant from the south-east, so high clouds appear too far north-west, by about 7 km for a top at 10 km. Places without data are hatched. The section loads when it scrolls into view, some 250 KB for East Asia and 50 KB for Taiwan; all of Taiwan, the area around you and those of townships are cut out of the Taiwan file on the device, so your position is never sent.
 - Every visit fetches fresh CWA data: county week and 36-hour forecasts, township 3-hourly and week forecasts, forecast rain, the nearest station's observations, weather warnings, and sunrise/sunset.
 - The CWA key lives only in a Cloudflare secret: never in this repo, the page, or any response.
 
@@ -263,7 +279,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 | `/api/towns?county=桃園市` | 12-hourly week forecast for every township in a county (for the map) |
 | `/api/rain?county=桃園市` | Forecast rain of every township in a county for each period (for the page); `&map=1` adds the outlines of the distribution, `&week=1` a week of amounts from the numerical models |
 | `/api/radar` | The whole grid of the latest radar echoes, packed as text, see `src/echo.js`; with `time=2026-12-26T21:50:00%2B08:00` the echoes of a time in the last day, where `v` is `null` when CWA has no file for that time (for the research page) |
-| `/api/clouds?area=asia` | Brightness temperatures of the latest infrared cloud picture, with `area` either `asia` or `taiwan`: a line of JSON (time, area, lowest value), then a byte per point, see `src/clouds.js` (for the research page) |
+| `/api/clouds?area=asia` | Brightness temperatures of the latest infrared cloud picture, with `area` either `asia` or `taiwan`: a line of JSON (time, source, area, lowest value), then a byte per point, see `src/clouds.js` (for the research page) |
 | `/api/stations?county=桃園市` | Current observations of every station in a county (for the station map) |
 | `/api/points` | IDs and positions of all stations reporting a temperature (the page finds the nearest one on the device) |
 | `/api/history?station=467050` | One station's hourly observations for the last 31 days (for the page) |
@@ -282,7 +298,7 @@ src/api.js          Data API for the page (origin check, rate limit, cache)
 src/archive.js      Hourly observation archive (Durable Object)
 src/rain.js         Reads the rain maps and grids and works out each township's forecast rain; also keeps the radar echoes and the cloud picture (Durable Object)
 src/echo.js         Reads the radar echo grid and packs it as text
-src/clouds.js       Reads the brightness temperatures in the satellite file (HDF4) and cuts out the areas for the page
+src/clouds.js       Reads the brightness temperatures in the satellite files of NOAA (HDF5) and CWA (HDF4) and cuts out the areas for the page
 src/model.js        Reads the rain in the numerical models' files (GRIB2)
 src/rain-points.js  Sample points of every township, built by scripts/build-rain-points.mjs
 src/contours.js     Turns a grid into outlines per rain class (for the distribution)
@@ -383,6 +399,22 @@ If CWA changes the layout of the rain maps, the 12-hour amounts stop updating an
 node scripts/build-rain-points.mjs node_modules/taiwan-atlas/towns-10t.json
 ```
 
+### Sources of the cloud picture
+
+Both sources hold the same scan by Himawari-9, in public files that need no key:
+
+| Source | Data | Published after the observation |
+|---|---|---|
+| NOAA | AHI-L2-FLDK-ISatSS, [open data on AWS](https://registry.opendata.aws/noaa-himawari/). The full disk is cut into 88 tiles; the 16 that hold East Asia and Taiwan are read, about 5 MB | about 15 minutes |
+| CWA | O-A0043-004, of which only the brightness temperatures are read, about 5.7 MB | about 50 minutes, sometimes held up for hours |
+
+- **Order**: `CLOUD_FIRST` in `wrangler.toml` says which one is used first (`noaa` or `cwa`). The other one is asked only while the newest picture of the first is more than 40 minutes (NOAA) or 75 minutes (CWA) old.
+- **The time never goes back**: only a picture observed later replaces the last one, so a change of source does not jump to an earlier time. When neither has a newer one, the last picture stays with its time, and the page calls it old.
+- **Incomplete scans**: while some of NOAA's 16 tiles are missing, or when the satellite did not scan (10:40 and 22:40 Taiwan time every day), the last whole scan is used; nothing is patched together.
+- **Checked**: for the scan of 2026-12-27 03:20 the places in both sources are the same all over the East Asia area, and the brightness temperatures differ by at most 0.08 °C.
+- **Running**: the sources are asked for a new scan only while someone looks at the picture, at most once a minute. The result is kept in the same Durable Object as the forecast rain. A file that is not as expected is not used.
+- **Credit**: the satellite is that of the Japan Meteorological Agency (JMA); NOAA and JMA ask to be named as the source. The picture on the page has the brightness temperatures in whole degrees and in colour, so it is not the original data, and neither NOAA nor JMA endorses this site.
+
 ### Protection
 
 The data API URL is public, so it has three layers of protection:
@@ -458,4 +490,4 @@ npm run csp              # after changing the page script, updates the security 
 npx wrangler dev         # runs the tests, then a local server; needs CWA_API_KEY in .dev.vars (not committed)
 ```
 
-Data source: CWA Open Data Platform (F-D0047-091, F-D0047 township 3-day and week forecasts, F-C0032-001, F-C0035-015/-017/-023/-024, F-C0041-001 to -008, F-B0046-001, O-B0045-001, M-A0064, M-A0060, O-A0059-001, O-A0001-001, O-A0002-001, O-A0003-001, C-B0024-001, W-C0033-001 to -006, A-B0062-001).
+Data source: CWA Open Data Platform (F-D0047-091, F-D0047 township 3-day and week forecasts, F-C0032-001, F-C0035-015/-017/-023/-024, F-C0041-001 to -008, F-B0046-001, O-B0045-001, M-A0064, M-A0060, O-A0059-001, O-A0043-004, O-A0001-001, O-A0002-001, O-A0003-001, C-B0024-001, W-C0033-001 to -006, A-B0062-001). The cloud picture also comes from the Himawari-9 data published by NOAA (AHI-L2-FLDK-ISatSS; the satellite is JMA's).

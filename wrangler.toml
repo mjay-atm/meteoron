@@ -56,6 +56,9 @@ command = "npm test"
 # Comma-separated, e.g. "https://weather.example.com,https://you.github.io".
 # Not needed when the page and API share an origin (including a custom domain bound to the Worker).
 ALLOWED_ORIGINS = "https://mjay-atm.github.io"
+# Where the cloud picture on the research page comes from first: "noaa" (some 15 minutes after the scan) or "cwa" (some 50).
+# The other one is asked only while the first is late (src/clouds.js).
+CLOUD_FIRST = "noaa"
 # Max API requests per IP per minute
 RATE_LIMIT_PER_MIN = "60"
 
