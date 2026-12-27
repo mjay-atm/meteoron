@@ -8,7 +8,7 @@
  *   /api/towns        Week forecast for every township in a county (for the page's map)
  *   /api/rain         Forecast rain amounts of every township in a county (for the page)
  *   /api/radar        Radar echoes over Taiwan, the latest or of a time in the last day (for the research page)
- *   /api/clouds       Latest infrared cloud picture of East Asia or Taiwan (for the research page)
+ *   /api/clouds       Cloud pictures of East Asia or Taiwan, infrared or true colour (for the research page)
  *   /api/stations     Current observations of every station in a county (for the page's map)
  *   /api/history      Saved hourly observations of one station (for the page)
  *   /mcp/<MCP_SECRET> Claude's CWA-MCP connector (behaviour unchanged)

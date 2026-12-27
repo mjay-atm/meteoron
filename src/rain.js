@@ -21,7 +21,8 @@
  * The same object also keeps the radar echoes (src/echo.js) for the research page: the latest ones, and those of the last
  * day that a visitor asked for, which come from CWA's history API and need the key. And it keeps the infrared cloud pictures
  * (src/clouds.js), cut to the areas the page shows: the latest one, from NOAA's public bucket or from CWA, and those of the
- * last day that were the latest once or that a visitor asked for, from NOAA's bucket.
+ * last day that were the latest once or that a visitor asked for, from NOAA's bucket. True colour pictures (src/truecolour.js)
+ * are only made when a visitor asks for one, from NOAA's bucket, and kept for a day too.
  */
 import { CLOUD_RANGE, CLOUDS, cutAreas, packArea, readCwa, readNoaa, scanFiles, scanPath } from "./clouds.js";
 import { outline } from "./contours.js";
@@ -29,6 +30,7 @@ import { UserError, cwaHistoryFile } from "./cwa.js";
 import { readEcho } from "./echo.js";
 import { MODELS, modelHours, periodsOf } from "./model.js";
 import { POINTS, ZONES } from "./rain-points.js";
+import { bandFiles, bandPath, bandsFor, colours, keepLines, keptLines, packTrue, readTile, room, tileRows } from "./truecolour.js";
 
 const FILES = "https://cwaopendata.s3.ap-northeast-1.amazonaws.com/";
 const NOAA = "https://noaa-himawari9.s3.amazonaws.com/";
@@ -47,6 +49,9 @@ const PAST_STEP_MS = 600000; // radar echoes and cloud pictures come every 10 mi
 const PAST_KEEP_MS = 25 * HOUR_MS; // how far back they can be asked for; older ones are deleted
 const RETRY_MS = 60000; // the same after a failure
 const TIMEOUT_MS = 20000;
+const TRUE_MS = 60000; // the same for a file of a true colour picture, which has up to 6 MB and is read while others are
+const TRUE_FILES = 6; // how many of these are read at a time, as many as Cloudflare lets one request have open
+const TRUE_STEPS = 6; // most requests for one true colour picture; East Asia takes 4
 const AGAIN_MS = 1000; // least pause before the Durable Object is asked again, at most twice that
 
 // ===================== Township points =====================
@@ -510,6 +515,7 @@ const within = (ms, job) => { let timer; return Promise.race([job, new Promise((
 
 const FORMAT = 2; // of the stored results; raise it when they change, so that every file is read again
 const CLOUD_FORMAT = 3; // the same for the cloud picture
+const TRUE_FORMAT = 1; // the same for the true colour pictures
 const MODEL_FORMAT = 1; // the same for the models
 const cloudKey = (time, name) => `cloud:${iso(time)}:${name}`; // of a cloud picture's area in the storage; sorts by time
 
@@ -529,6 +535,7 @@ export class RainForecast {
     this.nextClouds = 0;
     this.readingClouds = null;
     this.lastPastClouds = Promise.resolve(); // the last look for a past cloud picture
+    this.lastTrue = Promise.resolve(); // the last step of a true colour picture
     this.last = Promise.resolve(); // the last turn, see turn()
   }
 
@@ -561,6 +568,15 @@ export class RainForecast {
       if (this.readingEcho) await this.readingEcho;
       const { format, etag, ...echo } = this.files.get(ECHO) || {};
       return Response.json(echo);
+    }
+    if (url.pathname === "/clouds" && url.searchParams.has("look")) {
+      try {
+        const picture = await this.trueClouds(Date.parse(url.searchParams.get("time")), url.searchParams.get("area"));
+        return new Response(picture, { status: picture ? 200 : 202 });
+      } catch (e) {
+        console.error({ where: "rain:clouds:colour", message: String((e && e.message) || e) });
+        return new Response("No picture", { status: 503 });
+      }
     }
     if (url.pathname === "/clouds" && url.searchParams.has("time")) {
       try { return new Response(await this.pastClouds(Date.parse(url.searchParams.get("time")), url.searchParams.get("area"))); } catch (e) {
@@ -680,8 +696,8 @@ export class RainForecast {
   }
 
   /** A file of NOAA's bucket, or a list of some */
-  async noaa(what) {
-    const res = await fetch(NOAA + what, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
+  async noaa(what, ms = TIMEOUT_MS) {
+    const res = await fetch(NOAA + what, { cache: "no-store", signal: AbortSignal.timeout(ms) });
     if (!res.ok) throw new Error(`${what}: HTTP ${res.status}`);
     return res;
   }
@@ -706,15 +722,21 @@ export class RainForecast {
       out[name] = await packArea(iso(time), source, name, area);
       await this.storage.put(cloudKey(time, name), { format: CLOUD_FORMAT, area: out[name] });
     }
-    const old = await this.storage.list({ start: "cloud:", end: cloudKey(now - PAST_KEEP_MS, ""), limit: 10 });
-    if (old.size) await this.storage.delete([...old.keys()]);
+    await this.dropClouds(now);
     return out;
   }
 
+  /** Deletes pictures that can no longer be asked for */
+  async dropClouds(now = Date.now()) {
+    const old = await this.storage.list({ start: "cloud:", end: cloudKey(now - PAST_KEEP_MS, ""), limit: 20 });
+    if (old.size) await this.storage.delete([...old.keys()]);
+  }
+
+  async keptCloud(time, name, format) { const file = await this.storage.get(cloudKey(time, name)); return file && file.format === format ? file.area : null; }
+
   /** One area of the cloud picture of a past time (ms), kept from an earlier look or read from NOAA's bucket. Without a whole scan of that time it has no points, see packArea(). */
   async pastClouds(time, name) {
-    const kept = async () => { const file = await this.storage.get(cloudKey(time, name)); return file && file.format === CLOUD_FORMAT ? file.area : null; };
-    const area = await kept();
+    const kept = () => this.keptCloud(time, name, CLOUD_FORMAT), area = await kept();
     if (area) return area;
     // One scan after the other, because its tiles take 5 MB before their turn; the one before may have been the same
     const job = this.lastPastClouds.then(async () => {
@@ -725,6 +747,50 @@ export class RainForecast {
     });
     this.lastPastClouds = job.catch(() => {});
     return job;
+  }
+
+  /**
+   * One area of the true colour picture of a time (ms), kept from an earlier look or read from NOAA's bucket; null when it is not finished, and then the next
+   * request goes on with it. Each one reads the lines in one row of tiles, as all of East Asia is 144 MB: so no request takes long, and none has over 50 files,
+   * the most that Cloudflare's free plan allows. Without a whole scan of that time, the picture has no points, see packTrue().
+   * The files are unpacked while they arrive and take little memory, so they need no turn(); one step after the other, whoever asked.
+   */
+  async trueClouds(time, name) {
+    const whole = `colour-${name}`, kept = (key) => this.keptCloud(time, key, TRUE_FORMAT), picture = await kept(whole);
+    if (picture) return picture;
+    const keep = (key, area) => this.storage.put(cloudKey(time, key), { format: TRUE_FORMAT, area });
+    const step = this.lastTrue.then(async () => {
+      const again = await kept(whole); // another visitor may have finished it
+      if (again) return again;
+      const rows = tileRows(name), part = (i) => `${whole}-${i}`, lines = [];
+      while (lines.length < rows.length) { const bytes = await kept(part(lines.length)); if (!bytes) break; lines.push(bytes); }
+      const next = rows[lines.length], got = next && await this.trueLines(time, name, next);
+      if (next && !got) return packTrue(iso(time), name, null);
+      if (lines.length + 1 < rows.length) { await keep(part(lines.length), await keepLines(got)); return null; }
+      const all = await Promise.all(lines.map((bytes, i) => keptLines(bytes, name, rows[i]))), out = await packTrue(iso(time), name, next ? [...all, got] : all);
+      await keep(whole, out);
+      await this.storage.delete(rows.map((_, i) => cloudKey(time, part(i))));
+      await this.dropClouds();
+      return out;
+    });
+    this.lastTrue = step.catch(() => {});
+    return step;
+  }
+
+  /**
+   * The lines of a true colour picture that lie in one row of tiles, see tileRows(); null when NOAA has no whole scan of that time. The picture is also made without
+   * the 3.9 micrometres, which only mark low cloud: NOAA has them before the others that the night needs, so when they are missing, they do not come later either.
+   */
+  async trueLines(time, name, row) {
+    const all = await Promise.all(bandsFor(name, row, time).map(async (band) => [band, bandFiles(band, await (await this.noaa(`?list-type=2&prefix=${bandPath(band, time)}`)).text(), row.tiles)]));
+    const bands = all.filter(([band, names]) => names || band !== "drops");
+    if (!bands.every(([, names]) => names)) return null;
+    const rooms = Object.fromEntries(bands.map(([band]) => [band, room(band, name, row)]));
+    const files = bands.flatMap(([band, names]) => names.map((file, k) => ({ file, tile: row.tiles[k], band }))); // the red ones, which are the largest, first
+    await Promise.all(Array.from({ length: TRUE_FILES }, async () => {
+      try { for (let f; (f = files.shift());) await readTile((await this.noaa(f.file, TRUE_MS)).body, time, f.tile, rooms[f.band]); } catch (e) { files.length = 0; throw e; }
+    }));
+    return colours(rooms, name, row, time);
   }
 
   /** The echoes of a past time (ms), kept from an earlier look or read from CWA's history API; v is null when CWA has no file for that time */
@@ -863,6 +929,17 @@ export async function cloudPicture(env, area, time) {
   const picture = await call(env, `clouds?area=${area}${time ? `&time=${encodeURIComponent(time)}` : ""}`, (res) => (res.ok ? res.arrayBuffer() : null));
   if (!picture) throw new UserError(time ? "NOAA 的衛星雲圖暫時讀不到，請稍後再試。" : "NOAA 和氣象署的資料都讀不到，請稍後再試。");
   return picture;
+}
+
+/** One area of the true colour picture of a time from pastTime(), compressed with gzip, see packTrue(). East Asia takes several requests, see trueClouds(). */
+export async function trueColour(env, area, time) {
+  if (!env.RAIN) throw new UserError("伺服器還沒設定衛星雲圖。");
+  for (let i = 0; i < TRUE_STEPS; i++) {
+    const got = await call(env, `clouds?look=colour&area=${area}&time=${encodeURIComponent(time)}`, async (res) => ({ status: res.status, picture: await res.arrayBuffer() }));
+    if (got.status === 200) return got.picture;
+    if (got.status !== 202) break;
+  }
+  throw new UserError("NOAA 的真實色資料暫時讀不到，請稍後再試。");
 }
 
 /** Has the numerical models read ahead of the visitors, as a new run takes some 10 seconds */
