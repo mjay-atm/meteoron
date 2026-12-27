@@ -68,12 +68,12 @@ function openPage({ path = "", local = {}, session = {}, pos = null, version = n
       w.ResizeObserver = class { observe() {} };
       w.IntersectionObserver = class { constructor(f) { eyes.push(f); } observe() {} disconnect() {} };
       w.scrollTo = () => {};
-      // jsdom has no canvas: note down what is drawn
+      // jsdom has no canvas: note down what is drawn since the whole of it was last filled
       w.Path2D = class { constructor(d) { this.d = d; } };
       w.HTMLCanvasElement.prototype.getContext = function () {
         const list = this.id === "cloudMap" ? clouds : drawn;
         const own = { createImageData: (nx, ny) => ({ data: new Uint8ClampedArray(nx * ny * 4) }), putImageData: (img) => { this.img = img.data; }, measureText: (t) => ({ width: 13 * t.length }), isPointInPath: () => true };
-        return new Proxy({}, { set: () => true, get: (_, k) => own[k] || ((...a) => { if (k === "fillRect") list.length = 0; list.push([k, ...a]); }) });
+        return new Proxy({}, { set: () => true, get: (_, k) => own[k] || ((...a) => { if (k === "fillRect" && !a[0] && !a[1]) list.length = 0; list.push([k, ...a]); }) });
       };
     },
   });
@@ -2092,7 +2092,9 @@ test("true colour: with the sun down in a part of the picture, a view that lies 
   cloudPress(p, "蘇澳");
   await p.until(() => /夜間/.test(cloudCap(p)) && /蘇澳/.test(cloudCap(p)));
   assert.match(cloudCap(p), /^11:20 約 50 分鐘前 \/ 蘇澳鎮 \d+×\d+ 公里：夜間沒有陽光$/);
-  assert.ok(cloudWritten(p).includes("夜間沒有陽光，沒有真實色雲圖"));
+  const texts = p.clouds.filter((c) => c[0] === "fillText"), said = texts.find((c) => c[1] === "夜間沒有陽光，沒有真實色雲圖"), size = p.$("cloudMap").width;
+  assert.ok(said && said[3] < size / 3 && texts.length > 3, "above the middle, where the pin or the township is");
+  assert.deepEqual(texts.filter((c) => c !== said && Math.abs(c[3] - said[3]) < 25 && Math.abs(c[2] - said[2]) < 110).map((c) => c[1]), [], "no name lies under it");
   cloudPress(p, "中壢");
   assert.match(cloudCap(p), /^11:20 觀測 約 50 分鐘前 \/ 中壢區 \d+×\d+ 公里$/);
   assert.deepEqual(p.errors, []);

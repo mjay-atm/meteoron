@@ -2515,8 +2515,9 @@ function paintEcho(area, wide, chosen){
   }
   paintPlaces(map, wide, chosen);
 }
-/* Borders, names, my position and the scale, on either map. wide: all of Taiwan. bright: every colour can lie under a line, so each one is light on a dark edge. */
-function paintPlaces({ c, u, S, X, Y, plain, inFile, line, write, font, ruler, near }, wide, chosen, bright = false){
+/* Borders, names, my position and the scale, on either map. wide: all of Taiwan. bright: every colour can lie under a line, so each one is light on a dark edge.
+   used: a box [left, top, right, bottom] that names stay out of. */
+function paintPlaces({ c, u, S, X, Y, plain, inFile, line, write, font, ruler, near }, wide, chosen, bright = false, used = null){
   const lines = (part, colour, width) => { if (bright) for (const s of near) line(s.p, s[part], 'rgba(0,0,0,.55)', width + 1.7); for (const s of near) line(s.p, s[part], bright ? '#fff' : colour, width); };
   if (!wide) lines('land', 'rgba(230,238,245,.38)', bright ? .6 : .8);
   lines('border', 'rgba(230,238,245,.75)', wide ? .7 : 1.3);
@@ -2526,7 +2527,7 @@ function paintPlaces({ c, u, S, X, Y, plain, inFile, line, write, font, ruler, n
   /* Names: all of Taiwan has those of the picked townships, a closer look has all. The chosen and larger ones go first, and one that would cover another
      or the pin moves aside, on a closer look only within its own township, or is left out. */
   plain();
-  const size = (wide ? 12 : 13) * u, taken = [];
+  const size = (wide ? 12 : 13) * u, taken = used ? [used] : [];
   font(size / u);
   const free = b => b[0] > 0 && b[1] > 0 && b[2] < S && b[3] < S && !taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
   const spot = (x, y, d, colour) => { c.beginPath(); c.arc(x, y, d * u, 0, 2 * Math.PI); c.fillStyle = colour; c.fill(); c.lineWidth = 1.6 * u; c.strokeStyle = '#fff'; c.stroke(); taken.push([x - d*u, y - d*u, x + d*u, y + d*u]); };
@@ -2756,9 +2757,9 @@ function drawClouds(){
   $('cloudMap').classList.toggle('wait', !some && !words);
   $('cloudMap').setAttribute('aria-label', `衛星雲圖，${colour ? '真實色，' : ''}${name.split(' ')[0]}${d ? `，${when}${seen && `，${seen}`}` : ''}`);
 }
-/* some: there is a picture; words: what to write in the middle instead */
+/* some: there is a picture; words: what to write on the map instead */
 function paintClouds(map, own, file, some, words){
-  const { c, u, S, plain, line, font } = map;
+  const { c, u, S, plain, line, font } = map, y = .2 * S;      // above Taiwan and above the pin, which stands in the middle
   if (some && cloudPic.gaps) {
     c.strokeStyle = '#46586a'; c.lineWidth = 1.5 * u; c.beginPath();
     for (let x = -S; x < S; x += 7 * u) { c.moveTo(x, S); c.lineTo(x + S, 0); }
@@ -2766,8 +2767,10 @@ function paintClouds(map, own, file, some, words){
   }
   if (some) c.drawImage(cloudPic.img, 0, 0);
   if (coast) { line(coast.p, coast[file], 'rgba(0,0,0,.55)', 2.7); line(coast.p, coast[file], '#fff', .9); plain(); }
-  if (file === 'taiwan') paintPlaces(map, !own, own && cloudView.includes('|') ? cloudView : '', true); else paintDegrees(map);
-  if (words) { font(15); const w = c.measureText(words).width / 2 + 12 * u; c.fillStyle = '#0a121a'; c.fillRect(S/2 - w, S/2 - 17 * u, 2 * w, 34 * u); c.fillStyle = '#fff'; c.fillText(words, S/2, S/2); }
+  font(15);
+  const w = c.measureText(words).width / 2 + 12 * u, h = 17 * u;
+  if (file === 'taiwan') paintPlaces(map, !own, own && cloudView.includes('|') ? cloudView : '', true, words ? [S/2 - w, y - h, S/2 + w, y + h] : null); else paintDegrees(map);
+  if (words) { plain(); font(15); c.fillStyle = '#0a121a'; c.fillRect(S/2 - w, y - h, 2 * w, 2 * h); c.fillStyle = '#fff'; c.fillText(words, S/2, y); }
 }
 function paintDegrees({ c, u, S, X, Y, write, font }){
   /* A length would hold only near the middle of so wide a map, so it has degrees instead */
