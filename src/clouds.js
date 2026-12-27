@@ -90,7 +90,8 @@ function attribute(view, text, name) {
 
 /** The 16 tiles of one scan -> the same as readCwa() */
 export async function readNoaa(files) {
-  const all = new Float32Array(WIDE * WIDE).fill(NaN), seen = new Set();
+  // The packed numbers, 0 without data, as temperatures would take twice the memory; and the scale and offset of each tile
+  const all = new Uint16Array(WIDE * WIDE), scales = [], offsets = [], tileAt = (x, y) => Math.floor(y / SIDE) * (WIDE / SIDE) + Math.floor(x / SIDE);
   let scan;
   for (const b of files) {
     const view = new DataView(b.buffer, b.byteOffset, b.byteLength), text = new TextDecoder("latin1").decode(b), is = (name) => attribute(view, text, name);
@@ -105,16 +106,22 @@ export async function readNoaa(files) {
     const v = new Uint8Array(await new Response(piece).arrayBuffer()), n = SIDE * SIDE;
     if (v.length !== n * 2) throw new Error("unexpected satellite tile");
     for (let j = 0, k = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++, k++) {
-      const t = (v[k] | v[n + k] << 8) * scale + offset;
+      const packed = v[k] | v[n + k] << 8, t = packed * scale + offset;
       // Points without data have a value far above any temperature
-      if (t > 150 && t < 350) all[(y + j) * WIDE + x + i] = t - KELVIN;
+      if (t > 150 && t < 350) all[(y + j) * WIDE + x + i] = packed;
     }
-    seen.add(y * WIDE + x);
+    scales[tileAt(x, y)] = scale; offsets[tileAt(x, y)] = offset - KELVIN;
   }
-  if (seen.size !== TILES.length) throw new Error("incomplete satellite scan");
+  if (Object.keys(scales).length !== TILES.length) throw new Error("incomplete satellite scan");
   // Year, day of the year, hours, minutes, seconds
   const [, year, day, h, m, s] = /^(\d{4})(\d{3})(\d\d)(\d\d)(\d\d)$/.exec(scan);
-  return { time: Date.UTC(year, 0, day, h, m, s), value: (c, r) => (c < START || c >= START + WIDE || r < START || r >= START + WIDE ? NaN : all[(r - START) * WIDE + c - START]) };
+  return {
+    time: Date.UTC(year, 0, day, h, m, s),
+    value(c, r) {
+      const x = c - START, y = r - START, packed = x < 0 || x >= WIDE || y < 0 || y >= WIDE ? 0 : all[y * WIDE + x];
+      return packed ? packed * scales[tileAt(x, y)] + offsets[tileAt(x, y)] : NaN;
+    },
+  };
 }
 
 // ===================== What the page gets =====================

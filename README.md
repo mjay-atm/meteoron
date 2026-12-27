@@ -135,6 +135,8 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 - **判讀**：每張圖先核對色階、界線位置和圖上寫的時間，任何一項不符就不採用，不猜。氣象署不預報 0.5 mm 以下的雨量，圖上沒有顏色的地方顯示 `<0.5`。
 - **沒有資料**：顯示「—」。F-B0046-001 的「沒有雨」和「沒有資料」是同一個代碼，所以對照同一套網格的過去 1 小時雨量（O-B0045-001）分辨。雨量圖沒有畫烏坵鄉。
 - **執行**：有人打開預報頁時才向氣象署問檔案有沒有更新，最多 2 分鐘一次，不需要授權碼。結果存在第二個 Durable Object；綁定和建立寫在 `wrangler.toml`，部署時自動完成。
+- **記憶體**：雨量、雷達回波和雲圖共用這個 Durable Object，展開一個檔案要 10 到 30 MB，而 Cloudflare 的上限是 128 MB。超過時它會重新啟動，正在等的請求全部失敗。所以大檔案輪流讀取，一次一個；檔案小的模式同時讀兩個。測試會在 Cloudflare 的執行環境裡同時要求所有資料，檢查用量。
+- **中斷時**：Durable Object 中途中斷，Worker 等 1 到 2 秒自動再問一次，還是失敗才回報錯誤。頁面在下次切換地點或頁面，或按 ↻ 時會再問。
 
 研究頁的一週雨量再加上氣象署的兩個數值預報模式，都是每 6 小時算一次：
 
@@ -177,7 +179,7 @@ node scripts/build-rain-points.mjs node_modules/taiwan-atlas/towns-10t.json
 
 1. **來源檢查**：只接受從本站頁面或 `ALLOWED_ORIGINS` 列出的網址發出的請求（看 `Origin`、`Sec-Fetch-Site`、`Referer`）。其他網站不能直接嵌用。
 2. **次數限制**：每個 IP 每分鐘最多 60 次（`wrangler.toml` 的 `RATE_LIMIT_PER_MIN`），IPv6 以 /64 網段計算。
-3. **快取**：整理好的結果快取 5 分鐘，各鄉鎮共用的資料（測站觀測、鄉鎮清單、日出日沒）快取 2 分鐘到 1 小時，抓取失敗也會記住 20 秒。只有存在的縣市、鄉鎮和測站會被查詢，所以每個 Worker 執行個體打到氣象署的次數有上限。
+3. **快取**：整理好的結果快取 5 分鐘，各鄉鎮共用的資料（測站觀測、鄉鎮清單、日出日沒）快取 2 分鐘到 1 小時，抓取失敗也會記住 20 秒（本站自己的錯誤 3 秒）。只有存在的縣市、鄉鎮和測站會被查詢，所以每個 Worker 執行個體打到氣象署的次數有上限。
 
 有心人可以用程式偽造標頭，來源檢查只能擋掉一般的盜用，真正的上限靠次數限制和快取。
 
@@ -381,6 +383,8 @@ The distribution uses the same data, not CWA's picture. On a rain map every pixe
 - **Reading the maps**: the colour bar, the position of the borders and the times written on each map are checked first. If any of them does not fit, the map is not used and nothing is guessed. CWA does not forecast amounts below 0.5 mm; places without a colour show `<0.5`.
 - **No data**: shown as "—". F-B0046-001 has the same code for "no rain" and "no data", so the past hour's rain on the same grid (O-B0045-001) tells them apart. Wuqiu (烏坵鄉) is not on the rain maps.
 - **Running**: CWA is asked whether the files have changed only when someone opens the forecast page, at most every 2 minutes, and no key is needed. The results are kept in a second Durable Object; its binding and creation are in `wrangler.toml` and take effect on deploy.
+- **Memory**: the rain, the radar echoes and the cloud pictures share this Durable Object. Unpacking one file takes 10 to 30 MB, and Cloudflare allows 128 MB. Going over that restarts the object, and every waiting request fails. So large files are read in turn, one at a time; the models' files are small and are read two at a time. A test asks for everything at once in Cloudflare's own runtime and checks the memory.
+- **When it breaks off**: the Worker waits 1 to 2 seconds and asks the Durable Object once more, and reports an error only if that fails too. The page asks again when another place or page is chosen, or with ↻.
 
 For the week on the research page, two of CWA's numerical models are added, each run every 6 hours:
 
@@ -423,7 +427,7 @@ The data API URL is public, so it has three layers of protection:
 
 1. **Origin check**: only requests from this site's page or origins in `ALLOWED_ORIGINS` are accepted (via `Origin`, `Sec-Fetch-Site`, `Referer`), so other sites cannot embed the API.
 2. **Rate limit**: at most 60 requests per IP per minute (`RATE_LIMIT_PER_MIN` in `wrangler.toml`); IPv6 is counted per /64 network.
-3. **Cache**: parsed results are cached for 5 minutes, data shared between townships (observations, township lists, sunrise/sunset) for 2 minutes to 1 hour, and failed fetches for 20 seconds. Only existing counties, townships and stations are looked up, so each Worker instance has a ceiling on CWA traffic.
+3. **Cache**: parsed results are cached for 5 minutes, data shared between townships (observations, township lists, sunrise/sunset) for 2 minutes to 1 hour, and failed fetches for 20 seconds (3 seconds for an error of this site's own). Only existing counties, townships and stations are looked up, so each Worker instance has a ceiling on CWA traffic.
 
 Scripts can forge headers, so the origin check only stops casual reuse; the real cap is the rate limit plus caching.
 

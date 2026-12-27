@@ -2,11 +2,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { RainForecast, areas, decodePng, gridTowns, land, mapAmount, readDigit, readMap, readRadar, readTyphoon, unpack } from "../src/rain.js";
+import { RainForecast, areas, decodePng, gridTowns, gridsTowns, land, mapAmount, readDigit, readMap, readRadar, readTyphoon, unpack } from "../src/rain.js";
 import { POINTS, ZONES } from "../src/rain-points.js";
 import { outline } from "../src/contours.js";
 import { _resetForTests } from "../src/api.js";
 import worker from "../src/index.js";
+import { satellite } from "./satellite.mjs";
 
 const HOUR = 3600e3;
 const PNG = new Uint8Array(readFileSync(new URL("rain-map.png", import.meta.url)));
@@ -144,6 +145,8 @@ test("grid: largest and average of the points, with TWD67 grid positions", () =>
   const gap = gridTowns({ ...plane, v: v.map((x, k) => (k % 23 < 4 ? NaN : x)) });
   assert.equal(gap["金門縣"]["金城鎮"], null);
   assert.ok(gap["桃園市"]["中壢區"]);
+  // Several grids at once give what each of them gives alone
+  assert.deepEqual(gridsTowns(plane, [v, v.map((x, k) => (k % 23 < 4 ? NaN : x)), v.map((x) => 2 * x)]), [t, gap, gridTowns({ ...plane, v: v.map((x) => 2 * x) })]);
 });
 
 test("radar: -99 is no rain only where the radar has data", async () => {
@@ -301,6 +304,82 @@ test("Durable Object: during a typhoon all eight files are read; a newer issue r
   const now = rain.forecast("臺東縣", NOON).periods.filter((p) => p.k === "typhoon");
   assert.deepEqual(now.map((p) => p.v["蘭嶼鄉"][0]), [11, 12, 13, 14, 6, 7, 8]);
   assert.ok(now.every((p, i) => !i || Date.parse(p.s) >= Date.parse(now[i - 1].e)), "no two periods overlap");
+});
+
+test("Durable Object: whoever asks, only one large file is read at a time, and one that fails does not hold up the others", async () => {
+  const echo = { cwaopendata: { dataset: { datasetInfo: { parameterSet: { DateTime: "2026-12-24T12:00:00+08:00", StartPointLongitude: "118", StartPointLatitude: "21", GridResolution: "1", GridDimensionX: "2", GridDimensionY: "2", Reflectivity: "dBZ" } }, contents: { content: "1,2,3,4" } } } };
+  const files = { ...all, "O-A0059-001.json": () => Response.json(echo), "O-A0043-004.hdf": () => new Response(satellite({ time: "20261224_0400", value: () => 5 })), "F-C0035-023.png": () => new Response("", { status: 503 }) };
+  const { saved, make } = setup(files), read = [];
+  // Each body takes a moment, from the first look at it to its end
+  let open = 0, most = 0;
+  const plain = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const res = await plain(url, init), body = new Uint8Array(await res.arrayBuffer());
+    return new Response(new ReadableStream({
+      async pull(c) { most = Math.max(most, ++open); await new Promise((done) => setTimeout(done, 5)); read.push(url.split("/").pop()); c.enqueue(body); c.close(); open--; },
+    }, { highWaterMark: 0 }), { status: res.status, headers: res.headers });
+  };
+  const storage = { get: async (k) => saved.get(k), put: async (k, v) => { saved.set(k, structuredClone(v)); }, list: async () => new Map(), delete: async () => {} };
+  make(); // the storage above is the same with the two calls that echoes and clouds need
+  const rain = new RainForecast({ storage }, { CLOUD_FIRST: "cwa" });
+  const { value, log } = await quiet(() => Promise.all(["rain?county=x", "echo", "clouds?area=asia", "rain?county=y"].map(async (q) => (await rain.fetch(new Request(`https://rain/${q}`))).status)));
+  assert.deepEqual([value, most], [[200, 200, 200, 200], 1]);
+  assert.match(log, /F-C0035-023.png: HTTP 503/);
+  assert.deepEqual([...new Set(read)].sort(), ["F-B0046-001.json", "F-C0035-015.png", "F-C0035-017.png", "F-C0035-024.png", "F-C0041-008.json", "O-A0043-004.hdf", "O-A0059-001.json", "O-B0045-001.json"]);
+  assert.ok(read.indexOf("O-A0059-001.json") < read.indexOf("F-C0035-017.png"), "the kinds of files take turns");
+});
+
+/** The Durable Object's binding with one answer after the other: a Response, or an Error that it breaks off with. asked: the requests; stubs: how many were made */
+function answering(...answers) {
+  const self = { asked: [], stubs: 0 };
+  self.env = { RAIN: { idFromName: (n) => n, get: () => { self.stubs++; return { fetch: async (u) => { self.asked.push(u.split("/").pop()); const a = answers.shift(); if (a instanceof Error) throw a; return a; } }; } } };
+  return self;
+}
+const reset = (more) => Object.assign(new Error("Durable Object's isolate exceeded its memory limit and was reset."), { remote: true }, more);
+
+test("/api: when the Durable Object breaks off it is asked once more after a pause, and only then is there an error", async (t) => {
+  const get = (path, env) => worker.fetch(new Request(`https://w.example/api/${path}`, { headers: { "Sec-Fetch-Site": "same-origin", "CF-Connecting-IP": "8.8.4.4" } }), env, { waitUntil() {} });
+  const warn = console.warn, warned = [], pauses = [], wait = globalThis.setTimeout;
+  t.after(() => { console.warn = warn; globalThis.setTimeout = wait; });
+  console.warn = (x) => warned.push(x);
+  globalThis.setTimeout = (f, ms) => { pauses.push(ms); return wait(f, 0); };
+  const rain = () => Response.json({ county: "桃園市", failed: false, periods: [{ k: "radar" }] }), path = `rain?county=${encodeURIComponent("桃園市")}`;
+  _resetForTests();
+
+  // Two visitors at once share the second try
+  const once = answering(reset(), rain()), both = await Promise.all([get(path, once.env), get(path, once.env)]);
+  assert.deepEqual(both.map((r) => r.status), [200, 200]);
+  assert.deepEqual([once.asked.length, once.stubs, pauses.length], [2, 2, 1], "a new stub, because one that failed stays broken");
+  assert.ok(pauses[0] >= 1000 && pauses[0] < 2000);
+  assert.deepEqual([warned.length, warned[0].where], [1, "rain:retry:rain"]);
+
+  // The echoes and the clouds go the same way
+  const echo = answering(reset(), Response.json({ time: "2026-12-24T12:00:00+08:00", v: "" }));
+  assert.equal((await get("radar", echo.env)).status, 200);
+  const clouds = answering(reset(), new Response("picture"));
+  assert.equal((await get("clouds?area=asia", clouds.env)).status, 200);
+
+  await quiet(async () => {
+    // Broken twice: an error, which is remembered only for a moment, so that the visitor's own try asks again
+    let clock = Date.now();
+    t.mock.method(Date, "now", () => clock);
+    _resetForTests();
+    const twice = answering(reset(), reset(), rain()), bad = await get(path, twice.env);
+    assert.deepEqual([bad.status, (await bad.json()).error, twice.asked.length], [500, "伺服器內部錯誤", 2]);
+    assert.equal((await get(path, twice.env)).status, 500);
+    assert.equal(twice.asked.length, 2, "not at once");
+    clock += 3001;
+    assert.equal((await get(path, twice.env)).status, 200);
+
+    // An object with more requests than it can take is not asked again
+    _resetForTests();
+    const busy = answering(reset({ overloaded: true }), rain());
+    assert.deepEqual([(await get(path, busy.env)).status, busy.asked.length], [500, 1]);
+    // Nor when it did answer: it has only just looked at the files
+    _resetForTests();
+    const none = answering(new Response("No picture", { status: 503 }), new Response("picture"));
+    assert.deepEqual([(await get("clouds?area=asia", none.env)).status, none.asked.length], [502, 1]);
+  });
 });
 
 test("/api/rain: one county per request, cached; failures and unknown names are reported", async () => {

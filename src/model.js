@@ -123,20 +123,15 @@ export function readGlobe(bytes) {
 
 /** Numbers of `bits` bits each, one after the other, from byte `at` on */
 function reader(bytes, at) {
-  let p = at, left = 0, held = 0;
-  return {
-    read(bits) {
-      let v = 0;
-      while (bits > 0) {
-        if (!left) { held = bytes[p++]; left = 8; }
-        const n = Math.min(bits, left);
-        v = v * 2 ** n + ((held >> (left - n)) & ((1 << n) - 1));
-        left -= n; bits -= n;
-      }
-      return v;
-    },
-    align() { left = 0; }, // the rest of a started byte is unused
+  let bit = at * 8; // the next one, counted from the start of bytes
+  const read = (bits) => {
+    if (!bits) return 0;
+    if (bits > 24) { const high = read(bits - 24); return high * 2 ** 24 + read(24); }
+    const p = bit >> 3, four = (bytes[p] << 24) | (bytes[p + 1] << 16) | (bytes[p + 2] << 8) | bytes[p + 3], v = (four << (bit & 7)) >>> (32 - bits);
+    bit += bits;
+    return v;
   };
+  return { read, align() { bit = (bit + 7) & -8; } }; // align: the rest of a started byte is unused
 }
 
 /** Section 5 template 3: groups of packed numbers, which are differences between neighbours. The grid runs from 90 N southwards and from 0 E eastwards. */

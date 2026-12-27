@@ -963,6 +963,36 @@ test("forecast rain: during a typhoon the 6-hour and 12-hour periods are listed 
   p.close();
 });
 
+test("forecast rain: a failed request is made again at the next look, not only on refresh", async () => {
+  let rain = new Error("伺服器內部錯誤");
+  const p = await openRain(() => rain), asked = () => p.requests.filter((r) => r.includes("/api/rain")).length;
+  assert.equal(p.$("rList").textContent, "雨量預報暫時抓不到：伺服器內部錯誤");
+  await p.settle();
+  assert.equal(asked(), 1, "not by itself");
+  // Another township of the same county
+  pickIn(p, "town", "大溪區");
+  assert.equal(p.$("rList").textContent, "雨量預報載入中…");
+  await p.until(() => /內部錯誤/.test(p.$("rList").textContent));
+  assert.equal(asked(), 2);
+  // Another county and back
+  rain = RAIN_PERIODS;
+  pickIn(p, "cty", "臺北市"); await p.settle();
+  pickIn(p, "cty", "桃園市");
+  await p.until(() => rainRows(p).length === 3);
+  assert.equal(asked(), 4);
+  pickIn(p, "town", "中壢區"); await p.settle();
+  assert.equal(asked(), 4, "an answer is kept");
+  // From the entry page
+  rain = new Error("伺服器內部錯誤");
+  p.$("again").click();
+  await p.until(() => /內部錯誤/.test(p.$("rList").textContent));
+  rain = RAIN_PERIODS;
+  p.$("toHome").click(); p.$("goFc").click();
+  await p.until(() => rainRows(p).length === 3);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
 test("forecast rain: a failed request is explained and tried again on refresh", async () => {
   let rain = new Error("氣象署的雨量預報暫時讀不到，請稍後再試。");
   const p = await openRain(() => rain);
@@ -1431,11 +1461,33 @@ test("research page: a source that cannot be read is named, and a failed request
   assert.deepEqual(nextHour(p), [["中壢", "", "沒有資料"], ["蘇澳", "", "沒有資料"]], "no next hour");
   p.close();
   const q = await openLab({ answer: labAnswer(() => new Error("測試")) });
-  assert.match(q.$("labErr").textContent, /桃園市的雨量預報暫時抓不到：測試/);
+  assert.equal(q.$("labErr").textContent, "所選縣市的雨量預報暫時抓不到：測試。", "one sentence for both counties");
   assert.deepEqual(labRows(q, 2).map((r) => r.querySelector("svg").getAttribute("aria-label")), ["桃園市中壢區溫度：10–17°C", "宜蘭縣蘇澳鎮溫度：14–21°C"]);
   assert.ok(labRows(q, 1).every((r) => [...r.querySelectorAll("text")].some((t) => t.textContent === "暫時抓不到")));
   assert.deepEqual([...p.errors, ...q.errors], []);
   q.close();
+});
+
+test("research page: what failed is said once, with the counties it failed for", async () => {
+  const wxLab = [...LAB_PICKS.wxLab, ["桃園市", "大溪區"], ["臺北市", "北投區"]], bad = { 桃園市: "伺服器內部錯誤", 宜蘭縣: "伺服器內部錯誤" };
+  const answer = (u) => {
+    const c = u.searchParams.get("county");
+    if (u.pathname === "/api/rain" && bad[c]) return Response.json({ error: bad[c] }, { status: 500 });
+    if (u.pathname === "/api/towns" && c === "臺北市") return Response.json({ fetched: "2026-12-24T12:05:00+08:00", towns: { 北投區: labWeek(12) } });
+    return labAnswer(() => labRain((k, x) => ({ 北投區: x })))(u);
+  };
+  const p = await openLab({ local: { wxLab }, answer });
+  assert.equal(p.$("labErr").textContent, "桃園市、宜蘭縣的雨量預報暫時抓不到：伺服器內部錯誤。", "a county with two townships is named once");
+  bad.宜蘭縣 = "氣象署的雨量預報暫時讀不到，請稍後再試。";
+  p.$("labAgain").click();
+  await p.until(() => /試/.test(p.$("labErr").textContent));
+  await labReady(p);
+  assert.equal(p.$("labErr").textContent, "桃園市的雨量預報暫時抓不到：伺服器內部錯誤。宜蘭縣的雨量預報暫時抓不到：氣象署的雨量預報暫時讀不到，請稍後再試。");
+  delete bad.宜蘭縣; delete bad.桃園市;
+  p.$("labAgain").click();
+  await p.until(() => p.$("labErr").hidden);
+  assert.deepEqual(p.errors, []);
+  p.close();
 });
 
 // ---------- Radar echoes on the research page ----------

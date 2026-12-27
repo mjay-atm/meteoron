@@ -632,6 +632,7 @@ async function choose(c, town, how, station = null, loc = null){
   if (st.part) st.part = (c === st.c && partOf(c, town)?.n) || '';     // the map stays enlarged only for a township in it
   showErr('');
   st.c = c;
+  dropFailed();
   st.town = town === undefined ? '' : town;
   loadingTown = st.town;
   if (how) $('stat').textContent = how;
@@ -768,6 +769,14 @@ async function goTo(at){
 const NOSTA = '最近的測站暫時抓不到，現況先用這一區的代表測站';
 $('here').addEventListener('click', locate);
 
+/* What failed is asked for again at the next look, so that an error does not stay longer than its cause */
+function dropFailed(){
+  const R = RAIN.get(st.c);
+  if (R && R.err) RAIN.delete(st.c); else if (R && R.mapErr) R.full = false;
+  for (const M of [MAP, STN]) if (M.has(st.c) && M.get(st.c).err) M.delete(st.c);
+  for (const [id, s] of SER) if (s.err) SER.delete(id);
+}
+
 /* ---------- Refresh ---------- */
 async function refresh(){
   $('stat').textContent = '正在更新資料…';
@@ -826,6 +835,7 @@ function go(view, tab){
 }
 function show(view, tab){
   st.view = view; if (tab) st.tab = tab;
+  dropFailed();
   if (view === 'lab') openLab(); else if (!ovReady) start(); else render();
 }
 window.addEventListener('popstate', () => { if (atLab() !== (st.view === 'lab')) show(atLab() ? 'lab' : 'home'); });
@@ -969,7 +979,7 @@ function drawRain(){
   const r = RAIN.get(st.c), P = rainList(), wait = !r || (!r.d && !r.err);
   $('rPlace').textContent = st.town || `全${st.c.slice(-1)}最大`;
   $('rBox').classList.toggle('stale', wait);
-  if (wait && $('rList').firstChild) return;          // keep the previous list, dimmed, so the layout holds
+  if (wait && $('rList').querySelector('.rn')) return;          // keep the previous list, dimmed, so the layout holds
   const rows = P.map(p => {
     /* Without a township: the wettest one of the county */
     const [n, v] = st.town ? [st.town, p.v[st.town]] : Object.entries(p.v).reduce((a, x) => (x[1] && (!a[1] || x[1][0] > a[1][0] || (x[1][0] === a[1][0] && x[1][2] > a[1][2])) ? x : a), ['', null]);
@@ -2151,8 +2161,14 @@ function drawLab(){
   const fetched = D.map(d => d.fc && d.fc.fetched).filter(Boolean).sort()[0];      // the oldest one
   labNote = busy ? '更新中…' : `點圖看各時段${fetched ? ` · ${hm(fetched)} 更新` : ''}`;
   $('labStat').textContent = busy && !T.length ? '資料載入中…' : ''; $('labStat').hidden = !busy || !!T.length;
-  const errs = [...new Set(rows.flatMap(({ c, d }) => [d.fcErr && `${c}的鄉鎮預報暫時抓不到：${d.fcErr}`, d.rainErr && `${c}的雨量預報暫時抓不到：${d.rainErr}`]).filter(Boolean))];
-  $('labErr').hidden = !errs.length; $('labErr').textContent = errs.join(' ');
+  /* One sentence for each thing that failed, with all the counties it failed for */
+  const errs = new Map(), counties = new Set(rows.map(r => r.c));
+  for (const { c, d } of rows) for (const [what, why] of [['鄉鎮預報', d.fcErr], ['雨量預報', d.rainErr]]) {
+    if (!why) continue;
+    const k = `${what}暫時抓不到：${why.replace(/。$/, '')}。`;
+    errs.set(k, (errs.get(k) || new Set()).add(c));
+  }
+  $('labErr').hidden = !errs.size; $('labErr').textContent = [...errs].map(([k, C]) => `${C.size > 1 && C.size === counties.size ? '所選縣市' : [...C].join('、')}的${k}`).join('');
   $('labCharts').hidden = !T.length;
   if (!T.length) { labGeo = null; return; }
 
