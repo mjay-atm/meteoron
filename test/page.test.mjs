@@ -2,12 +2,14 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { JSDOM, VirtualConsole } from "jsdom";
 import worker from "../src/index.js";
 import { installMockCwa, samples, texts, townAlert, H, start3h, tIso } from "./fixtures.mjs";
 import { _resetForTests } from "../src/api.js";
 import { AREAS, cut, gridPoint } from "../src/clouds.js";
 import { readEcho } from "../src/echo.js";
+import { TRUE_AREAS, cells, packTrue, tileRows } from "../src/truecolour.js";
 
 installMockCwa();
 const base = "https://cwa-mcp.example.workers.dev";
@@ -1723,9 +1725,9 @@ const picture = (area, at = 10, { cold = [], min = -44.4, time = LAB_NOW - 50 * 
 };
 const straightDown = gridPoint(0, 140.7);
 const QUIET = (area) => (area === "taiwan" ? picture(area, 10, { cold: [[23.7, 121, -10]], time: LAB_NOW - 40 * 60e3 }) : picture(area));
-/** A page whose cloud picture is answered by reply(area, time), without a time for the latest; near: the section is already in view */
+/** A page whose cloud picture is answered by reply(area, time, look), without a time for the latest and with the look "colour" for the true colour one; near: the section is already in view */
 async function openClouds(reply, { near = true, answer = labAnswer(both), ...options } = {}) {
-  const p = await openLab({ answer: async (u) => (u.pathname === "/api/clouds" ? reply(u.searchParams.get("area"), u.searchParams.get("time")) : answer(u)), ...options });
+  const p = await openLab({ answer: async (u) => (u.pathname === "/api/clouds" ? reply(u.searchParams.get("area"), u.searchParams.get("time"), u.searchParams.get("look")) : answer(u)), ...options });
   if (near) p.near();
   return p;
 }
@@ -1755,7 +1757,7 @@ test("clouds: loaded only once the section comes into view; the time is that of 
   await p.until(() => cloudWritten(p).includes("120°E") && p.requests.some((r) => r.endsWith("/geo/coast.json")));
   assert.equal(cloudCap(p), "11:20 觀測 約 50 分鐘前 / 東亞：最低亮溫 -44°C");
   assert.equal(p.$("cloudMap").getAttribute("aria-label"), "衛星雲圖，東亞，11:20 觀測，最低亮溫 -44°C");
-  assert.deepEqual([cloudOn(p), p.$("cloudMap").className], [["東亞", "仿氣象署"], ""]);
+  assert.deepEqual([cloudOn(p), p.$("cloudMap").className], [["東亞", "色調強化"], ""]);
   assert.equal(p.$("cloudLeg").querySelector("p").textContent, "亮溫，不是氣溫", "in view without opening the panel");
   assert.ok(p.$("tip-cloud").hidden);
   p.$("cloudTip").click();
@@ -1770,15 +1772,15 @@ test("clouds: the colours change without a request, and each file has a picture 
   const p = await openClouds(QUIET);
   await p.until(() => /觀測/.test(cloudCap(p)));
   const scale = () => p.$("cloudLeg").querySelector("i").getAttribute("style"), first = scale();
-  cloudPress(p, "只標冷雲");
-  assert.deepEqual([cloudOn(p), cloudAsked(p)], [["東亞", "只標冷雲"], ["asia"]]);
+  cloudPress(p, "紅外光");
+  assert.deepEqual([cloudOn(p), cloudAsked(p)], [["東亞", "紅外光"], ["asia"]]);
   assert.notEqual(scale(), first);
   assert.match(cloudCap(p), /^11:20/);
   cloudPress(p, "全臺");
   assert.deepEqual([cloudCap(p), p.$("cloudMap").className], ["載入中…", "wait"], "never the other area's picture or time");
   await p.until(() => cloudCap(p) === "11:30 觀測 約 40 分鐘前 / 全臺：最低亮溫 -10°C");
   await allCounties(p);
-  assert.deepEqual([cloudWritten(p).sort(), cloudOn(p)], [["100 km", "中壢", "蘇澳"], ["全臺", "只標冷雲"]], "the picked townships, as on the radar map");
+  assert.deepEqual([cloudWritten(p).sort(), cloudOn(p)], [["100 km", "中壢", "蘇澳"], ["全臺", "紅外光"]], "the picked townships, as on the radar map");
   cloudPress(p, "東亞");
   assert.match(cloudCap(p), /^11:20/);
   assert.deepEqual(cloudAsked(p), ["asia", "taiwan", "asia"], "asked for again, as the other file is ahead of it");
@@ -1804,13 +1806,13 @@ test("clouds: around me and for a township, the area is that of the radar map, c
   const n = p.requests.length;
   cloudPress(p, "蘇澳"); area(p, "蘇澳");
   assert.equal(cloudLines(p)[1].split("：")[0], caption(p).split("：")[0], "the same size");
-  assert.deepEqual([cloudOn(p), p.$("cloudTown").className], [["", "仿氣象署", "蘇澳"], "on"]);
+  assert.deepEqual([cloudOn(p), p.$("cloudTown").className], [["", "色調強化", "蘇澳"], "on"]);
   assert.deepEqual(p.clouds.filter((c) => c[0] === "fillText"), p.drawn.filter((c) => c[0] === "fillText"));
   assert.equal(p.requests.length, n, "no new request");
   assert.ok(!p.requests.some((r) => /24\.96|121\.2/.test(r)), "the position is in no request");
   p.$("labAdd").click();
   p.$("labTags").querySelector('[data-n="蘇澳鎮"]').click();
-  assert.deepEqual([cloudOn(p), cloudMenu(p).map((o) => o.textContent), cloudLines(p)[1]], [["全臺", "仿氣象署"], ["中壢"], "全臺：最低亮溫 -75°C"], "a township taken off the list");
+  assert.deepEqual([cloudOn(p), cloudMenu(p).map((o) => o.textContent), cloudLines(p)[1]], [["全臺", "色調強化"], ["中壢"], "全臺：最低亮溫 -75°C"], "a township taken off the list");
   assert.deepEqual(p.errors, []);
   p.close();
 });
@@ -1838,11 +1840,11 @@ test("clouds: 全臺 lies exactly as on the radar map, so the two can be compare
 test("clouds: without a position it shows 全臺, far from Taiwan East Asia, and says why", async () => {
   const p = await openClouds(QUIET);
   await p.until(() => /觀測/.test(cloudCap(p)));
-  assert.deepEqual(cloudOn(p), ["東亞", "仿氣象署"], "a refused position does not change another view");
+  assert.deepEqual(cloudOn(p), ["東亞", "色調強化"], "a refused position does not change another view");
   cloudPress(p, "所在地");
   await p.until(() => /全臺：/.test(cloudCap(p)) && /權限/.test(cloudCap(p)));
   assert.equal(cloudLines(p)[1], "全臺：最低亮溫 -10°C。沒有拿到位置權限，先顯示全臺。允許定位後再按「所在地」。");
-  assert.deepEqual(cloudOn(p), ["全臺", "仿氣象署"]);
+  assert.deepEqual(cloudOn(p), ["全臺", "色調強化"]);
   cloudPress(p, "東亞");
   assert.equal(cloudLines(p)[1], "東亞：最低亮溫 -44°C");
   assert.deepEqual(p.errors, []);
@@ -1851,7 +1853,7 @@ test("clouds: without a position it shows 全臺, far from Taiwan East Asia, and
   await far.until(() => /觀測/.test(cloudCap(far)));
   cloudPress(far, "所在地");
   await far.until(() => /不在/.test(cloudCap(far)));
-  assert.deepEqual([cloudLines(far)[1], cloudOn(far)], ["東亞：最低亮溫 -44°C。你的位置不在臺灣附近，先顯示東亞。", ["東亞", "仿氣象署"]]);
+  assert.deepEqual([cloudLines(far)[1], cloudOn(far)], ["東亞：最低亮溫 -44°C。你的位置不在臺灣附近，先顯示東亞。", ["東亞", "色調強化"]]);
   assert.deepEqual(far.errors, []);
   far.close();
 });
@@ -2001,15 +2003,151 @@ test("clouds: the colours stand at the temperatures the scale gives, and nothing
   Object.defineProperty(p.$("cloudMap"), "clientWidth", { value: 1640 });
   await p.until(() => /觀測/.test(cloudCap(p)));
   const colours = () => { const look = cloudColour(p, 1640), mild = String(look(0, 0)); return (t) => { const [x, y] = km(place(temps.indexOf(t))); for (const dx of [0, -2, 2]) for (const dy of [0, -2, 2]) { const c = look(x + dx, y + dy); if (String(c) !== mild) return c.slice(0, 3); } return null; }; };
-  cloudPress(p, "只標冷雲"); cloudPress(p, "仿氣象署");
+  cloudPress(p, "紅外光"); cloudPress(p, "色調強化");
   const a = colours();
   for (const t of at) assert.ok(a(t).every((v, i) => Math.abs(v - cwa[t][i]) <= 14), `${t} °C: ${a(t)} for ${cwa[t]}`);
   const steps = more.slice(0, 14);
   for (let i = 0; i < steps.length; i += 2) assert.ok(a(steps[i]).some((v, k) => Math.abs(v - a(steps[i + 1])[k]) > 60), `a step between ${steps[i]} and ${steps[i + 1]} °C`);
   assert.deepEqual([a(45), a(-105)], [[0, 0, 55], [255, 255, 255]], "beyond the scale: its ends");
-  cloudPress(p, "只標冷雲");
+  cloudPress(p, "紅外光");
   const b = colours(), grey = ([r, g, x]) => r === g && g === x;
   for (const t of temps.filter((t) => t > -90)) assert.equal(grey(b(t)), t > -20, `${t} °C`);
   assert.deepEqual(p.errors, []);
   p.close();
+});
+
+// ---------- True colour cloud picture on the research page ----------
+/** /api/clouds?look=colour as src/truecolour.js packs it: cell(lat, lon) gives the bytes of a place, [brightness, blue, red] */
+async function truePicture(area, time, cell = () => [100, 64, 64]) {
+  const { c0, r0, nx, every, fine } = cells(area), [mid, line] = straightDown, asked = new Map();
+  // Places are worked out for blocks of about 8 km, by the flat map of the page around the middle of the area
+  const { at: [lat0, lon0] } = TRUE_AREAS[area], [cx, cy] = gridPoint(lat0, lon0), [ex, ey] = gridPoint(lat0, lon0 + 1), [sx, sy] = gridPoint(lat0 + 1, lon0), a = ex - cx, b = sx - cx, c = ey - cy, d = sy - cy, det = a * d - b * c;
+  const at = (i, j) => { const key = `${Math.floor(i * every / 4)} ${Math.floor(j * every / 4)}`; if (!asked.has(key)) { const x = c0 + i * every - cx, y = r0 + j * every - cy; asked.set(key, cell(lat0 + (a * y - c * x) / det, lon0 + (d * x - b * y) / det)); } return asked.get(key); };
+  assert.ok(mid > 0 && line > 0);
+  return new Response(gunzipSync(await packTrue(time, area, tileRows(area).map(({ from, to }) => {
+    const fill = (part, step) => { const w = nx / step, v = new Uint8Array(w * (to - from) / step); for (let k = 0; k < v.length; k++) v[k] = at(k % w * step, from + Math.floor(k / w) * step)[part]; return v; };
+    return { light: fill(0, 1), blue: fill(1, fine), red: fill(2, fine) };
+  }))));
+}
+const noTrue = async (area, time, dark) => new Response(gunzipSync(await packTrue(time, area, null, dark)));
+/** Infrared pictures of every 10 minutes, and true colour ones from answer(clock, area, time), or an even grey one */
+const inColour = (answer = () => null, latest = () => LAB_NOW - 50 * 60e3) => async (area, time, look) => (look === "colour" ? (await answer(time.slice(11, 16), area, time)) || truePicture(area, time) : cloudPast(() => null, latest)(area, time));
+const colourAsked = (p) => cloudTimes(p).filter((x) => x.includes("look=colour")).map((x) => x.replace("&look=colour", ""));
+
+test("true colour: only a tap shows it, of the same time; its colours are those sent, without the scale and the temperature of the infrared ones", async () => {
+  // Green land in the west, sea in the east, a red cell in the middle
+  const p = await openClouds(inColour((clock, area, time) => (area === "taiwan" ? truePicture(area, time, (lat, lon) => (Math.hypot(lat - 24.1, lon - 120.35) < .15 ? [60, 40, 110] : lon < 120.35 ? [50, 60, 55] : [25, 80, 58])) : null)));
+  await p.until(() => /觀測/.test(cloudCap(p)));
+  assert.deepEqual([...p.$("cloudLook").querySelectorAll("button")].map((b) => b.textContent), ["色調強化", "紅外光", "真實色"]);
+  assert.deepEqual([cloudOn(p), colourAsked(p)], [["東亞", "色調強化"], []], "the look at the start is the same as before, and nothing is loaded for the other");
+  cloudPress(p, "全臺"); cloudPress(p, "真實色");
+  await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 全臺");
+  assert.deepEqual([cloudOn(p), cloudSource(p), colourAsked(p)], [["全臺", "真實色"], "來源：NOAA、日本氣象廳", ["taiwan 11:20"]]);
+  assert.deepEqual([p.$("cloudLeg").textContent, p.$("cloudMap").getAttribute("aria-label"), p.$("cloudMap").className], ["", "衛星雲圖，真實色，全臺，11:20 觀測", ""]);
+  const at = cloudColour(p, 270), want = ([light, blue, red]) => { const y = (light - 2) / 125 * 255, b = (blue - 64) / 110 * 255, r = (red - 64) / 110 * 255; return [y + 1.402 * r, y - .344 * b - .714 * r, y + 1.772 * b].map((v) => Math.max(0, Math.min(255, v))); };
+  for (const [x, y, bytes] of [[0, 0, [60, 40, 110]], [-150, 0, [50, 60, 55]], [-150, 200, [50, 60, 55]], [150, 0, [25, 80, 58]], [150, -200, [25, 80, 58]]]) assert.ok(at(x, y).every((v, i) => Math.abs(v - [...want(bytes), 255][i]) <= 1.5), `${x}, ${y}: ${at(x, y)} for ${want(bytes)}`);
+  // Outlines and names lie as on the radar map
+  await allCounties(p);
+  assert.ok(cloudWritten(p).includes("100 km") && !cloudWritten(p).some((x) => /沒有|載入/.test(x)));
+  cloudPress(p, "紅外光");
+  assert.match(cloudCap(p), /^11:20 觀測.*全臺：最低亮溫/);
+  assert.match(p.$("cloudLeg").textContent, /°C/);
+  const n = p.requests.length;
+  cloudPress(p, "真實色");
+  assert.deepEqual([cloudCap(p), p.requests.length], ["11:20 觀測 約 50 分鐘前 / 全臺", n], "kept");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("true colour: at night it stays chosen and the map says why there is none; the arrows lead to the day and back", async () => {
+  const evening = () => tpe("2026-12-24T18:40"), p = await openClouds(inColour((clock, area, time) => (clock >= "17:30" ? noTrue(area, time, true) : null), () => tpe("2026-12-24T18:20")), { now: evening });
+  await p.until(() => /觀測/.test(cloudCap(p)));
+  cloudPress(p, "全臺"); cloudPress(p, "真實色");
+  await p.until(() => cloudCap(p) === "18:20 約 20 分鐘前 / 全臺：夜間沒有陽光");
+  assert.deepEqual([cloudOn(p), cloudSource(p), p.$("cloudMap").className], [["全臺", "真實色"], "", ""]);
+  assert.ok(cloudWritten(p).includes("夜間沒有陽光，沒有真實色雲圖") && !p.clouds.some((c) => c[0] === "drawImage"));
+  assert.equal(p.$("cloudMap").getAttribute("aria-label"), "衛星雲圖，真實色，全臺，18:20，夜間沒有陽光");
+  await p.settle();
+  assert.deepEqual([cloudOn(p), cloudLines(p)[0]], [["全臺", "真實色"], "18:20 約 20 分鐘前"], "neither the look nor the time changes by itself");
+  for (let i = 0; i < 6; i++) p.$("cloudPrev").click();
+  await p.until(() => cloudCap(p) === "17:20 觀測 最新是 18:20 / 全臺");
+  assert.ok(p.clouds.some((c) => c[0] === "drawImage") && !cloudWritten(p).some((x) => /夜間/.test(x)));
+  p.$("cloudNext").click();
+  await p.until(() => cloudCap(p) === "17:30 最新是 18:20 / 全臺：夜間沒有陽光");
+  // The other looks have a picture of the same time
+  cloudPress(p, "色調強化");
+  await p.until(() => /^17:30 觀測 最新是 18:20 \/ 全臺：最低亮溫/.test(cloudCap(p)));
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("true colour: with the sun down in a part of the picture, a view that lies there says so, and a wider one calls the black part night", async () => {
+  // Night east of 121.5 E: 蘇澳 lies there, 中壢 does not
+  const p = await openClouds(inColour((clock, area, time) => truePicture(area, time, (lat, lon) => (lon > 121.5 ? [1, 64, 64] : [90, 64, 64]))));
+  await p.until(() => /觀測/.test(cloudCap(p)));
+  await allCounties(p);
+  cloudPress(p, "真實色");
+  await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 東亞。黑色是夜間。");
+  assert.deepEqual([cloudColour(p, 1640)(1000, 0), cloudColour(p, 1640)(-1000, 0)[0] > 100], [[0, 0, 0, 255], true]);
+  cloudPress(p, "蘇澳");
+  await p.until(() => /夜間/.test(cloudCap(p)) && /蘇澳/.test(cloudCap(p)));
+  assert.match(cloudCap(p), /^11:20 約 50 分鐘前 \/ 蘇澳鎮 \d+×\d+ 公里：夜間沒有陽光$/);
+  assert.ok(cloudWritten(p).includes("夜間沒有陽光，沒有真實色雲圖"));
+  cloudPress(p, "中壢");
+  assert.match(cloudCap(p), /^11:20 觀測 約 50 分鐘前 \/ 中壢區 \d+×\d+ 公里$/);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("true colour: a time that NOAA does not have is told, and a failure only asks again on a tap", async () => {
+  let down = true;
+  const p = await openClouds(inColour((clock, area, time) => (clock === "11:20" && down ? Response.json({ error: "測試" }, { status: 502 }) : clock === "11:10" ? noTrue(area, time, false) : null)));
+  await p.until(() => /觀測/.test(cloudCap(p)));
+  cloudPress(p, "全臺"); cloudPress(p, "真實色");
+  await p.until(() => cloudCap(p) === "11:20 暫時抓不到，請按 ↻ 再試 / 全臺");
+  await p.settle();
+  assert.deepEqual([colourAsked(p), cloudWritten(p).includes("真實色雲圖暫時抓不到")], [["taiwan 11:20"], true], "not asked for over and over");
+  p.$("cloudPrev").click();
+  await p.until(() => cloudCap(p) === "11:10 最新是 11:20 / 全臺：沒有真實色雲圖");
+  assert.ok(cloudWritten(p).includes("NOAA 沒有這個時間的資料"));
+  down = false;
+  p.$("labAgain").click();
+  await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 全臺");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("true colour: East Asia takes longer, which is said, keeps no other view waiting and is not loaded ahead", async () => {
+  let open = null;
+  const p = await openClouds(inColour((clock, area, time) => (area === "asia" && !open ? new Promise((r) => { open = () => r(truePicture(area, time)); }) : null)));
+  await p.until(() => /觀測/.test(cloudCap(p)));
+  cloudPress(p, "真實色");
+  await p.until(() => open);
+  assert.equal(cloudCap(p), "11:20 載入中… / 東亞。東亞的檔案比較大，請稍候。");
+  assert.ok(cloudWritten(p).includes("載入中…") && !p.clouds.some((c) => c[0] === "drawImage"), "never the infrared picture under this name");
+  cloudPress(p, "全臺");
+  await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 全臺");
+  p.$("cloudPrev").click();
+  await p.until(() => colourAsked(p).includes("taiwan 11:00"));
+  cloudPress(p, "東亞"); open();
+  await p.until(() => cloudCap(p) === "11:10 觀測 最新是 11:20 / 東亞");
+  await p.settle();
+  assert.deepEqual(colourAsked(p).filter((x) => x.startsWith("asia")), ["asia 11:20", "asia 11:10"], "not the one before it");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("true colour: around me the picture is cut out on the device; far from Taiwan it shows East Asia", async () => {
+  const p = await openClouds(inColour(), { pos: [24.965, 121.225] });
+  await p.until(() => /觀測/.test(cloudCap(p)));
+  cloudPress(p, "真實色"); cloudPress(p, "所在地");
+  await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 所在地周圍 40×40 公里");
+  assert.ok(!p.requests.some((r) => /24\.96|121\.2/.test(r)), "the position is in no request");
+  p.close();
+  const far = await openClouds(inColour(), { pos: [35.68, 139.76] });
+  await far.until(() => /觀測/.test(cloudCap(far)));
+  cloudPress(far, "真實色"); cloudPress(far, "所在地");
+  await far.until(() => cloudCap(far) === "11:20 觀測 約 50 分鐘前 / 東亞。你的位置不在臺灣附近，先顯示東亞。");
+  assert.deepEqual([cloudOn(far), far.errors], [["東亞", "真實色"], []]);
+  far.close();
 });

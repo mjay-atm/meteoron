@@ -29,6 +29,9 @@ function start(reply, more = {}) {
   }));
 }
 
+/** A time with sunlight over all of East Asia in the last day: the last noon in Taiwan (ms) of which a scan can be whole */
+const lastNoon = () => { const t = Date.now() - 20 * 60e3, day = 24 * HOUR; return Math.floor((t - 4 * HOUR) / day) * day + 4 * HOUR; };
+
 /** Asks the runtime through its inspector: (method) => its answer */
 async function inspect(port) {
   const [target] = await (await fetch(`http://127.0.0.1:${port}/json`)).json(), ws = new WebSocket(target.webSocketDebuggerUrl), waiting = new Map();
@@ -175,11 +178,31 @@ test("workerd: /api/clouds reads NOAA's tiles, or CWA's satellite file while the
   }
 });
 
+test("workerd: /api/clouds?look=colour unpacks NOAA's visible light while it arrives, and East Asia in several requests", { skip: miniflare ? false : "miniflare is not available" }, async () => {
+  const noon = lastNoon(), noaa = bucket({ times: [noon], light: Object.assign((band, c, r) => ((c * 7 + r * 3) % 40) / 80, { same: true }) }), asked = [];
+  const mf = start((url, Response) => { asked.push(url.pathname.replace(/.*-T(\d+)_.*/, "$1")); const body = noaa(url); return new Response(body, { status: body === null ? 404 : 200 }); });
+  try {
+    for (const [area, files] of [["taiwan", 8 + 4], ["asia", 64 + 16], ["asia", 0]]) {
+      asked.length = 0;
+      const res = await mf.dispatchFetch(`http://localhost/api/clouds?area=${area}&look=colour&time=${encodeURIComponent(tw(noon))}`, { headers: { "Sec-Fetch-Site": "same-origin" } });
+      assert.equal(res.status, 200, area);
+      let b = Buffer.from(await res.arrayBuffer());
+      if (b[0] === 0x1f && b[1] === 0x8b) b = gunzipSync(b);
+      const i = b.indexOf(10), d = JSON.parse(b.subarray(0, i));
+      assert.deepEqual([d.time, d.source, b.length - i - 1, asked.length], [tw(noon), "noaa", d.nx * d.ny * (1 + 2 / d.fine ** 2), files], area);
+    }
+  } finally {
+    await mf.dispose();
+  }
+});
+
 test("workerd: with everything asked for at once, the memory in use stays far below the 128 MB that Cloudflare allows", { skip: miniflare ? false : "miniflare is not available" }, async (t) => {
   // Files of the same size as CWA's and NOAA's
   const now = Date.now(), run = Math.floor(now / (6 * HOUR)) * 6 * HOUR - 6 * HOUR, scan = Math.floor((now - 13 * 60e3) / 600e3) * 600e3, png = readFileSync(new URL("rain-map.png", import.meta.url));
   const grid = (nx, ny, step, unit, value) => JSON.stringify({ cwaopendata: { dataset: { datasetInfo: { parameterSet: { StartPointLongitude: "118", StartPointLatitude: "20", GridResolution: String(step), DateTime: tw(Math.floor(now / 600e3) * 600e3), GridDimensionX: String(nx), GridDimensionY: String(ny), ...unit } }, contents: { content: Array.from({ length: nx * ny }, (_, k) => value(k)).join(",") } } } });
-  const number = (x) => `${(x < 0 ? "" : " ") + x.toExponential(3).toUpperCase()}`, end = new Uint8Array(2e6), noaa = bucket({ times: [scan], value: (c, r) => 20 - ((c * 7 + r * 13) % 60) });
+  const number = (x) => `${(x < 0 ? "" : " ") + x.toExponential(3).toUpperCase()}`, end = new Uint8Array(2e6), noon = lastNoon();
+  // Light that is as hard to compress as the real one: 1.2 MB for a piece of a tile
+  let seed = 1; const light = Object.assign(() => 0.1 + (seed = seed * 48271 % 2147483647) % 256 / 2048, { each: true, same: true }), noaa = bucket({ times: [scan, noon], value: (c, r) => 20 - ((c * 7 + r * 13) % 60), light });
   const files = {
     "F-B0046-001.json": grid(441, 561, 0.0125, { Precipitation: "mm" }, (k) => number(k % 9 ? -99 : k % 40)), "O-B0045-001.json": grid(441, 561, 0.0125, { Precipitation: "mm" }, (k) => number(k % 9 ? 0 : k % 40)),
     "O-A0059-001.json": grid(921, 881, 0.0125, { Reflectivity: "dBZ" }, (k) => number(k % 7 ? -99 : k % 60)),
@@ -196,27 +219,35 @@ test("workerd: with everything asked for at once, the memory in use stays far be
     if (name.endsWith(".png")) return new Response(png, { headers: { ETag: '"map"', "Last-Modified": "Thu, 24 Dec 2026 03:42:40 GMT" } });
     return new Response(files[name] || "", { status: files[name] ? 200 : 404, headers: { ETag: `"${name}"` } });
   };
-  const paths = [...["宜蘭縣", "新北市", "桃園市", "彰化縣", "屏東縣"].map((c) => `rain?county=${encodeURIComponent(c)}&week=1`), `rain?county=${encodeURIComponent("桃園市")}`, "radar", "clouds?area=asia"];
-  const mf = start(reply, { inspectorPort: 9340 });
-  try {
-    await mf.ready;
-    const { ask, close } = await inspect(9340);
-    let going = true, most = 0;
-    // What is still in use after collecting the garbage, looked at between the steps of the work
-    const watch = (async () => {
-      while (going) {
-        await ask("HeapProfiler.collectGarbage");
-        const { usedSize, backingStorageSize } = await ask("Runtime.getHeapUsage");
-        most = Math.max(most, usedSize + backingStorageSize);
-      }
-    })();
-    const got = await Promise.all(paths.map(async (path) => { const res = await mf.dispatchFetch(`http://localhost/api/${path}`, { headers: { "Sec-Fetch-Site": "same-origin" } }); await res.arrayBuffer(); return res.status; }));
-    going = false; await watch; close();
-    assert.deepEqual(got, paths.map(() => 200));
-    // 61 MB when all files were read at once, 29 MB in turn (2026-12-27). Garbage that is not collected yet comes on top: 121 and 79 MB.
-    t.diagnostic(`${(most / 1e6).toFixed(0)} MB`);
-    assert.ok(most > 10e6 && most < 45e6, `${most} bytes`);
-  } finally {
-    await mf.dispose();
+  const paths = [...["宜蘭縣", "新北市", "桃園市", "彰化縣", "屏東縣"].map((c) => `rain?county=${encodeURIComponent(c)}&week=1`), `rain?county=${encodeURIComponent("桃園市")}`, "radar", "clouds?area=asia"], colour = ["taiwan", "asia"].map((area) => `clouds?area=${area}&look=colour&time=${encodeURIComponent(tw(noon))}`);
+  /** The most memory while a new runtime answers what is asked for: what is still in use after collecting the garbage, looked at between the steps of the work, or all of it */
+  const measure = async (asks, collect) => {
+    const mf = start(reply, { inspectorPort: 9340 });
+    try {
+      await mf.ready;
+      const { ask, close } = await inspect(9340), from = Date.now();
+      let going = true, most = 0;
+      const watch = (async () => {
+        while (going) {
+          if (collect) await ask("HeapProfiler.collectGarbage"); else await new Promise((r) => setTimeout(r, 5));
+          const { usedSize, backingStorageSize } = await ask("Runtime.getHeapUsage");
+          most = Math.max(most, usedSize + backingStorageSize);
+        }
+      })();
+      const got = await Promise.all(asks.map(async (path) => { const res = await mf.dispatchFetch(`http://localhost/api/${path}`, { headers: { "Sec-Fetch-Site": "same-origin" } }); await res.arrayBuffer(); return res.status; }));
+      const took = Date.now() - from;
+      going = false; await watch; close();
+      assert.deepEqual(got, asks.map(() => 200));
+      t.diagnostic(`${asks.length} requests: ${(most / 1e6).toFixed(0)} MB ${collect ? "in use" : "with garbage"}, ${(took / 1e3).toFixed(1)} s`);
+      return most;
+    } finally {
+      await mf.dispose();
+    }
+  };
+  // 61 MB when all files were read at once, 29 MB in turn (2026-12-27). Garbage that is not collected yet comes on top: 121 and 79 MB.
+  for (const asks of [paths, colour, [...paths, ...colour]]) {
+    const most = await measure(asks, true);
+    assert.ok(most > 5e6 && most < 45e6, `${most} bytes`);
+    await measure(asks, false);
   }
 });

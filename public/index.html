@@ -477,14 +477,15 @@ footer p{margin:0 0 6px}
       <div class="legend" id="echoLeg" aria-hidden="true"></div>
     </section>
     <section id="labCloud">
-      <div class="lh"><h2>衛星雲圖</h2><div class="chips" id="cloudLook" role="group" aria-label="衛星雲圖的配色">
-        <button type="button" data-v="cwa">仿氣象署</button><button type="button" data-v="cold">只標冷雲</button></div>
+      <div class="lh"><h2>衛星雲圖</h2><div class="chips" id="cloudLook" role="group" aria-label="衛星雲圖的種類">
+        <button type="button" data-v="cwa">色調強化</button><button type="button" data-v="cold">紅外光</button><button type="button" data-v="true">真實色</button></div>
         <button class="tip" id="cloudTip" type="button" data-tip="cloud" aria-label="衛星雲圖的說明" aria-expanded="false" aria-controls="tip-cloud"></button></div>
-      <div class="tipX" id="tip-cloud" hidden><p><b>亮溫</b>是由衛星收到的紅外線（向日葵九號頻道 13，10.4 微米）換算的溫度：有雲的地方接近雲頂的溫度，沒有雲的地方接近地面或海面的溫度，都不是氣溫。通常越冷，雲頂越高；薄雲會透出下方的熱，亮溫比雲頂高。</p>
-        <p><b>仿氣象署</b>的顏色是拿氣象署的色調強化雲圖比對出來的，換色的溫度可能差約 0.5°C。<b>只標冷雲</b>從 -20°C 以下開始上色。兩種配色都只看溫度，所以很冷的地面也會上色。</p>
-        <p>「全臺」、「所在地」和行政區的範圍和雷達回波圖相同。一格約 2 公里，放大後只看得出大概。衛星從東南方斜看臺灣，高雲在圖上會偏向西北：雲頂 10 公里高時約偏 7 公里。兩張圖的時間不一定相同，按 ‹ › 調到同一個時間再比較。</p>
+      <div class="tipX" id="tip-cloud" hidden><p><b>色調強化</b>和<b>紅外光</b>畫的是亮溫，日夜都有。<b>亮溫</b>是由衛星收到的紅外線（向日葵九號頻道 13，10.4 微米）換算的溫度：有雲的地方接近雲頂的溫度，沒有雲的地方接近地面或海面的溫度，都不是氣溫。通常越冷，雲頂越高；薄雲會透出下方的熱，亮溫比雲頂高。</p>
+        <p><b>色調強化</b>的顏色是拿氣象署的色調強化雲圖比對出來的，換色的溫度可能差約 0.5°C。<b>紅外光</b>平常是灰階，-20°C 以下才上色。兩種都只看溫度，所以很冷的地面也會上色。</p>
+        <p><b>真實色</b>由衛星收到的藍、綠、紅光合成（綠色加了一點近紅外光），接近肉眼看到的顏色，只有白天有。空氣本身散射的光已大致扣掉；太陽很低時扣不準，圖會偏藍、偏暗。</p>
+        <p>「全臺」、「所在地」和行政區的範圍和雷達回波圖相同。一格約 2 公里，真實色約 0.5 公里（東亞 4 公里），放大後只看得出大概。衛星從東南方斜看臺灣，高雲在圖上會偏向西北：雲頂 10 公里高時約偏 7 公里。兩張圖的時間不一定相同，按 ‹ › 調到同一個時間再比較。</p>
         <p>每 10 分鐘觀測一次，每天 10:40 和 22:40 除外。‹ 和 › 每次移動 10 分鐘，最早到 24 小時前；↻ 回到最新。</p>
-        <p>資料平常取自美國 NOAA，約 15 分鐘後公開；NOAA 太久沒更新時改用氣象署的，約 50 分鐘後公開。兩者是同一顆衛星的同一次觀測，衛星屬於日本氣象廳。本站把亮溫取整數後上色，不是原始資料；東亞圖每兩格取一格。</p></div>
+        <p>資料平常取自美國 NOAA，約 15 分鐘後公開；NOAA 太久沒更新時改用氣象署的，約 50 分鐘後公開。兩者是同一顆衛星的同一次觀測，衛星屬於日本氣象廳。真實色只能取自 NOAA，因為氣象署只公開紅光。本站把亮溫取整數後上色，真實色也經過計算，都不是原始資料；東亞的亮溫圖每兩格取一格。</p></div>
       <div class="chips areas" id="cloudPick" role="group" aria-label="衛星雲圖的範圍">
         <button type="button" data-v="me">所在地</button><button type="button" data-v="all">全臺</button><button type="button" data-v="asia">東亞</button>
         <select id="cloudTown" aria-label="關注行政區"></select></div>
@@ -506,7 +507,7 @@ footer p{margin:0 0 6px}
 
   <footer>
     <p id="srcBar" hidden>資料來源：中央氣象署開放資料平臺<button class="tip" id="srcTip" type="button" data-tip="src" aria-label="資料來源和位置的說明" aria-expanded="false" aria-controls="tip-src"></button></p>
-    <div id="tip-src"><p>資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、定量降水預報圖（F-C0035-015、-017、-023、-024）、未來 1 小時雷達降雨預報（F-B0046-001，搭配 O-B0045-001）、颱風警報期間 6 小時定量降水預報（F-C0041）、數值預報模式的雨量（3 公里區域模式 M-A0064、全球模式 M-A0060）、雷達整合回波（O-A0059-001）、向日葵九號頻道 13 亮溫（O-A0043-004）、氣象站觀測（O-A0001-001、O-A0003-001、雨量 O-A0002-001）、有人氣象站過去 30 天觀測（C-B0024-001）、天氣警特報（W-C0033-001 到 -006，含低溫特報和高溫資訊）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。衛星雲圖的海岸線：Natural Earth（公眾領域），經 world-atlas 轉檔後簡化。衛星雲圖的亮溫也取自美國 NOAA 公開的向日葵九號資料（AHI-L2-FLDK-ISatSS，衛星屬於日本氣象廳），經本站處理，不是原始資料。</p>
+    <div id="tip-src"><p>資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、定量降水預報圖（F-C0035-015、-017、-023、-024）、未來 1 小時雷達降雨預報（F-B0046-001，搭配 O-B0045-001）、颱風警報期間 6 小時定量降水預報（F-C0041）、數值預報模式的雨量（3 公里區域模式 M-A0064、全球模式 M-A0060）、雷達整合回波（O-A0059-001）、向日葵九號頻道 13 亮溫（O-A0043-004）、氣象站觀測（O-A0001-001、O-A0003-001、雨量 O-A0002-001）、有人氣象站過去 30 天觀測（C-B0024-001）、天氣警特報（W-C0033-001 到 -006，含低溫特報和高溫資訊）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。衛星雲圖的海岸線：Natural Earth（公眾領域），經 world-atlas 轉檔後簡化。衛星雲圖的亮溫也取自美國 NOAA 公開的向日葵九號資料（AHI-L2-FLDK-ISatSS，衛星屬於日本氣象廳），真實色全部取自這裡（頻道 1 到 4），都經本站處理，不是原始資料。</p>
     <p>你的座標只在瀏覽器裡用來找你所在的縣市、鄉鎮和最近的測站，以及決定雷達回波圖和衛星雲圖的範圍，不會傳出去；找到或你選的縣市、鄉鎮和測站會送到本站的資料服務取得天氣資料，縣市和鄉鎮也會記在這台裝置上。</p></div>
   </footer>
 </div>
@@ -2551,14 +2552,15 @@ function paintPlaces({ c, u, S, X, Y, plain, inFile, line, write, font, ruler, n
   }
 }
 
-/* ---------- Infrared cloud picture on the research page (/api/clouds) ----------
-   Himawari-9's channel 13 as brightness temperatures, which are not those of the air; see src/clouds.js. There are two files, East Asia and Taiwan. The views
+/* ---------- Cloud picture on the research page (/api/clouds) ----------
+   Himawari-9's channel 13 as brightness temperatures, which are not those of the air; see src/clouds.js. The third look is the true colour picture, which exists only
+   by day; see src/truecolour.js. Only a tap changes the look, so at night the true colour one says that there is no light. There are two files, East Asia and Taiwan. The views
    other than East Asia have the same areas as on the radar map; they are cut out of the second file on this device, so my position is not sent. A file is loaded when
    it is needed for the first time, and nothing before the section comes into view. The time written is always that of the picture. The arrows move through time as on
    the radar map, but each map has its own time. */
-/* Colours by whole °C, from warm to cold: they change evenly between two of these, and at once where the two are 1 °C apart.
-   cwa: read off CWA's own enhanced picture with the temperatures of the same scan, 2026-12-26 23:40; its steps are right to about 0.5 °C.
-   cold: grey, with colours from -20 °C down. */
+/* Colours of the infrared looks by whole °C, from warm to cold: they change evenly between two of these, and at once where the two are 1 °C apart.
+   cwa: 色調強化, read off CWA's own enhanced picture with the temperatures of the same scan, 2026-12-26 23:40; its steps are right to about 0.5 °C.
+   cold: 紅外光, grey, with colours from -20 °C down. */
 const CLOUD_LOOKS = {
   cwa: [[40,0,0,55],[24,0,0,245],[23,0,44,255],[0,0,177,255],[-1,0,147,0],[-20,0,245,0],[-21,195,155,0],[-25,195,155,0],[-26,255,255,0],[-31,255,255,0],[-32,255,0,0],[-42,255,0,0],[-43,255,255,255],[-53,255,255,255],[-54,0,0,0],[-59,0,0,0],[-60,10,190,200],[-64,10,190,200],[-65,205,45,240],[-70,248,104,248],[-76,253,180,253],[-83,255,255,255]],
   cold: [[30,12,12,12],[-19,200,200,200],[-20,40,130,240],[-30,40,200,80],[-40,255,240,40],[-50,255,130,0],[-60,200,0,0],[-70,150,40,200],[-80,255,120,255],[-90,255,255,255]],
@@ -2573,21 +2575,28 @@ const CLOUD_ZERO = 110;      // the byte of 0 °C; 0 is no data
 const CLOUD_NAMES = { asia: '東亞', all: '全臺' };
 const CLOUD_SOURCES = { noaa: 'NOAA、日本氣象廳', cwa: '氣象署' };      // whose copy of the scan it is; NOAA's comes from JMA, and both ask to be named
 const CLOUD_OLD = 75*60e3;   // older than this, a picture is late whichever the source
-const CLOUD = new Map();     // file -> { d: its latest picture, see readCloud(), shown: the one on the map, at: when the latest was asked for, got: when it came, busy, err }
-const CLOUD_PAST = new Map();      // "file|time in ms" -> a past picture; at most CLOUD_KEEP, the last ones loaded, as one takes half a megabyte
-const CLOUD_KEEP = 40;
-let cloudGoal = 0, cloudStep = false, cloudLost = 0;      // times in ms: the one asked for with the arrows (0: the latest) and the last one that failed; cloudStep: one is being loaded
-let cloudView = 'asia', cloudLook = 'cwa';      // what the map shows: asia, all, me, or a picked township as "county|name"; its colours; not remembered
+const CLOUD = new Map();     // file -> { d: its latest infrared picture, see readCloud(), shown: the one on the map, colour: the true colour one on the map, at: when the latest was asked for, got: when it came, busy, err }
+const CLOUD_PAST = new Map();      // "kind|time in ms", see cloudKind() -> a past infrared picture, or a true colour one of any time; the last ones loaded, up to CLOUD_KEEP bytes
+const CLOUD_KEEP = 24e6;     // one infrared picture takes up to 0.6 MB, a true colour one up to 2 MB
+const cloudSteps = new Set();      // the kinds of which a picture is being loaded
+let cloudGoal = 0, cloudLost = 0;      // times in ms: the one asked for with the arrows (0: the latest) and the last one that failed
+let cloudView = 'asia', cloudLook = 'cwa';      // what the map shows: asia, all, me, or a picked township as "county|name"; how: cwa, cold or true, the true colour one; not remembered
 let cloudNote = '';          // why the map does not show my position
 let cloudNear = false, cloudEye = null;      // the section has come into view; what waits for that
 let cloudPic = { key: '' };  // the last picture drawn, see cloudPixels(), and what it is of
 let coast = null, coastErr = false, coastBusy = false;      // coastlines: { p, asia, taiwan }, as paths
 
-/* The answer of /api/clouds: a line of JSON, then a byte per point of the satellite's grid -> { time, source, min, at, r, every, down, nx, ny, v }. Without a picture of that time there is only the line, and v is null. */
+/* The answer of /api/clouds: a line of JSON, then a byte per point of the satellite's grid -> { time, source, min, at, r, every, down, nx, ny, v }. Without a picture of that time there is only the line, and v is null.
+   A true colour picture has fine instead of min: after the brightness of each point come the differences of blue and of red, one for each fine x fine points.
+   Its bytes are sent as differences from the mean of those to the left and above, see packTrue() in src/truecolour.js. */
 function readCloud(buf){
-  const b = new Uint8Array(buf), i = b.indexOf(10), d = JSON.parse(new TextDecoder().decode(b.subarray(0, i)));
+  const b = new Uint8Array(buf), i = b.indexOf(10), d = JSON.parse(new TextDecoder().decode(b.subarray(0, i))), n = d.nx * d.ny, f = d.fine, m = f ? n / f ** 2 : 0;
   d.v = d.nx ? b.subarray(i + 1) : null;
-  if (d.v && d.v.length !== d.nx * d.ny) throw new Error('資料不完整');
+  if (d.v && d.v.length !== n + 2 * m) throw new Error('資料不完整');
+  if (f) for (const [from, W, size] of [[0, d.nx, n], [n, d.nx / f, m], [n + m, d.nx / f, m]]) {
+    const v = d.v.subarray(from, from + size);
+    for (let k = 1; k < size; k++) { const left = k % W ? v[k - 1] : v[k - W], up = k >= W ? v[k - W] : left; v[k] += (left + up) >> 1; }
+  }
   return d;
 }
 function openClouds(){
@@ -2599,11 +2608,15 @@ function openClouds(){
   cloudEye.observe($('labCloud'));
 }
 const cloudFile = () => cloudView === 'asia' ? 'asia' : 'taiwan';
+/* What is loaded for the view and the look: "asia" or "true asia", or the same for taiwan */
+const cloudKind = () => (cloudLook === 'true' ? 'true ' : '') + cloudFile();
 const cloudMs = d => Date.parse(d.time);
 const cloudNewest = () => Math.max(0, ...[...CLOUD.values()].map(r => r.d ? cloudMs(r.d) : 0));
-function keepCloud(file, d){
-  CLOUD_PAST.set(`${file}|${cloudMs(d)}`, d);
-  if (CLOUD_PAST.size > CLOUD_KEEP) CLOUD_PAST.delete(CLOUD_PAST.keys().next().value);
+function keepCloud(kind, d){
+  CLOUD_PAST.set(`${kind}|${cloudMs(d)}`, d);
+  const size = x => x.v ? x.v.length : 0; let all = 0;
+  for (const x of CLOUD_PAST.values()) all += size(x);
+  for (const [k, x] of CLOUD_PAST) { if (all <= CLOUD_KEEP) break; all -= size(x); CLOUD_PAST.delete(k); }
 }
 /* The latest is asked for again after 5 minutes when the page is shown again, when the other file is ahead, or with ↻, which also goes back to it. An answer kept on the
    way can be a minute old, so an older picture never replaces a newer one. */
@@ -2616,7 +2629,7 @@ function loadClouds(again = false){
       .then(() => { coastBusy = false; drawClouds(); });
   }
   if (again) { cloudGoal = cloudLost = 0; for (const r of CLOUD.values()) r.at = 0; for (const [k, d] of CLOUD_PAST) if (!d.v) CLOUD_PAST.delete(k); }      // a missing time may have come since
-  const file = cloudFile(), r = CLOUD.get(file) || { d: null, shown: null, at: 0, got: 0, busy: false, err: '' };
+  const file = cloudFile(), r = CLOUD.get(file) || { d: null, shown: null, colour: null, at: 0, got: 0, busy: false, err: '' };
   CLOUD.set(file, r);
   if (!r.busy && (Date.now() - r.at > 5*60e3 || (r.d && cloudMs(r.d) < cloudNewest()))) {
     r.busy = true; r.at = Date.now();
@@ -2630,26 +2643,30 @@ function loadClouds(again = false){
   }
   seekClouds();
 }
-/* Shows the time asked for once it is here; until then the last picture of this file stays, with its own time */
+/* Shows the time asked for once it is here; until then the last picture of this file and look stays, with its own time. The latest true colour picture is that of the latest infrared one. */
 function seekClouds(){
-  const file = cloudFile(), r = CLOUD.get(file);
+  const file = cloudFile(), kind = cloudKind(), r = CLOUD.get(file);
   if (r && r.d) {
     if (cloudGoal >= cloudNewest() || cloudGoal < Date.now() - ECHO_BACK) cloudGoal = 0;
-    const d = !cloudGoal || cloudGoal === cloudMs(r.d) ? r.d : CLOUD_PAST.get(`${file}|${cloudGoal}`);
-    if (d) r.shown = d; else loadCloudAt(file, cloudGoal);
+    const t = cloudGoal || cloudMs(r.d), d = kind === file && t === cloudMs(r.d) ? r.d : CLOUD_PAST.get(`${kind}|${t}`);
+    if (d) r[kind === file ? 'shown' : 'colour'] = d; else if (t !== cloudLost) loadCloudAt(kind, t);
   }
   drawClouds();
 }
 /* One time after the other, so quick taps skip those in between. A time that failed is asked for again only by a tap. */
-function loadCloudAt(file, t){
-  if (cloudStep || t < Date.now() - ECHO_BACK || CLOUD_PAST.has(`${file}|${t}`)) return;
-  cloudStep = true;
-  api(`/api/clouds?area=${file}&time=${twTime(t)}`, true).then(b => { keepCloud(file, readCloud(b)); return true; })
-    .catch(() => { const { shown } = CLOUD.get(file); if (cloudGoal === t && file === cloudFile()) { cloudLost = t; cloudGoal = shown ? cloudMs(shown) : 0; } })
-    .then(ok => { cloudStep = false; seekClouds(); if (ok) cloudAhead(); });
+function loadCloudAt(kind, t){
+  if (cloudSteps.has(kind) || t < Date.now() - ECHO_BACK || CLOUD_PAST.has(`${kind}|${t}`)) return;
+  cloudSteps.add(kind);
+  const file = kind.split(' ').pop(), colour = kind !== file;
+  api(`/api/clouds?area=${file}${colour ? '&look=colour' : ''}&time=${twTime(t)}`, true).then(b => { keepCloud(kind, readCloud(b)); return true; })
+    .catch(() => {
+      const r = CLOUD.get(file), d = colour ? r.colour : r.shown;
+      if (kind === cloudKind() && t === (cloudGoal || cloudMs(r.d))) { cloudLost = t; if (d) cloudGoal = cloudMs(d); }
+    })
+    .then(ok => { cloudSteps.delete(kind); seekClouds(); if (ok) cloudAhead(); });
 }
-/* The time before the one shown, for the next tap */
-const cloudAhead = () => { const file = cloudFile(); if (CLOUD_PAST.has(`${file}|${cloudGoal}`)) loadCloudAt(file, cloudGoal - ECHO_STEP); };
+/* The time before the one shown, for the next tap; but not of East Asia in true colour, which takes the server 144 MB */
+const cloudAhead = () => { const kind = cloudKind(); if (kind !== 'true asia' && CLOUD_PAST.has(`${kind}|${cloudGoal}`)) loadCloudAt(kind, cloudGoal - ECHO_STEP); };
 const stepClouds = d => { cloudGoal = (cloudGoal || cloudMs(CLOUD.get(cloudFile()).d)) + d * ECHO_STEP; cloudLost = 0; seekClouds(); cloudAhead(); };
 $('cloudPrev').addEventListener('click', () => stepClouds(-1));
 $('cloudNext').addEventListener('click', () => stepClouds(1));
@@ -2663,7 +2680,7 @@ function pickClouds(v){
 }
 $('cloudPick').addEventListener('click', e => { const b = e.target.closest('button'); if (b) pickClouds(b.dataset.v); });
 $('cloudTown').addEventListener('change', e => pickClouds(e.target.value));
-$('cloudLook').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { cloudLook = b.dataset.v; drawClouds(); } });
+$('cloudLook').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { cloudLook = b.dataset.v; cloudLost = 0; seekClouds(); } });
 /* A place -> where the satellite sees it, in points from the one straight below it: [to the east, to the south]. The same projection as in src/clouds.js. */
 function seenAt(lat, lon){
   const q = Math.PI / 180, a = Math.atan(.993305616 * Math.tan(lat * q)), r = 6356.7523 / Math.sqrt(1 - .00669438444 * Math.cos(a) ** 2), l = (lon - 140.7) * q;
@@ -2671,63 +2688,77 @@ function seenAt(lat, lon){
   return [k * Math.atan2(y, x), -k * Math.asin(z / Math.hypot(x, y, z))];
 }
 /* The picture for a map: every pixel has the colour of the point it lies in, so the points keep the shape and place they have for the satellite.
-   -> { img: a canvas, clear without data; low: the coldest byte in it, 0 without any; gaps: some pixels are without data } */
-function cloudPixels({ v, nx, ny, every, down }, look, { S, km }, { at: [lat0, lon0], r }){
+   -> { img: a canvas, clear without data; low: the smallest byte in it, 0 without any: the coldest point; gaps: some pixels are without data;
+   for a true colour picture, whose points have 1 where the sun is down and more by day: night, day: there are such pixels } */
+function cloudPixels({ v, nx, ny, every, down, fine }, look, { S, km }, { at: [lat0, lon0], r }){
   const cv = document.createElement('canvas'); cv.width = cv.height = S;
   const c = cv.getContext('2d'), img = c.createImageData(S, S), px = new Uint32Array(img.data.buffer), B = 16;      // the projection is worked out every B pixels; between these places it is straight enough
-  const colours = Uint32Array.from({ length: 256 }, (_, x) => { if (!x) return 0; const [r, g, b] = cloudRgb(look, x - CLOUD_ZERO); return (255 << 24 | b << 16 | g << 8 | r) >>> 0; });
+  const colours = !fine && Uint32Array.from({ length: 256 }, (_, x) => { if (!x) return 0; const [r, g, b] = cloudRgb(look, x - CLOUD_ZERO); return (255 << 24 | b << 16 | g << 8 | r) >>> 0; });
   const point = (x, y) => seenAt(lat0 + (r - y / km) / latKm, lon0 + (x / km - r) / lonKm(lat0)).map((p, i) => (p + down[i]) / every);
-  let low = 256, gaps = false;
+  const n = nx * ny, wide = nx / fine, m = n / fine ** 2, byte = x => x <= 0 ? 0 : x >= 255 ? 255 : x + .5 | 0;
+  const trueRgb = (p, q, x) => {
+    if (x === 1) return 255 << 24;
+    const k = n + Math.floor(q / fine) * wide + Math.floor(p / fine), y = (x - 2) * 2.04, b = (v[k] - 64) * 2.318, r = (v[k + m] - 64) * 2.318;      // 255/125 and 255/110: see LEVELS and SHADE in src/truecolour.js
+    return 255 << 24 | byte(y + 1.772 * b) << 16 | byte(y - .344 * b - .714 * r) << 8 | byte(y + 1.402 * r);
+  };
+  let low = 256, high = 0, gaps = false;
   for (let y0 = 0; y0 < S; y0 += B) for (let x0 = 0, a = point(0, y0), b = point(0, y0 + B); x0 < S; x0 += B) {
     const a1 = point(x0 + B, y0), b1 = point(x0 + B, y0 + B);
     for (let j = 0; j < B && y0 + j < S; j++) {
       const t = (j + .5) / B, i0 = a[0] + (b[0] - a[0]) * t, j0 = a[1] + (b[1] - a[1]) * t, di = (a1[0] + (b1[0] - a1[0]) * t - i0) / B, dj = (a1[1] + (b1[1] - a1[1]) * t - j0) / B;
       for (let i = 0; i < B && x0 + i < S; i++) {
         const p = Math.round(i0 + di * (i + .5)), q = Math.round(j0 + dj * (i + .5)), x = p >= 0 && q >= 0 && p < nx && q < ny ? v[q * nx + p] : 0;
-        if (!x) gaps = true; else { px[(y0 + j) * S + x0 + i] = colours[x]; if (x < low) low = x; }
+        if (!x) gaps = true; else { px[(y0 + j) * S + x0 + i] = fine ? trueRgb(p, q, x) : colours[x]; if (x < low) low = x; if (x > high) high = x; }
       }
     }
     a = a1; b = b1;
   }
   c.putImageData(img, 0, 0);
-  return { img: cv, low: low === 256 ? 0 : low, gaps };
+  return { img: cv, low: low === 256 ? 0 : low, gaps, night: low === 1, day: high > 1 };
 }
 function drawClouds(){
   if (st.view !== 'lab') return;
   if (cloudView.includes('|') && !labList.some(x => x.join('|') === cloudView)) { cloudView = 'all'; cloudNote = ''; }      // its township was taken off the list
   for (const [id, v] of [['cloudPick', cloudView], ['cloudLook', cloudLook]]) for (const b of $(id).querySelectorAll('button')) { const on = b.dataset.v === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
   drawMenu('cloudTown', cloudView);
-  /* The scale, from 30 to -90 °C. A step stands halfway between its two temperatures. */
-  const at = t => `${((30 - t) / 1.2).toFixed(1)}%`, C = CLOUD_LOOKS[cloudLook];
+  /* The scale of the infrared looks, from 30 to -90 °C. A step stands halfway between its two temperatures. */
+  const colour = cloudLook === 'true', at = t => `${((30 - t) / 1.2).toFixed(1)}%`, C = CLOUD_LOOKS[cloudLook] || [];
   const stops = C.flatMap((c, i) => [C[i-1], C[i+1]].filter(x => x && Math.abs(x[0] - c[0]) === 1).map(x => (x[0] + c[0]) / 2).concat(c[0]).sort((a, b) => b - a).map(t => `rgb(${c.slice(1)}) ${at(t)}`));
-  putHtml('cloudLeg', `<p><b>亮溫</b>，不是氣溫</p><i style="background:linear-gradient(90deg,${stops.join()})"></i><div aria-hidden="true">${[20, 0, -20, -40, -60, -80].map(t => `<span style="left:${at(t)}">${t}</span>`).join('')}<span>°C</span></div>`);
+  putHtml('cloudLeg', colour ? '' : `<p><b>亮溫</b>，不是氣溫</p><i style="background:linear-gradient(90deg,${stops.join()})"></i><div aria-hidden="true">${[20, 0, -20, -40, -60, -80].map(t => `<span style="left:${at(t)}">${t}</span>`).join('')}<span>°C</span></div>`);
 
-  const file = cloudFile(), r = CLOUD.get(file), d = r && r.shown, own = ownArea(cloudView), area = own || (file === 'asia' ? d : ALL), map = mapOn($('cloudMap'), area || ALL);
+  const file = cloudFile(), r = CLOUD.get(file), d = r && (colour ? r.colour : r.shown), own = ownArea(cloudView), area = own || (file === 'asia' ? d || r && r.d : ALL), map = mapOn($('cloudMap'), area || ALL);
   if (d && d.v) {
     const key = [d.time, file, cloudLook, map.S, area.at, area.r].join();
     if (cloudPic.key !== key) cloudPic = { key, ...cloudPixels(d, cloudLook, map, area) };
-    if (own && cloudView === 'me' && d.min != null && !cloudPic.low) return offMeClouds('asia', '你的位置不在臺灣附近，先顯示東亞。');
+    if (own && cloudView === 'me' && (colour || d.min != null) && !cloudPic.low) return offMeClouds('asia', '你的位置不在臺灣附近，先顯示東亞。');
   }
-  if (d) paintClouds(map, own, file, !!d.v);
+  const last = d && d.time === r.d.time, newest = r && r.d && cloudMs(r.d), goal = cloudGoal || newest, lost = cloudLost === goal;
+  /* Without a true colour picture, the map says why: night is when there is no light in all of the area */
+  const night = colour && d && (d.v ? cloudPic.night && !cloudPic.day : d.dark), some = !!d && !!d.v && !night;
+  const words = !colour || some || !newest ? '' : night ? '夜間沒有陽光，沒有真實色雲圖' : d ? 'NOAA 沒有這個時間的資料' : lost ? '真實色雲圖暫時抓不到' : '載入中…';
+  if (d || words) paintClouds(map, own, file, some, words);
   /* East Asia is the whole file, which has its lowest value with it; the other views have that of the points on the map */
-  const least = d && (file === 'asia' ? d.min : cloudPic.low ? cloudPic.low - CLOUD_ZERO : null), ms = d && Date.parse(d.time), name = own ? areaName(cloudView, own) : CLOUD_NAMES[file === 'asia' ? 'asia' : 'all'];
+  const least = d && !colour && (file === 'asia' ? d.min : cloudPic.low ? cloudPic.low - CLOUD_ZERO : null), ms = d && Date.parse(d.time), name = own ? areaName(cloudView, own) : CLOUD_NAMES[file === 'asia' ? 'asia' : 'all'];
   /* The satellite does not scan at every time, and then there is no observation */
-  const when = d ? clock(ms) + (d.v ? ' 觀測' : '') : '', seen = !d ? '' : !d.v ? '沒有衛星雲圖' : least == null ? '沒有衛星資料' : `最低亮溫 ${Math.round(least)}°C`, n = cloudView.split('|')[1];
-  const last = d && d.time === r.d.time, late = last && Date.now() - ms > CLOUD_OLD, newest = d && cloudMs(r.d), goal = cloudGoal || newest;
+  const when = d ? clock(ms) + (some ? ' 觀測' : '') : '', seen = !d ? '' : night ? '夜間沒有陽光' : !d.v ? `沒有${colour ? '真實色' : '衛星'}雲圖` : colour ? cloudPic.low ? '' : '沒有衛星資料' : least == null ? '沒有衛星資料' : `最低亮溫 ${Math.round(least)}°C`, n = cloudView.split('|')[1];
+  const late = last && Date.now() - ms > CLOUD_OLD;
   const notes = [cloudNote, last && !r.err && r.got - ms > CLOUD_OLD && '這張雲圖是舊的，目前讀不到更新的資料。',
     r && r.err && `衛星雲圖暫時抓不到：${r.err.replace(/。$/, '')}。`,
     (coastErr || (echoGeoErr && file === 'taiwan')) && '部分界線暫時載不到，請按 ↻ 再試。',
     !own && cloudView === 'me' && '正在取得你的位置，先顯示全臺。',
     !own && n && !echoGeoErr && '界線載入中，先顯示全臺。',
-    d && d.v && cloudPic.gaps && '斜線是沒有資料的地方。'].filter(Boolean);
+    d && d.v && cloudPic.gaps && '斜線是沒有資料的地方。',
+    colour && some && cloudPic.night && '黑色是夜間。',
+    colour && !d && newest && !lost && file === 'asia' && '東亞的檔案比較大，請稍候。'].filter(Boolean);
   const state = !d ? '' : goal !== ms ? `正在載入 ${clock(goal, ms)}…` : cloudLost ? `${clock(cloudLost, ms)} 暫時抓不到，請再按一次` : last ? ago((Date.now() - ms) / 60e3) : `最新是 ${clock(newest, ms)}`;
-  putHtml('cloudCap', (d ? `<b>${when}</b> <span${late ? ' class="late"' : ''}>${state}</span><br>${CLOUD_SOURCES[d.source] ? `<span>來源：${CLOUD_SOURCES[d.source]}</span><br>` : ''}${esc(name)}：<b>${seen}</b>` : r && r.err ? '' : '載入中…') + (notes.length ? `${d ? '。' : ''}${esc(notes.join(''))}` : ''));
-  $('cloudPrev').disabled = !d || goal - ECHO_STEP < Date.now() - ECHO_BACK; $('cloudNext').disabled = !d || goal >= newest;
-  $('cloudMap').classList.toggle('wait', !d || !d.v);
-  $('cloudMap').setAttribute('aria-label', `衛星雲圖，${name.split(' ')[0]}${d ? `，${when}，${seen}` : ''}`);
+  putHtml('cloudCap', (d ? `<b>${when}</b> <span${late ? ' class="late"' : ''}>${state}</span><br>${some && CLOUD_SOURCES[d.source] ? `<span>來源：${CLOUD_SOURCES[d.source]}</span><br>` : ''}${esc(name)}${seen && `：<b>${seen}</b>`}` : words ? `<b>${clock(goal)}</b> <span>${lost ? '暫時抓不到，請按 ↻ 再試' : '載入中…'}</span><br>${esc(name)}` : r && r.err ? '' : '載入中…') + (notes.length ? `${d || words ? '。' : ''}${esc(notes.join(''))}` : ''));
+  $('cloudPrev').disabled = !newest || goal - ECHO_STEP < Date.now() - ECHO_BACK; $('cloudNext').disabled = !newest || goal >= newest;
+  $('cloudMap').classList.toggle('wait', !some && !words);
+  $('cloudMap').setAttribute('aria-label', `衛星雲圖，${colour ? '真實色，' : ''}${name.split(' ')[0]}${d ? `，${when}${seen && `，${seen}`}` : ''}`);
 }
-function paintClouds(map, own, file, some){
-  const { c, u, S, X, Y, plain, line, write, font } = map;
+/* some: there is a picture; words: what to write in the middle instead */
+function paintClouds(map, own, file, some, words){
+  const { c, u, S, plain, line, font } = map;
   if (some && cloudPic.gaps) {
     c.strokeStyle = '#46586a'; c.lineWidth = 1.5 * u; c.beginPath();
     for (let x = -S; x < S; x += 7 * u) { c.moveTo(x, S); c.lineTo(x + S, 0); }
@@ -2735,7 +2766,10 @@ function paintClouds(map, own, file, some){
   }
   if (some) c.drawImage(cloudPic.img, 0, 0);
   if (coast) { line(coast.p, coast[file], 'rgba(0,0,0,.55)', 2.7); line(coast.p, coast[file], '#fff', .9); plain(); }
-  if (file === 'taiwan') return paintPlaces(map, !own, own && cloudView.includes('|') ? cloudView : '', true);
+  if (file === 'taiwan') paintPlaces(map, !own, own && cloudView.includes('|') ? cloudView : '', true); else paintDegrees(map);
+  if (words) { font(15); const w = c.measureText(words).width / 2 + 12 * u; c.fillStyle = '#0a121a'; c.fillRect(S/2 - w, S/2 - 17 * u, 2 * w, 34 * u); c.fillStyle = '#fff'; c.fillText(words, S/2, S/2); }
+}
+function paintDegrees({ c, u, S, X, Y, write, font }){
   /* A length would hold only near the middle of so wide a map, so it has degrees instead */
   font(11);
   c.lineWidth = u; c.strokeStyle = 'rgba(255,255,255,.3)'; c.beginPath();

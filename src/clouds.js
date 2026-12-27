@@ -12,9 +12,9 @@
  * Columns and lines are counted in the full disk, 5500 x 5500 points, whichever the source.
  */
 
-const RAD = Math.PI / 180;
+export const RAD = Math.PI / 180;
 // JMA's projection for 2 km data: the longitude below the satellite, points per radian, and the point where it looks straight down
-const SUB = 140.7, PER_RAD = 20466275 / 65536 / RAD, MID = 2749.5;
+export const SUB = 140.7, PER_RAD = 20466275 / 65536 / RAD, MID = 2749.5;
 const ZERO = 110; // of the packed values: 1 is -109 °C, 110 is 0 °C
 const KELVIN = 273.15;
 
@@ -64,28 +64,34 @@ export function readCwa(part) {
 
 // ===================== NOAA's tiles =====================
 
-const SIDE = 550, START = 550, WIDE = 2200; // points and lines of a tile; the first column and line, and the width and height, of the 16 tiles together
+export const SIDE = 550; // points and lines of a tile, 2 km each
+const START = 550, WIDE = 2200; // the first column and line, and the width and height, of the 16 tiles together
 const TILES = [7, 8, 9, 10, 16, 17, 18, 19, 26, 27, 28, 29, 36, 37, 38, 39];
 const PRODUCT = "HFD-020-B12-M1C13"; // full disk, 2 km, channel 13
-const NAMES = new RegExp(`<Key>(AHI-L2-FLDK-ISatSS/[\\d/]+/OR_${PRODUCT}-T(\\d{3})_GH\\d_s\\d+_c\\d+\\.nc)</Key>`, "g");
 
 /** The start of the names of a scan's files; time: ms, on the 10 minutes */
-export const scanPath = (time) => `AHI-L2-FLDK-ISatSS/${new Date(time).toISOString().replace(/^(\d+)-(\d+)-(\d+)T(\d+):(\d+).*/, "$1/$2/$3/$4$5")}/OR_${PRODUCT}-T`;
+export const scanPath = (time, product = PRODUCT) => `AHI-L2-FLDK-ISatSS/${new Date(time).toISOString().replace(/^(\d+)-(\d+)-(\d+)T(\d+):(\d+).*/, "$1/$2/$3/$4$5")}/OR_${product}-T`;
 
-/** The bucket's list of the files whose names start like that -> the names of the 16 tiles, or null while one is missing. The names also hold when each tile was made, so they cannot be told in advance. */
-export function scanFiles(xml) {
+/** The bucket's list of the files whose names start like that -> the names of the tiles asked for, or null while one is missing. The names also hold when each tile was made, so they cannot be told in advance. */
+export function scanFiles(xml, product = PRODUCT, tiles = TILES) {
   const names = {};
-  for (const [, name, tile] of xml.matchAll(NAMES)) names[+tile] = name;
-  return TILES.every((n) => names[n]) ? TILES.map((n) => names[n]) : null;
+  for (const [, name, tile] of xml.matchAll(new RegExp(`<Key>(AHI-L2-FLDK-ISatSS/[\\d/]+/OR_${product}-T(\\d{3})_GH\\d_s\\d+_c\\d+\\.nc)</Key>`, "g"))) names[+tile] = name;
+  return tiles.every((n) => names[n]) ? tiles.map((n) => names[n]) : null;
 }
 
 /** An attribute of an HDF5 file, whose content also comes as text. The lengths of its name, type and shape stand before the name, each filled up to 8 bytes; then comes the value. The last one of that name counts. */
-function attribute(view, text, name) {
+export function attribute(view, text, name) {
   const at = text.lastIndexOf(`${name}\0`), u16 = (i) => view.getUint16(i, true), full = (n) => (n + 7) & -8;
   if (at < 8 || view.getUint8(at - 8) !== 1 || u16(at - 6) !== name.length + 1) return undefined;
   const type = at + full(name.length + 1), from = type + full(u16(at - 4)) + full(u16(at - 2)), kind = view.getUint8(type) & 15, size = view.getUint32(type + 4, true);
   if (kind === 3) return text.slice(from, from + size).replace(/\0.*/s, "");
   return size !== 8 ? undefined : kind === 1 ? view.getFloat64(from, true) : Number(view.getBigInt64(from, true));
+}
+
+/** "2026361040000", the year, day of the year, hours, minutes and seconds in UTC -> ms; NaN for anything else */
+export function scanTime(text) {
+  const [, year, day, h, m, s] = /^(\d{4})(\d{3})(\d\d)(\d\d)(\d\d)$/.exec(text) || [];
+  return Date.UTC(year, 0, day, h, m, s);
 }
 
 /** The 16 tiles of one scan -> the same as readCwa() */
@@ -98,7 +104,7 @@ export async function readNoaa(files) {
     const x = is("tile_column_offset") - START, y = is("tile_row_offset") - START, scale = is("scale_factor"), offset = is("add_offset"), start = is("start_date_time");
     // The index of the values, which stands before them: a tree with a single entry, so they are one piece. Its size, then the filters left out (none), where the piece belongs (the first point) and where it stands.
     const at = text.indexOf("TREE"), u32 = (i) => view.getUint32(at + i, true);
-    const good = is("product_name") === PRODUCT && /^\d{13}$/.test(start) && (scan ||= start) === start && scale > 0 && scale < 0.1 && offset > 0 && offset < 200
+    const good = is("product_name") === PRODUCT && scanTime(start) > 0 && (scan ||= start) === start && scale > 0 && scale < 0.1 && offset > 0 && offset < 200
       && [x, y].every((p) => p >= 0 && p < WIDE && p % SIDE === 0) && at > 0 && at + 64 < b.length && u32(4) === 0x10001 && [28, 32, 36, 40, 44, 60].every((i) => !u32(i));
     if (!good) throw new Error("unexpected satellite tile");
     const from = u32(56), piece = new Blob([b.subarray(from, from + u32(24))]).stream().pipeThrough(new DecompressionStream("deflate"));
@@ -113,10 +119,8 @@ export async function readNoaa(files) {
     scales[tileAt(x, y)] = scale; offsets[tileAt(x, y)] = offset - KELVIN;
   }
   if (Object.keys(scales).length !== TILES.length) throw new Error("incomplete satellite scan");
-  // Year, day of the year, hours, minutes, seconds
-  const [, year, day, h, m, s] = /^(\d{4})(\d{3})(\d\d)(\d\d)(\d\d)$/.exec(scan);
   return {
-    time: Date.UTC(year, 0, day, h, m, s),
+    time: scanTime(scan),
     value(c, r) {
       const x = c - START, y = r - START, packed = x < 0 || x >= WIDE || y < 0 || y >= WIDE ? 0 : all[y * WIDE + x];
       return packed ? packed * scales[tileAt(x, y)] + offsets[tileAt(x, y)] : NaN;
