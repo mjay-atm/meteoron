@@ -484,7 +484,7 @@ footer p{margin:0 0 6px}
         <p><b>色調強化</b>的顏色是拿氣象署的色調強化雲圖比對出來的，換色的溫度可能差約 0.5°C。<b>紅外光</b>平常是灰階，-20°C 以下才上色。兩種都只看溫度，所以很冷的地面也會上色。</p>
         <p><b>真實色</b>白天由衛星收到的藍、綠、紅光合成（綠色加了一點近紅外光），接近肉眼看到的顏色。空氣本身散射的光已大致扣掉；太陽低時扣不準，圖會偏藍。晚上沒有陽光，改畫 10.4 微米紅外線，越冷越白；日出和日落前後兩種慢慢交替。</p>
         <p>夜間的<b>紅色</b>是 3.9 微米紅外線看起來比 10.4 微米冷的地方，通常是小水滴組成的低雲或霧，差越多越紅。這種雲不一定低；上方有高雲時看不到；乾燥的沙地也可能變紅。</p>
-        <p>「全臺」、「所在地」和行政區的範圍和雷達回波圖相同。一格約 2 公里，真實色約 0.5 公里（東亞 4 公里），放大後只看得出大概。衛星從東南方斜看臺灣，高雲在圖上會偏向西北：雲頂 10 公里高時約偏 7 公里。兩張圖的時間不一定相同，按 ‹ › 調到同一個時間再比較。</p>
+        <p>「全臺」、「所在地」和行政區的範圍和雷達回波圖相同。一格約 2 公里，真實色白天約 0.5 公里（東亞 4 公里），放大後只看得出大概。衛星從東南方斜看臺灣，高雲在圖上會偏向西北：雲頂 10 公里高時約偏 7 公里。兩張圖的時間不一定相同，按 ‹ › 調到同一個時間再比較。</p>
         <p>每 10 分鐘觀測一次，每天 10:40 和 22:40 除外。‹ 和 › 每次移動 10 分鐘，最早到 24 小時前；↻ 回到最新。</p>
         <p>資料平常取自美國 NOAA，約 15 分鐘後公開；NOAA 太久沒更新時改用氣象署的，約 50 分鐘後公開。兩者是同一顆衛星的同一次觀測，衛星屬於日本氣象廳。真實色只能取自 NOAA，因為氣象署沒有公開藍光和綠光。本站把亮溫取整數後上色，真實色也經過計算，都不是原始資料；東亞的亮溫圖每兩格取一格。</p></div>
       <div class="chips areas" id="cloudPick" role="group" aria-label="衛星雲圖的範圍">
@@ -2751,7 +2751,7 @@ function drawClouds(){
     !own && cloudView === 'me' && '正在取得你的位置，先顯示全臺。',
     !own && n && !echoGeoErr && '界線載入中，先顯示全臺。',
     d && d.v && cloudPic.gaps && '斜線是沒有資料的地方。',
-    colour && some && cloudPic.night && `夜間是紅外光${cloudPic.marked ? '，紅色處可能有低雲或霧' : d.marks === false ? '，這次無法標出低雲或霧' : ''}。`,
+    colour && some && cloudPic.night && `夜間紅外光${cloudPic.marked ? '，紅色可能是低雲或霧' : d.marks === false ? '，這次無法標出低雲或霧' : ''}。`,
     colour && !d && newest && !lost && file === 'asia' && '東亞的檔案比較大，請稍候。'].filter(Boolean);
   const state = !d ? '' : goal !== ms ? `正在載入 ${clock(goal, ms)}…` : cloudLost ? `${clock(cloudLost, ms)} 暫時抓不到，請再按一次` : last ? ago((Date.now() - ms) / 60e3) : `最新是 ${clock(newest, ms)}`;
   putHtml('cloudCap', (d ? `<b>${when}</b> <span${late ? ' class="late"' : ''}>${state}</span><br>${some && CLOUD_SOURCES[d.source] ? `<span>來源：${CLOUD_SOURCES[d.source]}</span><br>` : ''}${esc(name)}${seen && `：<b>${seen}</b>`}` : words ? `<b>${clock(goal)}</b> <span>${lost ? '暫時抓不到，請按 ↻ 再試' : '載入中…'}</span><br>${esc(name)}` : r && r.err ? '' : '載入中…') + (notes.length ? `${d || words ? '。' : ''}${esc(notes.join(''))}` : ''));

@@ -2065,14 +2065,14 @@ test("true colour: at night it stays chosen, and a line tells what grey and red 
   const evening = () => tpe("2026-12-24T18:40"), p = await openClouds(inColour((clock, area, time) => (clock >= "17:30" ? truePicture(area, time, clock === "17:50" ? () => [20, 64 + 128, 64] : night(clock), clock !== "17:50") : null), () => tpe("2026-12-24T18:20")), { now: evening });
   await p.until(() => /觀測/.test(cloudCap(p)));
   cloudPress(p, "全臺"); cloudPress(p, "真實色");
-  await p.until(() => cloudCap(p) === "18:20 觀測 約 20 分鐘前 / 全臺。夜間是紅外光，紅色處可能有低雲或霧。");
+  await p.until(() => cloudCap(p) === "18:20 觀測 約 20 分鐘前 / 全臺。夜間紅外光，紅色可能是低雲或霧。");
   assert.deepEqual([cloudOn(p), cloudSource(p), p.$("cloudMap").className, p.$("cloudLeg").textContent], [["全臺", "真實色"], "來源：NOAA、日本氣象廳", "", ""]);
   // The highest bits do not change the colours: grey in the west, red in the east
   const at = cloudColour(p, 270);
   assert.deepEqual([at(-100, 0), at(200, 0).map((v) => Math.round(v / 10))], [[39, 39, 39, 255], [20, 9, 8, 26]]);
   await p.settle();
   assert.deepEqual([cloudOn(p), cloudLines(p)[0]], [["全臺", "真實色"], "18:20 觀測 約 20 分鐘前"], "neither the look nor the time changes by itself");
-  for (const [clock, note] of [["17:50", "夜間是紅外光，這次無法標出低雲或霧。"], ["17:40", "夜間是紅外光。"], ["17:20", ""]]) {
+  for (const [clock, note] of [["17:50", "夜間紅外光，這次無法標出低雲或霧。"], ["17:40", "夜間紅外光。"], ["17:20", ""]]) {
     while (!cloudCap(p).startsWith(clock)) { const before = cloudCap(p); p.$("cloudPrev").click(); await p.until(() => cloudCap(p) !== before && !/正在載入/.test(cloudCap(p))); }
     assert.equal(cloudCap(p), `${clock} 觀測 最新是 18:20 / 全臺${note && `。${note}`}`);
   }
@@ -2089,10 +2089,10 @@ test("true colour: with the sun down in a part of the picture, only a view that 
   await p.until(() => /觀測/.test(cloudCap(p)));
   await allCounties(p);
   cloudPress(p, "真實色");
-  await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 東亞。夜間是紅外光。");
+  await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 東亞。夜間紅外光。");
   cloudPress(p, "蘇澳");
   await p.until(() => /夜間/.test(cloudCap(p)) && /蘇澳/.test(cloudCap(p)));
-  assert.match(cloudCap(p), /^11:20 觀測 約 50 分鐘前 \/ 蘇澳鎮 \d+×\d+ 公里。夜間是紅外光。$/);
+  assert.match(cloudCap(p), /^11:20 觀測 約 50 分鐘前 \/ 蘇澳鎮 \d+×\d+ 公里。夜間紅外光。$/);
   cloudPress(p, "中壢");
   assert.match(cloudCap(p), /^11:20 觀測 約 50 分鐘前 \/ 中壢區 \d+×\d+ 公里$/);
   assert.deepEqual(p.errors, []);
