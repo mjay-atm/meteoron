@@ -14,8 +14,8 @@ const miniflare = process.env.WORKERS_CI ? null : await import("miniflare").catc
 const HOUR = 3600e3;
 const tw = (ms) => new Date(ms + 8 * HOUR).toISOString().replace(/\.\d+Z$/, "+08:00");
 
-/** The Worker in workerd, with outbound requests answered by reply(url, Response) */
-function start(reply) {
+/** The Worker in workerd, with outbound requests answered by reply(url, Response). more: options for the runtime */
+function start(reply, more = {}) {
   const src = fileURLToPath(new URL("../src/", import.meta.url));
   const files = ["index.js", ...readdirSync(src).filter((f) => f !== "index.js")]; // the entry module comes first
   return new miniflare.Miniflare(miniflare.convertV4MiniflareOptions({
@@ -25,7 +25,17 @@ function start(reply) {
     bindings: { CWA_API_KEY: "FAKE" },
     durableObjects: { ARCHIVE: { className: "ObservationArchive", useSQLite: true }, RAIN: { className: "RainForecast", useSQLite: true } },
     outboundService: (request) => reply(new URL(request.url), miniflare.Response, request),
+    ...more,
   }));
+}
+
+/** Asks the runtime through its inspector: (method) => its answer */
+async function inspect(port) {
+  const [target] = await (await fetch(`http://127.0.0.1:${port}/json`)).json(), ws = new WebSocket(target.webSocketDebuggerUrl), waiting = new Map();
+  await new Promise((done, fail) => { ws.onopen = done; ws.onerror = () => fail(new Error("no inspector")); });
+  ws.onmessage = ({ data }) => { const { id, result } = JSON.parse(data); waiting.get(id)?.(result); waiting.delete(id); };
+  let n = 0;
+  return { ask: (method) => new Promise((done) => { waiting.set(++n, done); ws.send(JSON.stringify({ id: n, method })); }), close: () => ws.close() };
 }
 
 test("workerd: cron saves observations and /api/history returns them", { skip: miniflare ? false : "miniflare is not available" }, async () => {
@@ -159,6 +169,51 @@ test("workerd: /api/clouds reads NOAA's tiles, or CWA's satellite file while the
         assert.ok(b.subarray(i + 1).every((x) => x >= 71 && x <= 130), "one layer of compression, whole degrees");
       }
       assert.ok(asked.length < 50 && asked.filter((h) => h === "cwaopendata").length === (source === "cwa" ? 1 : 0), "one read for both areas");
+    } finally {
+      await mf.dispose();
+    }
+  }
+});
+
+test("workerd: memory while the research page and the forecast page ask for everything at once", { skip: miniflare ? false : "miniflare is not available" }, async (t) => {
+  // Files of the same size as CWA's and NOAA's
+  const now = Date.now(), run = Math.floor(now / (6 * HOUR)) * 6 * HOUR - 6 * HOUR, scan = Math.floor((now - 13 * 60e3) / 600e3) * 600e3, png = readFileSync(new URL("rain-map.png", import.meta.url));
+  const grid = (nx, ny, step, unit, value) => JSON.stringify({ cwaopendata: { dataset: { datasetInfo: { parameterSet: { StartPointLongitude: "118", StartPointLatitude: "20", GridResolution: String(step), DateTime: tw(Math.floor(now / 600e3) * 600e3), GridDimensionX: String(nx), GridDimensionY: String(ny), ...unit } }, contents: { content: Array.from({ length: nx * ny }, (_, k) => value(k)).join(",") } } } });
+  const number = (x) => `${(x < 0 ? "" : " ") + x.toExponential(3).toUpperCase()}`, end = new Uint8Array(2e6), noaa = bucket({ times: [scan], value: (c, r) => 20 - ((c * 7 + r * 13) % 60) });
+  const files = {
+    "F-B0046-001.json": grid(441, 561, 0.0125, { Precipitation: "mm" }, (k) => number(k % 9 ? -99 : k % 40)), "O-B0045-001.json": grid(441, 561, 0.0125, { Precipitation: "mm" }, (k) => number(k % 9 ? 0 : k % 40)),
+    "O-A0059-001.json": grid(921, 881, 0.0125, { Reflectivity: "dBZ" }, (k) => number(k % 7 ? -99 : k % 60)),
+    "F-C0041-008.json": JSON.stringify({ cwaopendata: { Dataset: { DatasetInfo: { IssueTime: tw(now - 99 * HOUR), StartTime: tw(now - 90 * HOUR), EndTime: tw(now - 84 * HOUR) }, Contents: { ContentDescription: "", Content: { ContentText: "" } } } } }),
+  };
+  const model = (id, hour) => {
+    if (id === "M-A0064") return region({ run, hour, value: () => hour }).subarray(0, 1487173);
+    const m = globe({ run, hour, value: (x, y) => 2 * hour + ((x * 7 + y) % 5), order: 1 }), out = end.slice(); out.set(m, out.length - m.length); return out;
+  };
+  const reply = (url, Response) => {
+    const name = url.pathname.split("/").pop(), [, id, hour, type] = /(M-A0064|M-A0060)-(\d{3})\.(\w+)$/.exec(name) || [];
+    if (url.host.startsWith("noaa")) { const body = noaa(url); return new Response(body, { status: body === null ? 404 : 200 }); }
+    if (id) return new Response(type === "json" ? JSON.stringify(about(run)) : model(id, +hour), { status: type === "json" ? 200 : 206 });
+    if (name.endsWith(".png")) return new Response(png, { headers: { ETag: '"map"', "Last-Modified": "Thu, 24 Dec 2026 03:42:40 GMT" } });
+    return new Response(files[name] || "", { status: files[name] ? 200 : 404, headers: { ETag: `"${name}"` } });
+  };
+  const paths = [...["宜蘭縣", "新北市", "桃園市", "彰化縣", "屏東縣"].map((c) => `rain?county=${encodeURIComponent(c)}&week=1`), `rain?county=${encodeURIComponent("桃園市")}`, "radar", "clouds?area=asia"];
+  for (const live of [false, true]) {
+    const port = live ? 9341 : 9340, mf = start(reply, { inspectorPort: port });
+    try {
+      await mf.ready;
+      const { ask, close } = await inspect(port), t0 = Date.now(), at = {};
+      let going = true, most = 0, seen = null, looks = 0;
+      const watch = (async () => {
+        while (going) {
+          if (live) await ask("HeapProfiler.collectGarbage");
+          const h = await ask("Runtime.getHeapUsage"), sum = h.usedSize + (h.backingStorageSize || 0) + (h.embedderHeapUsedSize || 0);
+          looks++; if (sum > most) { most = sum; seen = h; }
+        }
+      })();
+      const got = await Promise.all(paths.map(async (path) => { const res = await mf.dispatchFetch(`http://localhost/api/${path}`, { headers: { "Sec-Fetch-Site": "same-origin" } }); await res.arrayBuffer(); at[path.split("?")[0]] = Date.now() - t0; return res.status; }));
+      going = false; await watch; close();
+      assert.deepEqual(got, paths.map(() => 200));
+      t.diagnostic(`${live ? "live" : "with garbage"}: at most ${(most / 1e6).toFixed(0)} MB in ${looks} looks ${JSON.stringify(seen)}; answered after ms ${JSON.stringify(at)}`);
     } finally {
       await mf.dispose();
     }
