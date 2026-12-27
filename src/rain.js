@@ -47,6 +47,7 @@ const PAST_STEP_MS = 600000; // radar echoes and cloud pictures come every 10 mi
 const PAST_KEEP_MS = 25 * HOUR_MS; // how far back they can be asked for; older ones are deleted
 const RETRY_MS = 60000; // the same after a failure
 const TIMEOUT_MS = 20000;
+const AGAIN_MS = 1000; // least pause before the Durable Object is asked again, at most twice that
 
 // ===================== Township points =====================
 
@@ -130,9 +131,11 @@ export async function decodePng(bytes) {
     if (view.getUint32(p + 4) === 0x49444154) parts.push(bytes.subarray(p + 8, p + 8 + n)); // IDAT
     p += 12 + n;
   }
-  const px = new Uint8Array(await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
-  const size = w * 4, stride = size + 1;
-  if (px.length !== stride * h) throw new Error("incomplete PNG");
+  // Unpacked piece by piece into its place, as collecting the pieces first would take the 7.5 MB twice
+  const size = w * 4, stride = size + 1, px = new Uint8Array(stride * h), unpacked = new Blob(parts).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
+  let got = 0;
+  for (let r; !(r = await unpacked.read()).done; got += r.value.length) if (got + r.value.length <= px.length) px.set(r.value, got);
+  if (got !== px.length) throw new Error("incomplete PNG");
   // Undo the row filters in place; each row starts with the number of its filter
   for (let y = 0; y < h; y++) {
     const row = y * stride + 1, up = row - stride, filter = px[row - 1];
@@ -220,13 +223,37 @@ const iso = (ms) => new Date(ms + 8 * HOUR_MS).toISOString().slice(0, 19) + "+08
 
 /** One 12-hour map -> { issued, s, e, towns }. published: when the file was stored, in ms. Throws when the map is not drawn as expected. */
 export async function readMap(bytes, published) {
-  const img = await decodePng(bytes), { px, at } = img;
-  const top = (x, y) => { const i = at(x, y); return Math.max(px[i], px[i + 1], px[i + 2]); };
+  let img = await decodePng(bytes);
+  await checkBar(img);
+  const { issued, s, e, line, classes } = readPixels(img, published);
+  img = null; // 7.5 MB that are no longer needed
+  const towns = perTown(({ runs }) => {
+    const count = new Array(BOUNDS.length).fill(0);
+    let blends = 0;
+    for (let r = 0; r < runs.length; r += 3) {
+      const y = runs[r];
+      if (y >= HEIGHT) return null; // not on the map
+      for (let x = runs[r + 1], end = x + runs[r + 2]; x < end; x++) {
+        const n = y * WIDTH + x, k = classes[n];
+        if (k !== NONE) count[k]++;
+        else if (!line[n]) blends++;
+      }
+    }
+    return mapAmount(count, blends);
+  });
+  return { issued: iso(issued), s: iso(s), e: iso(e), towns, field: { classes: await deflated(filled(classes)) } };
+}
 
+async function checkBar({ px, at }) {
   const [x0, y0, x1, y1] = BAR.box, bar = new Uint8Array((x1 - x0) * (y1 - y0) * 3);
   for (let y = y0, n = 0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = at(x, y); bar[n++] = px[i]; bar[n++] = px[i + 1]; bar[n++] = px[i + 2]; }
   const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bar))].map((b) => b.toString(16).padStart(2, "0")).join("");
   if (!hash.startsWith(BAR.sha256)) throw new Error("the map's colour bar has changed");
+}
+
+/** A map's times in ms, and per pixel whether it lies on or next to a line, and its class */
+function readPixels(img, published) {
+  const { px, at } = img, top = (x, y) => { const i = at(x, y); return Math.max(px[i], px[i + 1], px[i + 2]); };
   if (BORDER.filter(([x, y]) => top(x, y) < DARK).length < BORDER.length * 0.9) throw new Error("the map's borders have moved");
 
   const [issued] = readTimes(img, 58, 103), [s, e] = readTimes(img, 104, 150);
@@ -248,39 +275,32 @@ export async function readMap(bytes, published) {
     if (k === undefined) known.set(key, k = COLOURS.findIndex((c) => Math.abs(c[0] - px[i]) <= NEAR && Math.abs(c[1] - px[i + 1]) <= NEAR && Math.abs(c[2] - px[i + 2]) <= NEAR));
     classes[n] = k < 0 || (line[n] && SHADES.has(k)) ? NONE : k;
   }
-  const towns = perTown(({ runs }) => {
-    const count = new Array(BOUNDS.length).fill(0);
-    let blends = 0;
-    for (let r = 0; r < runs.length; r += 3) {
-      const y = runs[r];
-      if (y >= HEIGHT) return null; // not on the map
-      for (let x = runs[r + 1], end = x + runs[r + 2]; x < end; x++) {
-        const n = y * WIDTH + x, k = classes[n];
-        if (k !== NONE) count[k]++;
-        else if (!line[n]) blends++;
-      }
-    }
-    return mapAmount(count, blends);
-  });
-  return { issued: iso(issued), s: iso(s), e: iso(e), towns, field: { classes: await deflated(filled(classes)) } };
+  return { issued, s, e, line, classes };
 }
 
 /** Gives the pixels without a class, such as those under the border lines, the commonest class beside them, working inwards from their edges */
 function filled(classes) {
-  let open = [];
-  for (let y = 1; y < HEIGHT - 1; y++) for (let x = 1; x < WIDTH - 1; x++) if (classes[y * WIDTH + x] === NONE) open.push(y * WIDTH + x);
-  const around = [-WIDTH - 1, -WIDTH, -WIDTH + 1, -1, 1, WIDTH - 1, WIDTH, WIDTH + 1];
-  for (let round = 0; open.length && round < 12; round++) {
-    const found = [], left = [];
-    for (const n of open) {
-      const votes = new Map();
-      for (const d of around) { const k = classes[n + d]; if (k !== NONE) votes.set(k, (votes.get(k) || 0) + 1); }
-      if (votes.size) found.push([n, [...votes].reduce((a, b) => (b[1] > a[1] ? b : a))[0]]); else left.push(n);
+  const out = classes.slice(), around = [-WIDTH - 1, -WIDTH, -WIDTH + 1, -1, 1, WIDTH - 1, WIDTH, WIDTH + 1], votes = new Uint8Array(NONE + 1);
+  let open = new Int32Array(classes.length), n = 0;
+  for (let y = 1; y < HEIGHT - 1; y++) for (let x = 1, p = y * WIDTH + 1; x < WIDTH - 1; x++, p++) if (out[p] === NONE) open[n++] = p;
+  open = open.slice(0, n);
+  const found = new Uint8Array(n);
+  for (let round = 0; n && round < 12; round++) {
+    // Look first, then write, so that a round only sees the one before
+    for (let i = 0; i < n; i++) {
+      let best = NONE;
+      for (let j = 0; j < 8; j++) votes[out[open[i] + around[j]]]++;
+      votes[NONE] = 0;
+      for (let j = 0; j < 8; j++) { const k = out[open[i] + around[j]]; if (votes[k] > votes[best]) best = k; }
+      for (let j = 0; j < 8; j++) votes[out[open[i] + around[j]]] = 0;
+      found[i] = best;
     }
-    for (const [n, k] of found) classes[n] = k;
-    open = left;
+    let left = 0;
+    for (let i = 0; i < n; i++) { if (found[i] === NONE) open[left++] = open[i]; else out[open[i]] = found[i]; }
+    n = left;
   }
-  return classes.map((k) => (k === NONE ? 0 : k)); // what is left lies inside the title and the lettering
+  for (let p = 0; p < out.length; p++) if (out[p] === NONE) out[p] = 0; // what is left lies inside the title and the lettering
+  return out;
 }
 
 /** Points per class -> [largest from, to, average from, to]; `to` is null for 300 mm and up. Null when too little of the township is readable. */
@@ -305,40 +325,56 @@ const COVERED = 0.9; // share of a township that a grid must cover
  * grid: { nx, ny, v } with v from west to east, then south to north, and NaN where there is no data, and its position: either
  * lon, lat, dx, dy (TWD67) or at(lon, lat), which gives the place in grid steps -> { county: { township: [largest, largest, average, average] } }
  */
-export function gridTowns({ lon, lat, dx, dy, nx, ny, v, at = (x, y) => [(x + TWD67.lon - lon) / dx, (y + TWD67.lat - lat) / dy] }) {
-  return perTown(({ zone, runs }) => {
+export const gridTowns = (grid) => gridsTowns(grid, [grid.v])[0];
+
+/** The same for a list of values on one grid, with one answer for each. A point's place is worked out once for all of them, which takes most of the time. */
+export function gridsTowns({ lon, lat, dx, dy, nx, ny, at = (x, y) => [(x + TWD67.lon - lon) / dx, (y + TWD67.lat - lat) / dy] }, values) {
+  const all = perTown(({ zone, runs }) => {
     const [a, b, c, d] = ZONES[zone], place = (x, y) => at((x - b) / a, (y - d) / c);
     // Half a point's spacing, in grid steps: a point this close to a grid point takes its value unchanged, so a peak is not flattened
     const [here, next] = [place(runs[1], runs[0]), place(runs[1] + 0.5, runs[0] - 0.5)], hx = Math.abs(next[0] - here[0]), hy = Math.abs(next[1] - here[1]);
-    let n = 0, all = 0, sum = 0, max = 0;
+    const n = new Float64Array(values.length), sum = new Float64Array(values.length), max = new Float64Array(values.length);
+    let points = 0;
     for (let r = 0; r < runs.length; r += 3) {
       for (let x = runs[r + 1], end = x + runs[r + 2]; x < end; x++) {
-        all++;
+        points++;
         const [fx, fy] = place(x, runs[r]), nearX = Math.round(fx), nearY = Math.round(fy);
         if (nearX < 0 || nearY < 0 || nearX >= nx || nearY >= ny) continue;
-        const nearest = v[nearY * nx + nearX];
-        if (Number.isNaN(nearest)) continue;
-        let value = nearest;
-        if (Math.abs(fx - nearX) > hx || Math.abs(fy - nearY) > hy) {
-          const i = Math.min(Math.max(Math.floor(fx), 0), nx - 2), j = Math.min(Math.max(Math.floor(fy), 0), ny - 2);
-          const p = Math.min(Math.max(fx - i, 0), 1), q = Math.min(Math.max(fy - j, 0), 1), k = j * nx + i;
-          let w = 0; value = 0;
-          const add = (part, u) => { if (!Number.isNaN(u)) { w += part; value += part * u; } };
-          add((1 - p) * (1 - q), v[k]); add(p * (1 - q), v[k + 1]); add((1 - p) * q, v[k + nx]); add(p * q, v[k + nx + 1]);
-          value /= w;
+        const between = Math.abs(fx - nearX) > hx || Math.abs(fy - nearY) > hy;
+        const i = Math.min(Math.max(Math.floor(fx), 0), nx - 2), j = Math.min(Math.max(Math.floor(fy), 0), ny - 2);
+        const p = Math.min(Math.max(fx - i, 0), 1), q = Math.min(Math.max(fy - j, 0), 1), k = j * nx + i;
+        for (let g = 0; g < values.length; g++) {
+          const v = values[g];
+          let value = v[nearY * nx + nearX];
+          if (Number.isNaN(value)) continue;
+          if (between) {
+            let w = 0; value = 0;
+            const add = (part, u) => { if (!Number.isNaN(u)) { w += part; value += part * u; } };
+            add((1 - p) * (1 - q), v[k]); add(p * (1 - q), v[k + 1]); add((1 - p) * q, v[k + nx]); add(p * q, v[k + nx + 1]);
+            value /= w;
+          }
+          n[g]++; sum[g] += value; if (value > max[g]) max[g] = value;
         }
-        n++; sum += value; if (value > max) max = value;
       }
     }
-    return n < all * COVERED ? null : [tenth(max), tenth(max), tenth(sum / n), tenth(sum / n)];
+    return values.map((_, g) => (n[g] < points * COVERED ? null : [tenth(max[g]), tenth(max[g]), tenth(sum[g] / n[g]), tenth(sum[g] / n[g])]));
   });
+  const each = (o, f) => Object.fromEntries(Object.entries(o).map(([key, x]) => [key, f(x)]));
+  return values.map((_, g) => each(all, (towns) => each(towns, (list) => list[g])));
 }
 
 /** Amounts as 16-bit numbers in steps of 0.02 mm, with NaN as the highest number */
 const packGrid = async ({ lon, lat, dx, dy, nx, ny, v }) => ({ lon, lat, dx, dy, nx, ny, v: await deflated(Uint16Array.from(v, (x) => (Number.isNaN(x) ? 65535 : Math.min(Math.round(x * 50), 65534)))) });
 const unpackGrid = async (g) => ({ ...g, v: Float32Array.from(new Uint16Array((await inflated(g.v)).buffer), (x) => (x === 65535 ? NaN : x / 50)) });
 
-const numbers = (text) => Float64Array.from(String(text).split(","), Number);
+/** "1,2,3" -> Float64Array. One number at a time, because split() would make some 250,000 strings at once. */
+function numbers(text) {
+  let n = 1;
+  for (let i = text.indexOf(","); i >= 0; i = text.indexOf(",", i + 1)) n++;
+  const out = new Float64Array(n);
+  for (let i = 0, from = 0, to; i < n; i++, from = to + 1) { to = text.indexOf(",", from); out[i] = Number(text.slice(from, to < 0 ? text.length : to)); }
+  return out;
+}
 
 /** F-B0046-001 or O-B0045-001 -> { time, lon, lat, dx, dy, nx, ny, v } with CWA's own codes in v */
 function radarGrid(data) {
@@ -490,10 +526,21 @@ export class RainForecast {
     this.readingModels = null;
     this.nextEcho = 0;
     this.readingEcho = null;
-    this.lastPast = Promise.resolve(); // the last look for past echoes
     this.nextClouds = 0;
     this.readingClouds = null;
     this.lastPastClouds = Promise.resolve(); // the last look for a past cloud picture
+    this.last = Promise.resolve(); // the last turn, see turn()
+  }
+
+  /**
+   * Runs a job once all those before it are done. An unpacked file takes 10 to 30 MB, and the runtime resets the object, with every request
+   * waiting for it, when it goes over 128 MB. So files are read one after the other, whoever asked for them. A turn is one file, so the rain, the
+   * echoes, the clouds and the models take turns with each other. A job must not wait for another turn.
+   */
+  turn(job) {
+    const done = this.last.then(job);
+    this.last = done.catch(() => {});
+    return done;
   }
 
   async fetch(request) {
@@ -504,10 +551,7 @@ export class RainForecast {
       return Response.json(this.modelForecast(url.searchParams.get("county") || ""));
     }
     if (url.pathname === "/echo" && url.searchParams.has("time")) {
-      // One after the other, because an unpacked file takes some 20 MB
-      const echo = this.lastPast.then(() => this.pastEcho(Date.parse(url.searchParams.get("time"))));
-      this.lastPast = echo.catch(() => {});
-      try { return Response.json(await echo); } catch (e) {
+      try { return Response.json(await this.pastEcho(Date.parse(url.searchParams.get("time")))); } catch (e) {
         console.error({ where: "rain:echo", message: String((e && e.message) || e) });
         return Response.json({});
       }
@@ -546,7 +590,7 @@ export class RainForecast {
 
   /** Looks at each source; one that fails keeps its last result, which stays right until its period ends */
   async refresh(now = Date.now()) {
-    // One file at a time, because an unpacked map takes some 10 MB; a failure does not stop the files after it
+    // A failure does not stop the files after it
     const each = async (ids, read) => {
       let error = null;
       for (const id of ids) { try { await read(id); } catch (e) { error ||= e; } }
@@ -599,8 +643,11 @@ export class RainForecast {
   async refreshClouds() {
     for (const source of this.env.CLOUD_FIRST === "cwa" ? ["cwa", "noaa"] : ["noaa", "cwa"]) {
       try {
-        const old = this.files.get(CLOUDS), got = await (source === "cwa" ? this.cwaClouds(old) : this.noaaClouds(old));
-        if (got) {
+        // NOAA's bucket is far away, so its tiles, 5 MB in all, are fetched before the turn that unpacks them
+        const old = this.files.get(CLOUDS), read = source === "cwa" ? () => this.cwaClouds(old) : await this.noaaClouds(old);
+        if (read) await this.turn(async () => {
+          const got = await read();
+          if (!got) return;
           // The ETag of CWA's file last read is kept with either picture, so that the file is read only once
           const file = { ...old, format: CLOUD_FORMAT, ...(got.etag && { etag: got.etag }) };
           if (!old || got.time > Date.parse(old.time)) {
@@ -608,7 +655,7 @@ export class RainForecast {
           }
           this.files.set(CLOUDS, file);
           await this.storage.put(CLOUDS, file);
-        }
+        });
       } catch (e) {
         console.error({ where: `rain:clouds:${source}`, message: String((e && e.message) || e) });
       }
@@ -624,12 +671,12 @@ export class RainForecast {
     return res.status === 304 ? null : { etag: res.headers.get("ETag"), ...readCwa(new Uint8Array(await res.arrayBuffer())) };
   }
 
-  /** NOAA's newest whole scan after the picture kept: { time, value }, or null. A scan that is missing or not whole yet is passed over. */
+  /** NOAA's newest whole scan after the picture kept, as from fetchScan(), or null. A scan that is missing or not whole yet is passed over. */
   async noaaClouds(old, now = Date.now()) {
     const scans = [], from = Math.max(now - SCAN_BACK_MS, old ? Date.parse(old.time) + 1 : 0);
     for (let t = Math.floor((now - SCAN_READY_MS) / PAST_STEP_MS) * PAST_STEP_MS; t >= from; t -= PAST_STEP_MS) scans.push(t);
     const tiles = await Promise.all(scans.map((t) => this.scanTiles(t))), i = tiles.findIndex(Boolean);
-    return i < 0 ? null : this.readScan(tiles[i], scans[i]);
+    return i < 0 ? null : this.fetchScan(tiles[i], scans[i]);
   }
 
   /** A file of NOAA's bucket, or a list of some */
@@ -642,10 +689,14 @@ export class RainForecast {
   /** The names of the tiles of NOAA's scan of a time (ms), or null when it is missing or not whole */
   async scanTiles(time) { return scanFiles(await (await this.noaa(`?list-type=2&prefix=${scanPath(time)}`)).text()); }
 
-  async readScan(names, time) {
-    const scan = await readNoaa(await Promise.all(names.map(async (name) => new Uint8Array(await (await this.noaa(name)).arrayBuffer()))));
-    if (scan.time !== time) throw new Error("the satellite scan is from another time");
-    return scan;
+  /** Fetches the tiles of a scan -> a function that unpacks them, to be called in a turn: { time, value } */
+  async fetchScan(names, time) {
+    const files = await Promise.all(names.map(async (name) => new Uint8Array(await (await this.noaa(name)).arrayBuffer())));
+    return async () => {
+      const scan = await readNoaa(files);
+      if (scan.time !== time) throw new Error("the satellite scan is from another time");
+      return scan;
+    };
   }
 
   /** Keeps the areas of a picture under its time, and returns them as the page gets them: { name: bytes } */
@@ -665,10 +716,12 @@ export class RainForecast {
     const kept = async () => { const file = await this.storage.get(cloudKey(time, name)); return file && file.format === CLOUD_FORMAT ? file.area : null; };
     const area = await kept();
     if (area) return area;
-    // One scan after the other, because its tiles take some 25 MB; the one before may have been the same
+    // One scan after the other, because its tiles take 5 MB before their turn; the one before may have been the same
     const job = this.lastPastClouds.then(async () => {
       const again = await kept(), tiles = again ? null : await this.scanTiles(time);
-      return again || (tiles ? (await this.keepClouds(await this.readScan(tiles, time), "noaa"))[name] : packArea(iso(time), null, name, null));
+      if (!tiles) return again || packArea(iso(time), null, name, null);
+      const read = await this.fetchScan(tiles, time);
+      return this.turn(async () => (await this.keepClouds(await read(), "noaa"))[name]);
     });
     this.lastPastClouds = job.catch(() => {});
     return job;
@@ -676,14 +729,17 @@ export class RainForecast {
 
   /** The echoes of a past time (ms), kept from an earlier look or read from CWA's history API; v is null when CWA has no file for that time */
   async pastEcho(time) {
-    const kept = await this.storage.get(`echo:${iso(time)}`);
-    if (kept && kept.format === FORMAT) { const { format, ...echo } = kept; return echo; }
-    const file = await cwaHistoryFile(this.env, ECHO, iso(time).slice(0, 19));
-    if (!file) return { time: iso(time), v: null };
-    const echo = echoFile(file);
-    if (echo.time !== iso(time)) throw new Error("the past radar echoes are from another time");
-    await this.keepEcho(echo);
-    return echo;
+    const kept = async () => { const { format, ...echo } = await this.storage.get(`echo:${iso(time)}`) || {}; return format === FORMAT ? echo : null; };
+    return await kept() || this.turn(async () => {
+      const again = await kept(); // another request may have read it meanwhile
+      if (again) return again;
+      const file = await cwaHistoryFile(this.env, ECHO, iso(time).slice(0, 19));
+      if (!file) return { time: iso(time), v: null };
+      const echo = echoFile(file);
+      if (echo.time !== iso(time)) throw new Error("the past radar echoes are from another time");
+      await this.keepEcho(echo);
+      return echo;
+    });
   }
 
   async keepEcho(echo, now = Date.now()) {
@@ -719,16 +775,17 @@ export class RainForecast {
     const hours = modelHours(model, run), totals = [];
     // Nothing has fallen yet when the run starts, so that file is not needed
     if (hours[0] === 0) totals.push({ run, hour: hours.shift(), mm: new Float32Array(model.nx * model.ny) });
-    // Three at a time, each some 2 MB
-    for (let i = 0; i < hours.length; i += 3) {
-      totals.push(...await Promise.all(hours.slice(i, i + 3).map(async (hour) => {
+    // These files need no turn: two at a time, each 2 MB and little more to read
+    for (let i = 0; i < hours.length; i += 2) {
+      totals.push(...await Promise.all(hours.slice(i, i + 2).map(async (hour) => {
         const res = await this.get(path(hour, "grb2"), null, model.range);
         const total = model.read(new Uint8Array(await res.arrayBuffer()));
         if (total.run !== run || total.hour !== hour) throw new Error("the model files are being replaced");
         return total;
       })));
     }
-    const periods = periodsOf(totals).map(({ s, e, mm }) => ({ issued: iso(run), s: iso(s), e: iso(e), towns: gridTowns({ ...model, v: mm }) }));
+    const rain = periodsOf(totals), towns = gridsTowns(model, rain.map((p) => p.mm));
+    const periods = rain.map(({ s, e }, i) => ({ issued: iso(run), s: iso(s), e: iso(e), towns: towns[i] }));
     // The new run starts after the current period did, so that one stays from the run before
     const kept = last ? last.periods.filter((p) => Date.parse(p.e) > now && Date.parse(p.s) < Date.parse(periods[0].s)) : [];
     this.models[name] = { format: MODEL_FORMAT, run, periods: [...kept, ...periods] };
@@ -752,7 +809,9 @@ export class RainForecast {
   }
 
   /** Reads a file again only when it has changed */
-  async update(id, path, read) {
+  update(id, path, read) { return this.turn(() => this.reread(id, path, read)); }
+
+  async reread(id, path, read) {
     const old = this.files.get(id) || await this.storage.get(id);
     if (old) this.files.set(id, old);
     const res = await this.get(path, old && old.format === FORMAT ? old.etag : undefined);
@@ -801,9 +860,9 @@ export async function radarEchoes(env, time) {
 /** One area of the latest cloud picture, or of that of a past time from pastTime(), compressed with gzip, see packArea() */
 export async function cloudPicture(env, area, time) {
   if (!env.RAIN) throw new UserError("伺服器還沒設定衛星雲圖。");
-  const res = await call(env, `clouds?area=${area}${time ? `&time=${encodeURIComponent(time)}` : ""}`);
-  if (!res.ok) throw new UserError(time ? "NOAA 的衛星雲圖暫時讀不到，請稍後再試。" : "NOAA 和氣象署的資料都讀不到，請稍後再試。");
-  return res.arrayBuffer();
+  const picture = await call(env, `clouds?area=${area}${time ? `&time=${encodeURIComponent(time)}` : ""}`, (res) => (res.ok ? res.arrayBuffer() : null));
+  if (!picture) throw new UserError(time ? "NOAA 的衛星雲圖暫時讀不到，請稍後再試。" : "NOAA 和氣象署的資料都讀不到，請稍後再試。");
+  return picture;
 }
 
 /** Has the numerical models read ahead of the visitors, as a new run takes some 10 seconds */
@@ -812,10 +871,23 @@ export async function readModels(env) {
   try { await ask(env, "model", ""); } catch (e) { console.error({ where: "rain:cron", message: String((e && e.message) || e) }); }
 }
 
-const call = (env, what) => env.RAIN.get(env.RAIN.idFromName("taiwan"), { locationHint: "apac" }).fetch(`https://rain/${what}`);
+/**
+ * Asks the Durable Object, and once more when it breaks off, which it does for every request at once when the runtime resets it. The files it had
+ * read by then are kept, so the second try has less to do. The pause gives it time to start, and its random part spreads the requests. An object
+ * that is overloaded is left alone, as asking again would add to that.
+ */
+async function call(env, what, read) {
+  // A new stub each time, because one that failed stays broken
+  const attempt = async () => read(await env.RAIN.get(env.RAIN.idFromName("taiwan"), { locationHint: "apac" }).fetch(`https://rain/${what}`));
+  try { return await attempt(); } catch (e) {
+    if (e && e.overloaded) throw e;
+    console.warn({ where: `rain:retry:${what.split("?")[0]}`, message: String((e && e.message) || e) });
+    await new Promise((done) => setTimeout(done, AGAIN_MS * (1 + Math.random())));
+    return attempt();
+  }
+}
 
-async function ask(env, what, county, more = "") {
-  const res = await call(env, `${what}?county=${encodeURIComponent(county)}${more}`);
+const ask = (env, what, county, more = "") => call(env, `${what}?county=${encodeURIComponent(county)}${more}`, (res) => {
   if (!res.ok) throw new Error(`rain forecast: HTTP ${res.status}`);
   return res.json();
-}
+});

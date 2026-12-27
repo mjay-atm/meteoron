@@ -31,6 +31,7 @@ const CLOUDS_TTL = 60; // seconds: cloud pictures, likewise
 const STATIONS_TTL = 120; // seconds: station observations shared by all townships
 const STATIC_TTL = 3600; // seconds: township lists, county forecast points, sunrise/sunset
 const FAIL_TTL = 20; // seconds: a failed build is remembered, so retries do not each reach CWA
+const BREAK_TTL = 3; // seconds: the same for an error of this site's own, so that ↻ soon tries again; the Durable Object was asked twice by then
 const INFLIGHT_MAX_MS = 15000; // stop sharing a build that has run this long
 const OBS_PARAMS = {
   WeatherElement: ["Weather", "Now", "WindDirection", "WindSpeed", "AirTemperature", "RelativeHumidity", "AirPressure", "DailyHigh", "DailyLow", "GustInfo", "Max10MinAverage", "UVIndex", "VisibilityDescription", "SunshineDuration"],
@@ -229,7 +230,7 @@ async function once(key, ttl, build, ctx) {
       return value;
     } catch (error) {
       logFailure(key, error);
-      remember(key, { error }, FAIL_TTL);
+      remember(key, { error }, error instanceof UserError ? FAIL_TTL : BREAK_TTL);
       throw error;
     }
   })();
