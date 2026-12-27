@@ -1,5 +1,5 @@
 // Runs the Worker in Cloudflare's own runtime (workerd, installed with wrangler) to check what Node cannot:
-// the Durable Object bindings, their storage, the cron handler, the redirect of a history file, unpacking a rain map and handing on compressed bytes.
+// the Durable Object bindings, their storage, the cron handler, the redirect of a history file, unpacking a rain map, handing on compressed bytes and the memory in use.
 // Skipped in Workers Builds, so a problem starting the runtime there cannot block a deploy; GitHub's test always runs it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -175,7 +175,7 @@ test("workerd: /api/clouds reads NOAA's tiles, or CWA's satellite file while the
   }
 });
 
-test("workerd: memory while the research page and the forecast page ask for everything at once", { skip: miniflare ? false : "miniflare is not available" }, async (t) => {
+test("workerd: with everything asked for at once, the memory in use stays far below the 128 MB that Cloudflare allows", { skip: miniflare ? false : "miniflare is not available" }, async (t) => {
   // Files of the same size as CWA's and NOAA's
   const now = Date.now(), run = Math.floor(now / (6 * HOUR)) * 6 * HOUR - 6 * HOUR, scan = Math.floor((now - 13 * 60e3) / 600e3) * 600e3, png = readFileSync(new URL("rain-map.png", import.meta.url));
   const grid = (nx, ny, step, unit, value) => JSON.stringify({ cwaopendata: { dataset: { datasetInfo: { parameterSet: { StartPointLongitude: "118", StartPointLatitude: "20", GridResolution: String(step), DateTime: tw(Math.floor(now / 600e3) * 600e3), GridDimensionX: String(nx), GridDimensionY: String(ny), ...unit } }, contents: { content: Array.from({ length: nx * ny }, (_, k) => value(k)).join(",") } } } });
@@ -197,25 +197,26 @@ test("workerd: memory while the research page and the forecast page ask for ever
     return new Response(files[name] || "", { status: files[name] ? 200 : 404, headers: { ETag: `"${name}"` } });
   };
   const paths = [...["宜蘭縣", "新北市", "桃園市", "彰化縣", "屏東縣"].map((c) => `rain?county=${encodeURIComponent(c)}&week=1`), `rain?county=${encodeURIComponent("桃園市")}`, "radar", "clouds?area=asia"];
-  for (const live of [false, true]) {
-    const port = live ? 9341 : 9340, mf = start(reply, { inspectorPort: port });
-    try {
-      await mf.ready;
-      const { ask, close } = await inspect(port), t0 = Date.now(), at = {};
-      let going = true, most = 0, seen = null, looks = 0;
-      const watch = (async () => {
-        while (going) {
-          if (live) await ask("HeapProfiler.collectGarbage");
-          const h = await ask("Runtime.getHeapUsage"), sum = h.usedSize + (h.backingStorageSize || 0) + (h.embedderHeapUsedSize || 0);
-          looks++; if (sum > most) { most = sum; seen = h; }
-        }
-      })();
-      const got = await Promise.all(paths.map(async (path) => { const res = await mf.dispatchFetch(`http://localhost/api/${path}`, { headers: { "Sec-Fetch-Site": "same-origin" } }); await res.arrayBuffer(); at[path.split("?")[0]] = Date.now() - t0; return res.status; }));
-      going = false; await watch; close();
-      assert.deepEqual(got, paths.map(() => 200));
-      t.diagnostic(`${live ? "live" : "with garbage"}: at most ${(most / 1e6).toFixed(0)} MB in ${looks} looks ${JSON.stringify(seen)}; answered after ms ${JSON.stringify(at)}`);
-    } finally {
-      await mf.dispose();
-    }
+  const mf = start(reply, { inspectorPort: 9340 });
+  try {
+    await mf.ready;
+    const { ask, close } = await inspect(9340);
+    let going = true, most = 0;
+    // What is still in use after collecting the garbage, looked at between the steps of the work
+    const watch = (async () => {
+      while (going) {
+        await ask("HeapProfiler.collectGarbage");
+        const { usedSize, backingStorageSize } = await ask("Runtime.getHeapUsage");
+        most = Math.max(most, usedSize + backingStorageSize);
+      }
+    })();
+    const got = await Promise.all(paths.map(async (path) => { const res = await mf.dispatchFetch(`http://localhost/api/${path}`, { headers: { "Sec-Fetch-Site": "same-origin" } }); await res.arrayBuffer(); return res.status; }));
+    going = false; await watch; close();
+    assert.deepEqual(got, paths.map(() => 200));
+    // 61 MB when all files were read at once, 29 MB in turn (2026-12-27). Garbage that is not collected yet comes on top: 121 and 79 MB.
+    t.diagnostic(`${(most / 1e6).toFixed(0)} MB`);
+    assert.ok(most > 10e6 && most < 45e6, `${most} bytes`);
+  } finally {
+    await mf.dispose();
   }
 });
