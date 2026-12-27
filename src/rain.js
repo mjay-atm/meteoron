@@ -30,7 +30,7 @@ import { UserError, cwaHistoryFile } from "./cwa.js";
 import { readEcho } from "./echo.js";
 import { MODELS, modelHours, periodsOf } from "./model.js";
 import { POINTS, ZONES } from "./rain-points.js";
-import { BAND_NAMES, bandFiles, bandPath, colours, keepLines, keptLines, packTrue, readTile, room, sunUp, tileRows } from "./truecolour.js";
+import { bandFiles, bandPath, bandsFor, colours, keepLines, keptLines, packTrue, readTile, room, tileRows } from "./truecolour.js";
 
 const FILES = "https://cwaopendata.s3.ap-northeast-1.amazonaws.com/";
 const NOAA = "https://noaa-himawari9.s3.amazonaws.com/";
@@ -752,13 +752,12 @@ export class RainForecast {
   /**
    * One area of the true colour picture of a time (ms), kept from an earlier look or read from NOAA's bucket; null when it is not finished, and then the next
    * request goes on with it. Each one reads the lines in one row of tiles, as all of East Asia is 144 MB: so no request takes long, and none has over 50 files,
-   * the most that Cloudflare's free plan allows. Without sun, and without a whole scan of that time, the picture has no points, see packTrue().
+   * the most that Cloudflare's free plan allows. Without a whole scan of that time, the picture has no points, see packTrue().
    * The files are unpacked while they arrive and take little memory, so they need no turn(); one step after the other, whoever asked.
    */
   async trueClouds(time, name) {
     const whole = `colour-${name}`, kept = (key) => this.keptCloud(time, key, TRUE_FORMAT), picture = await kept(whole);
     if (picture) return picture;
-    if (!sunUp(name, time)) return packTrue(iso(time), name, null, true);
     const keep = (key, area) => this.storage.put(cloudKey(time, key), { format: TRUE_FORMAT, area });
     const step = this.lastTrue.then(async () => {
       const again = await kept(whole); // another visitor may have finished it
@@ -778,12 +777,16 @@ export class RainForecast {
     return step;
   }
 
-  /** The lines of a true colour picture that lie in one row of tiles, see tileRows(); null when NOAA has no whole scan of that time */
+  /**
+   * The lines of a true colour picture that lie in one row of tiles, see tileRows(); null when NOAA has no whole scan of that time. The picture is also made without
+   * the 3.9 micrometres, which only mark low cloud: NOAA has them before the others that the night needs, so when they are missing, they do not come later either.
+   */
   async trueLines(time, name, row) {
-    const names = await Promise.all(BAND_NAMES.map(async (band) => bandFiles(band, await (await this.noaa(`?list-type=2&prefix=${bandPath(band, time)}`)).text(), row.tiles)));
-    if (names.includes(null)) return null;
-    const rooms = Object.fromEntries(BAND_NAMES.map((band) => [band, room(band, name, row)]));
-    const files = BAND_NAMES.flatMap((band, i) => names[i].map((file, k) => ({ file, tile: row.tiles[k], band }))); // the red ones, which are the largest, first
+    const all = await Promise.all(bandsFor(name, row, time).map(async (band) => [band, bandFiles(band, await (await this.noaa(`?list-type=2&prefix=${bandPath(band, time)}`)).text(), row.tiles)]));
+    const bands = all.filter(([band, names]) => names || band !== "drops");
+    if (!bands.every(([, names]) => names)) return null;
+    const rooms = Object.fromEntries(bands.map(([band]) => [band, room(band, name, row)]));
+    const files = bands.flatMap(([band, names]) => names.map((file, k) => ({ file, tile: row.tiles[k], band }))); // the red ones, which are the largest, first
     await Promise.all(Array.from({ length: TRUE_FILES }, async () => {
       try { for (let f; (f = files.shift());) await readTile((await this.noaa(f.file, TRUE_MS)).body, time, f.tile, rooms[f.band]); } catch (e) { files.length = 0; throw e; }
     }));

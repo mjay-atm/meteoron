@@ -1,12 +1,16 @@
 /**
  * True colour cloud picture: the earth much as an eye would see it, from the sunlight that Himawari-9 measures in four bands. Blue (0.47 micrometres),
  * green (0.51) and red (0.64) are seen as such; near infrared (0.86) goes into the green, which would be too weak over plants without it.
- * It exists only where the sun shines. NOAA's public copy of the data (AHI-L2-FLDK-ISatSS, see src/clouds.js) has all four bands, CWA's only the red one.
  *
- * The tiles of one time are large: 18 MB for Taiwan, 144 MB for East Asia. So a file is unpacked while it arrives, and only the light of each cell of
- * the picture is kept. The colours are worked out from that (see colours()) and handed out as brightness and two colour differences.
+ * Where the sun is down, the picture is that of the infrared at 10.4 micrometres in grey, the colder the brighter. Red marks possible low cloud or fog there: clouds of
+ * small water drops look colder at 3.9 micrometres than at 10.4. CWA's own true colour picture does the same, and the grey and the red here are measured on one of its pictures.
+ * NOAA's public copy of the data (AHI-L2-FLDK-ISatSS, see src/clouds.js) has all six bands, CWA's lacks the blue, green and near infrared ones.
+ *
+ * The tiles of one time are large by day: 18 MB for Taiwan, 144 MB for East Asia; at night 1 and 11 MB. So a file is unpacked while it arrives, and only the sum of each
+ * cell of the picture is kept. The colours are worked out from that (see colours()) and handed out as brightness and two colour differences.
  *
  * Columns and lines are those of the 2 km full disk, as in src/clouds.js, and can be fractions: a point there holds 2 x 2 points of 1 km and 4 x 4 of the red band.
+ * The infrared bands have the points of that disk.
  */
 import { AREAS, MID, PER_RAD, RAD, SIDE, SUB, attribute, cut, scanFiles, scanPath, scanTime } from "./clouds.js";
 
@@ -15,17 +19,27 @@ import { AREAS, MID, PER_RAD, RAD, SIDE, SUB, attribute, cut, scanFiles, scanPat
  * taiwan is smaller than the infrared one, but holds 全臺 on the page's maps and every township with its surroundings.
  */
 export const TRUE_AREAS = { asia: { ...AREAS.asia, every: 2, fine: 1 }, taiwan: { at: [24.1, 120.35], r: 290, every: 0.25, fine: 2 } };
-/** id: the product. per: its points in one of the 2 km disk. air: how much light the air scatters (optical depth). ozone: how much ozone takes away. */
+const LIGHT = 1 / 2048; // of the packed numbers of the sunlight: the light sent back, where 1 is all of the light of a sun straight above
+/**
+ * id: the product. per: its points in one of the 2 km disk. air: how much light the air scatters (optical depth). ozone: how much ozone takes away.
+ * scale, offset: from the packed numbers of the infrared bands to brightness temperatures in K; bytes: the lowest and highest first byte of a number that is one (about 130 and 355 K).
+ */
 const BANDS = {
   red: { id: "HFD-005-B11-M1C03", per: 4, air: 0.0529, ozone: 0.0232 },
   green: { id: "HFD-010-B11-M1C02", per: 2, air: 0.1324, ozone: 0.012 },
   blue: { id: "HFD-010-B11-M1C01", per: 2, air: 0.1846, ozone: 0.0035 },
   near: { id: "HFD-010-B11-M1C04", per: 2, air: 0.0161, ozone: 0 },
+  heat: { id: "HFD-020-B12-M1C13", per: 1, scale: 0.064208984375, offset: 69, bytes: [4, 17] },
+  drops: { id: "HFD-020-B14-M1C07", per: 1, scale: 0.0184326171875, offset: 99, bytes: [7, 54] },
 };
 export const BAND_NAMES = Object.keys(BANDS);
+const DAY_NAMES = BAND_NAMES.filter((b) => !BANDS[b].bytes);
+/** What the first byte of a packed number adds to a sum. In the sunlight, a little below 0 is darkness; other numbers out of range stand for no data. */
+const FIRST = Object.fromEntries(BAND_NAMES.map((b) => {
+  const [low, high] = BANDS[b].bytes || [0, 127];
+  return [b, Float32Array.from({ length: 256 }, (_, v) => (v >= low && v <= high ? v * 256 : v === 255 && !BANDS[b].bytes ? -256 : NaN))];
+}));
 const HEAD = 24576; // the index of a tile lies within that many bytes
-const PIECE = 1100; // points in a line, and lines, of a compressed piece of a tile
-const SCALE = 1 / 2048; // of the packed numbers: the light sent back, where 1 is all of the light of a sun straight above
 const SCAN_MS = 180000; // the satellite looks from north to south for 10 minutes, and sees these areas about 3 minutes after the start
 
 // ===================== Where =====================
@@ -72,11 +86,11 @@ function satelliteFrom(lat, lon) {
   return [y / n, (Math.cos(a) * z - Math.sin(a) * x) / n, (Math.cos(a) * x + Math.sin(a) * z) / n];
 }
 
-/** Whether the sun is up anywhere in an area when the satellite looks at it. time: ms, the start of the scan */
-export function sunUp(name, time) {
-  const { c0, r0, nx, ny, every } = cells(name);
-  for (let j = 0; j <= 8; j++) for (let i = 0; i <= 8; i++) if (sunAt(time + SCAN_MS, ...placeAt(c0 + nx * every * i / 8, r0 + ny * every * j / 8))[2] > 0) return true;
-  return false;
+/** The bands that the lines from..to of an area need: those of the sunlight where the sun is up, the infrared ones where it is down or low. time: ms, the start of the scan */
+export function bandsFor(name, { from, to }, time) {
+  const { c0, r0, nx, every } = cells(name), up = [];
+  for (let j = 0; j <= 8; j++) for (let i = 0; i <= 8; i++) up.push(sunAt(time + SCAN_MS, ...placeAt(c0 + nx * every * i / 8, r0 + (from + (to - from) * j / 8) * every))[2]);
+  return BAND_NAMES.filter((b) => (BANDS[b].bytes ? Math.min(...up) < DUSK[1] : Math.max(...up) > DUSK[0]));
 }
 
 /**
@@ -134,15 +148,15 @@ async function* inflate(pieces) {
   for (let r; !(r = await from.read()).done;) yield r.value;
 }
 
-/** Room for the light of one band in every cell of the lines from..to of an area. The red band has a sum per cell of brightness, the others one per colour. */
+/** Room for one band in every cell of the lines from..to of an area. The red band has a sum per cell of brightness, the others one per colour, but none has cells smaller than its points. */
 export function room(band, name, { from, to }) {
-  const { c0, r0, nx, every, fine } = cells(name), size = band === "red" ? every : every * fine, wide = nx * every / size, high = (to - from) * every / size;
+  const { c0, r0, nx, every, fine } = cells(name), size = band === "red" ? every : Math.max(every * fine, 1 / BANDS[band].per), wide = nx * every / size, high = (to - from) * every / size;
   return { band, c0, r0: r0 + from * every, wide, high, points: size * BANDS[band].per, sum: new Float32Array(wide * high) };
 }
 
 /**
- * Unpacks a tile while it arrives, and adds the light of each point to its cell of room(). time: ms, that of the scan.
- * A tile is an HDF5 file with 1 or 4 pieces of 1100 x 1100 points. Each is compressed on its own and has two bytes per point: all the low ones, then all the high ones.
+ * Unpacks a tile while it arrives, and adds the packed number of each point to its cell of room(). time: ms, that of the scan.
+ * A tile is an HDF5 file with 4 pieces for the red band and one for the others, of 1100 x 1100 points, or 550 x 550 in the infrared. Each is compressed on its own and has two bytes per point: all the low ones, then all the high ones.
  */
 export async function readTile(stream, time, tile, to) {
   const file = walk(stream);
@@ -150,11 +164,11 @@ export async function readTile(stream, time, tile, to) {
 }
 
 async function addTile(file, time, tile, { band, c0, r0, wide, high, points, sum }) {
-  const { id, per } = BANDS[band], head = (await file.look(HEAD)).subarray(0, HEAD), latin = new TextDecoder("latin1"), view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  const { id, per, scale = LIGHT, offset = 0 } = BANDS[band], many = per > 2 ? 4 : 1, PIECE = SIDE * per / Math.sqrt(many), first = FIRST[band], head = (await file.look(HEAD)).subarray(0, HEAD), latin = new TextDecoder("latin1"), view = new DataView(head.buffer, head.byteOffset, head.byteLength);
   // The index of the pieces stands before them: how many there are, then for each its size, the filters left out (none), its first line and column, and where it stands
   const at = latin.decode(head).indexOf("TREE"), u32 = (i) => view.getUint32(at + i, true), pieces = [], bad = () => new Error("unexpected satellite tile");
-  if (at < 0 || at + 200 > head.length || u32(4) !== 1 + 0x10000 * (per / 2) ** 2) throw bad();
-  for (let o = 24; pieces.length < (per / 2) ** 2; o += 40) {
+  if (at < 0 || at + 200 > head.length || u32(4) !== 1 + 0x10000 * many) throw bad();
+  for (let o = 24; pieces.length < many; o += 40) {
     const p = { size: u32(o), y: u32(o + 8), x: u32(o + 16), from: u32(o + 32) }, last = pieces.at(-1);
     if ([4, 12, 20, 24, 28, 36].some((i) => u32(o + i)) || p.x % PIECE || p.y % PIECE || p.from < (last ? last.from + last.size : at)) throw bad();
     pieces.push(p);
@@ -169,12 +183,11 @@ async function addTile(file, time, tile, { band, c0, r0, wide, high, points, sum
     let k = 0;
     for await (const b of inflate(file.until(p.from + p.size))) {
       for (let n = 0; n < b.length;) {
-        const u = (k + n) % half, i = u % PIECE, j = (u - i) / PIECE, end = Math.min(b.length - n, PIECE - i), first = Math.max(i, i0), stop = Math.min(i + end, i1);
-        if (j >= j0 && j < j1 && first < stop) {
+        const u = (k + n) % half, i = u % PIECE, j = (u - i) / PIECE, end = Math.min(b.length - n, PIECE - i), start = Math.max(i, i0), stop = Math.min(i + end, i1);
+        if (j >= j0 && j < j1 && start < stop) {
           const line = ((y + j) >> shift) * wide, o = n - i;
-          if (k + n < half) for (let q = first; q < stop; q++) sum[line + ((x + q) >> shift)] += b[o + q];
-          // A little below 0 is darkness; far below, there is no data
-          else for (let q = first; q < stop; q++) { const v = b[o + q]; sum[line + ((x + q) >> shift)] += v < 128 ? v * 256 : v === 255 ? -256 : NaN; }
+          if (k + n < half) for (let q = start; q < stop; q++) sum[line + ((x + q) >> shift)] += b[o + q];
+          else for (let q = start; q < stop; q++) sum[line + ((x + q) >> shift)] += first[b[o + q]];
         }
         n += end;
       }
@@ -184,15 +197,17 @@ async function addTile(file, time, tile, { band, c0, r0, wide, high, points, sum
   }
   for await (const b of file.until(Infinity)) other.push(b.slice());
   const about = new Uint8Array(await new Blob(other).arrayBuffer()), words = latin.decode(about), is = (name) => attribute(new DataView(about.buffer), words, name);
-  if (is("product_name") !== id || is("tile_column_offset") !== left || is("tile_row_offset") !== top || is("scale_factor") !== SCALE || is("add_offset") !== 0 || scanTime(is("start_date_time")) !== time) throw bad();
+  if (is("product_name") !== id || is("tile_column_offset") !== left || is("tile_row_offset") !== top || is("scale_factor") !== scale || is("add_offset") !== offset || scanTime(is("start_date_time")) !== time) throw bad();
 }
 
 // ===================== Colours =====================
 
-const NONE = 0, DARK = 1; // cells without data and without sun; from 2 on, the brightness
+const NONE = 0; // a cell without data; from 1 on, the brightness
+const FLAG = 128; // added to a colour: in the differences of blue it is the night picture, in those of red it is marked as possible low cloud or fog
+const DUSK = [0, 0.15]; // cosines of 90 and 81.4 degrees: between them the night picture turns into that of the day
 const LEVELS = 125, SHADES = 63, SHADE = 110; // steps of the brightness; a colour difference has steps of 1/110, at most 63 to either side of 64
 const LOW = [0.07, 0.208]; // cosines of 86 and 78 degrees: between them the correction for the air fades out, as it holds only for a sun that is not too low
-const LEAST = 0.1; // with the sun lower than 5.7 degrees, the picture gets darker towards the night
+const LEAST = 0.1; // the light is not made brighter than for a sun at 5.7 degrees
 const BRIGHT = [0.2, 1]; // likewise from dark ground to bright clouds, which have less air above them
 const EVERY = 16; // cells of colour between two places where sun, satellite and air are worked out; in between, they change evenly
 // The green that an eye sees lies between the satellite's green and red, and plants show it as near infrared; the shares are those of Murata and others (2018, doi:10.2151/jmsj.2018-049)
@@ -204,31 +219,48 @@ const TONES = [[0, 0], [25, 90], [55, 140], [100, 175], [255, 255]], STEPS = 409
 const TONE = Float32Array.from({ length: STEPS + 1 }, (_, i) => { const x = i / STEPS * 255, k = Math.max(1, TONES.findIndex((p) => p[0] >= x)), [a, b] = [TONES[k - 1], TONES[k]]; return (a[1] + (x - a[0]) / (b[0] - a[0]) * (b[1] - a[1])) / 255; });
 const tone = (x) => TONE[x <= 0 ? 0 : x >= 1 ? STEPS : Math.round(x * STEPS)];
 
+/*
+ * The night, as in CWA's true colour picture of East Asia of 2026-12-27 20:00, compared point by point with both bands of the same scan: grey goes evenly from black at BLACK °C
+ * to white 110 degrees below. Where 3.9 micrometres are more than MARK[0] degrees colder than 10.4, red comes in, and it is all RED from MARK[1] on. The coldest clouds are left out,
+ * as 3.9 micrometres are too noisy there: from COLD[1] °C down the red fades, and below COLD[0] there is none.
+ */
+const BLACK = 16.6, WHITE_AT = BLACK - 110, MARK = [1.4, 5.5], COLD = [-24.5, -21], RED = [214, 100, 99].map((v) => v / 255), KELVIN = 273.15;
+const MARKED = 0.1; // from this share of RED on, a cell counts as marked, as less can hardly be seen
+const between = (x, [a, b]) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+/** The brightness temperatures of a point in °C -> [red, green, blue, the share of RED]. drops: that at 3.9 micrometres, NaN when it is not known */
+export function nightColour(heat, drops) {
+  const grey = between(heat, [BLACK, WHITE_AT]), share = between(heat - drops, MARK) * between(heat, COLD) || 0;
+  return [...RED.map((v) => grey + (v - grey) * share), share];
+}
+
 /**
- * The light of the four bands in the lines from..to of an area, { red, green, blue, near } from readTile() -> { light, blue, red }, a byte per cell each:
- * the brightness of each cell and the colour of `fine` x `fine` of them, as the differences of blue and red from the brightness (YCbCr).
- * time: ms, the start of the scan. The light is divided by the height of the sun, and what the air adds and takes away is worked out for each place.
- * The red band is the only one of 0.5 km, so for Taiwan it gives the brightness within a cell of colour.
+ * The bands in the lines from..to of an area, { red, green, ... } from readTile() -> { light, blue, red }, a byte per cell each: the brightness of each cell and the colour of
+ * `fine` x `fine` of them, as the differences of blue and red from the brightness (YCbCr), with FLAG. marks: whether the night part could be marked. time: ms, the start of the scan.
+ * rooms holds the bands of bandsFor(), and can lack that of the drops. The sunlight is divided by the height of the sun, and what the air adds and takes away is worked out for each
+ * place. The red band is the only one of 0.5 km, so for Taiwan it gives the brightness within a cell of colour.
  */
 export function colours(rooms, name, { from, to }, time) {
-  const { c0, r0, nx, every, fine } = cells(name), w = nx / fine, h = (to - from) / fine, step = every * fine;
-  const out = { light: new Uint8Array(nx * (to - from)), blue: new Uint8Array(w * h).fill(SHADES + 1), red: new Uint8Array(w * h).fill(SHADES + 1) };
+  const { c0, r0, nx, every, fine } = cells(name), w = nx / fine, h = (to - from) / fine, step = every * fine, { heat, drops } = rooms, light = rooms.red && DAY_NAMES.map((b) => rooms[b].sum);
+  const out = { light: new Uint8Array(nx * (to - from)), blue: new Uint8Array(w * h).fill(SHADES + 1), red: new Uint8Array(w * h).fill(SHADES + 1), marks: !heat || !!drops };
+  const isNight = new Uint8Array(w * h), isMarked = new Uint8Array(w * h);
   // At the corners of blocks of EVERY cells: the height of the sun, then for each band what to multiply the light with and what to take off
-  const across = Math.ceil(w / EVERY) + 1, many = 1 + 2 * BAND_NAMES.length, down = BAND_NAMES.map((b) => backDown(BANDS[b].air));
+  const across = Math.ceil(w / EVERY) + 1, many = 1 + 2 * DAY_NAMES.length, down = DAY_NAMES.map((b) => backDown(BANDS[b].air));
   const corners = (j) => {
     const v = new Float64Array(across * many);
     for (let i = 0; i < across; i++) {
-      const at = placeAt(c0 - 0.5 + i * EVERY * step, r0 - 0.5 + from * every + j * EVERY * step), sun = sunAt(time + SCAN_MS, ...at), sat = satelliteFrom(...at), m = Math.max(sun[2], 0.03);
-      const side = Math.max(-1, Math.min(1, (sun[0] * sat[0] + sun[1] * sat[1]) / Math.sqrt((1 - sun[2] ** 2) * (1 - sat[2] ** 2) || 1)));
+      const at = placeAt(c0 - 0.5 + i * EVERY * step, r0 - 0.5 + from * every + j * EVERY * step), sun = sunAt(time + SCAN_MS, ...at);
       v[i * many] = sun[2];
-      BAND_NAMES.forEach((b, k) => {
+      if (!light) continue;
+      const sat = satelliteFrom(...at), m = Math.max(sun[2], 0.03), side = Math.max(-1, Math.min(1, (sun[0] * sat[0] + sun[1] * sat[1]) / Math.sqrt((1 - sun[2] ** 2) * (1 - sat[2] ** 2) || 1)));
+      DAY_NAMES.forEach((b, k) => {
         const [back, through] = air(m, sat[2], side, BANDS[b].air), clear = Math.exp(-BANDS[b].ozone * (1 / m + 1 / sat[2]));
         v[i * many + 1 + 2 * k] = 1 / (m * clear * through); v[i * many + 2 + 2 * k] = back / through;
       });
     }
     return v;
   };
-  const now = new Float64Array(many), unit = BAND_NAMES.map((b) => SCALE / rooms[b].points ** 2), light = BAND_NAMES.map((b) => rooms[b].sum), seen = new Float64Array(4), [R, G, B, N] = BAND_NAMES.map((_, k) => k);
+  const now = new Float64Array(many), unit = light && DAY_NAMES.map((b) => LIGHT / rooms[b].points ** 2), seen = new Float64Array(4), [R, G, B, N] = DAY_NAMES.map((_, k) => k);
+  const celsius = ({ sum, points }, k, { scale, offset }) => sum[k] / points ** 2 * scale + offset - KELVIN;
   let above, below = corners(0);
   for (let j = 0; j < h; j++) {
     const t = (j % EVERY + 0.5) / EVERY;
@@ -236,31 +268,42 @@ export function colours(rooms, name, { from, to }, time) {
     for (let i = 0; i < w; i++) {
       const p = Math.floor(i / EVERY) * many, s = (i % EVERY + 0.5) / EVERY, k = j * w + i, first = j * fine * nx + i * fine;
       for (let f = 0; f < many; f++) now[f] = (above[p + f] * (1 - s) + above[p + many + f] * s) * (1 - t) + (below[p + f] * (1 - s) + below[p + many + f] * s) * t;
-      const m = now[0], sunny = m > 0;
-      // The red light of the cells within this one, and their mean
-      let red = 0;
-      for (let y = 0; y < fine; y++) for (let x = 0; x < fine; x++) red += light[R][first + y * nx + x];
-      red /= fine * fine;
-      const known = red + light[G][k] + light[B][k] + light[N][k];
-      if (!sunny || Number.isNaN(known)) { for (let y = 0; y < fine; y++) for (let x = 0; x < fine; x++) out.light[first + y * nx + x] = Number.isNaN(known) ? NONE : DARK; continue; }
-
-      const high = Math.max(m, LEAST), dim = Math.min(1, m / 0.05), low = Math.min(1, Math.max(0, (m - LOW[0]) / (LOW[1] - LOW[0])));
-      const share = low * Math.min(1, Math.max(0, 1 - (red * unit[R] / high - BRIGHT[0]) / (BRIGHT[1] - BRIGHT[0])));      // of the correction
-      const ground = (b, sum) => { const v = sum * unit[b], x = v * now[1 + 2 * b] - now[2 + 2 * b]; return Math.max(0, (share * x / (1 + x * down[b]) * m / high + (1 - share) * v / high) * dim); };
-      for (const b of [G, B, N]) seen[b] = ground(b, light[b][k]);
-      const r = seen[R] = ground(R, red), g = (GREEN.green * seen[G] + GREEN.red * r + GREEN.near * seen[N]) * WHITE.green, b = seen[B] * WHITE.blue;
-      const [tr, tg, tb] = [tone(r), tone(g), tone(b)], y0 = 0.299 * tr + 0.587 * tg + 0.114 * tb, shade = (d) => SHADES + 1 + Math.max(-SHADES, Math.min(SHADES, Math.round(d * SHADE)));
-      out.blue[k] = shade((tb - y0) / 1.772); out.red[k] = shade((tr - y0) / 1.402);
-      for (let y = 0; y < fine; y++) for (let x = 0; x < fine; x++) {
-        const q = first + y * nx + x, f = fine === 1 ? 1 : Math.max(0.4, Math.min(2.5, (ground(R, light[R][q]) + 0.01) / (r + 0.01)));      // brighter or darker than the mean
-        out.light[q] = 2 + Math.round((0.299 * tone(r * f) + 0.587 * tone(g * f) + 0.114 * tone(b * f)) * LEVELS);
+      // The share of the day in this cell, and what there is of the night
+      const m = now[0], day = !light ? 0 : !heat ? 1 : between(m, DUSK), dark = 1 - day, z = heat && Math.floor(j * step / heat.points) * heat.wide + Math.floor(i * step / heat.points);
+      const night = dark && nightColour(celsius(heat, z, BANDS.heat), drops ? celsius(drops, z, BANDS.drops) : NaN), y1 = dark && brightness(night);
+      if (Number.isNaN(y1)) continue;
+      if (!day) {
+        const v = 1 + Math.round(y1 * LEVELS);
+        for (let y = 0; y < fine; y++) for (let x = 0; x < fine; x++) out.light[first + y * nx + x] = v;
+        out.blue[k] = shade((night[2] - y1) / 1.772); out.red[k] = shade((night[0] - y1) / 1.402);
+      } else {
+        // The red light of the cells within this one, and their mean
+        let red = 0;
+        for (let y = 0; y < fine; y++) for (let x = 0; x < fine; x++) red += light[R][first + y * nx + x];
+        red /= fine * fine;
+        if (Number.isNaN(red + light[G][k] + light[B][k] + light[N][k])) continue;
+        const high = Math.max(m, LEAST), low = between(m, LOW), share = low * (1 - between(red * unit[R] / high, BRIGHT));      // of the correction
+        const ground = (b, sum) => { const v = sum * unit[b], x = v * now[1 + 2 * b] - now[2 + 2 * b]; return Math.max(0, share * x / (1 + x * down[b]) * m / high + (1 - share) * v / high); };
+        for (const b of [G, B, N]) seen[b] = ground(b, light[b][k]);
+        const r = seen[R] = ground(R, red), g = (GREEN.green * seen[G] + GREEN.red * r + GREEN.near * seen[N]) * WHITE.green, b = seen[B] * WHITE.blue;
+        const [tr, tg, tb] = [tone(r), tone(g), tone(b)], y0 = brightness([tr, tg, tb]);
+        out.blue[k] = shade((day * (tb - y0) + (dark && dark * (night[2] - y1))) / 1.772); out.red[k] = shade((day * (tr - y0) + (dark && dark * (night[0] - y1))) / 1.402);
+        for (let y = 0; y < fine; y++) for (let x = 0; x < fine; x++) {
+          const q = first + y * nx + x, f = fine === 1 ? 1 : Math.max(0.4, Math.min(2.5, (ground(R, light[R][q]) + 0.01) / (r + 0.01)));      // brighter or darker than the mean
+          out.light[q] = 1 + Math.round((day * brightness([tone(r * f), tone(g * f), tone(b * f)]) + dark * y1) * LEVELS);
+        }
       }
+      if (day < 0.5) isNight[k] = FLAG;
+      if (dark && dark * night[3] >= MARKED) isMarked[k] = FLAG;
     }
   }
   // The bands do not meet to the point: beside small clouds, single cells of 1 km would be purple or green
-  if (fine > 1) { out.blue = softened(out.blue, w); out.red = softened(out.red, w); }
+  if (fine > 1 && light) { out.blue = softened(out.blue, w); out.red = softened(out.red, w); }
+  for (let k = 0; k < w * h; k++) { out.blue[k] |= isNight[k]; out.red[k] |= isMarked[k]; }
   return out;
 }
+const brightness = ([r, g, b]) => 0.299 * r + 0.587 * g + 0.114 * b;
+const shade = (d) => SHADES + 1 + Math.max(-SHADES, Math.min(SHADES, Math.round(d * SHADE)));
 
 /** Each cell with its eight neighbours, those beside it counting half and those at its corners a quarter; at the edge the cell itself stands for the missing ones */
 function softened(v, w) {
@@ -277,10 +320,10 @@ function softened(v, w) {
 const packed = async (parts, how) => new Uint8Array(await new Response(new Blob(parts).stream().pipeThrough(new CompressionStream(how))).arrayBuffer());
 
 /** Some lines of a picture, compressed for the storage, and back */
-export const keepLines = ({ light, blue, red }) => packed([light, blue, red], "deflate");
+export const keepLines = ({ light, blue, red, marks }) => packed([Uint8Array.of(+marks), light, blue, red], "deflate");
 export async function keptLines(bytes, name, { from, to }) {
-  const { nx, fine } = cells(name), b = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer()), n = nx * (to - from), m = n / fine ** 2;
-  return { light: b.subarray(0, n), blue: b.subarray(n, n + m), red: b.subarray(n + m) };
+  const { nx, fine } = cells(name), b = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer(), 1), n = nx * (to - from), m = n / fine ** 2;
+  return { light: b.subarray(0, n), blue: b.subarray(n, n + m), red: b.subarray(n + m), marks: !!new Uint8Array(b.buffer)[0] };
 }
 
 /** Each byte as its difference from the mean of those to the left and above, which takes less room */
@@ -293,12 +336,13 @@ function differences(v, wide) {
 /**
  * A picture as the page gets it, compressed: a line of JSON, { time, source, at, r, every, fine, down, nx, ny }, then a byte per cell for the brightness, and one per cell
  * of colour for the difference of blue, then the same for red, each as differences(). rows: all its lines from colours(), in the order of tileRows().
- * down: as in packArea(), counted in points of 2 km from the middle of the first cell. Without rows, the line has no nx, and dark tells whether the sun is down.
+ * down: as in packArea(), counted in points of 2 km from the middle of the first cell. marks is false in it when possible low cloud could not be marked.
+ * Without rows, as there is no whole scan of that time, the line has no nx.
  */
-export async function packTrue(time, name, rows, dark = false) {
+export async function packTrue(time, name, rows) {
   const { c0, r0, nx, ny, every, fine } = cells(name), { at, r } = TRUE_AREAS[name], half = (1 - every) / 2;
-  if (!rows) return packed([JSON.stringify({ time, at, r, every, dark }) + "\n"], "gzip");
+  if (!rows) return packed([JSON.stringify({ time, at, r, every }) + "\n"], "gzip");
   const whole = (part) => { if (rows.length === 1) return rows[0][part]; const v = new Uint8Array(rows.reduce((n, x) => n + x[part].length, 0)); let n = 0; for (const x of rows) { v.set(x[part], n); n += x[part].length; } return v; };
-  return packed([JSON.stringify({ time, source: "noaa", at, r, every, fine, down: [MID - c0 + half, MID - r0 + half], nx, ny }) + "\n",
+  return packed([JSON.stringify({ time, source: "noaa", at, r, every, fine, down: [MID - c0 + half, MID - r0 + half], nx, ny, ...(rows.every((x) => x.marks) ? {} : { marks: false }) }) + "\n",
     differences(whole("light"), nx), differences(whole("blue"), nx / fine), differences(whole("red"), nx / fine)], "gzip");
 }

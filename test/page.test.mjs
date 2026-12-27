@@ -2018,7 +2018,7 @@ test("clouds: the colours stand at the temperatures the scale gives, and nothing
 
 // ---------- True colour cloud picture on the research page ----------
 /** /api/clouds?look=colour as src/truecolour.js packs it: cell(lat, lon) gives the bytes of a place, [brightness, blue, red] */
-async function truePicture(area, time, cell = () => [100, 64, 64]) {
+async function truePicture(area, time, cell = () => [100, 64, 64], marks = true) {
   const { c0, r0, nx, every, fine } = cells(area), [mid, line] = straightDown, asked = new Map();
   // Places are worked out for blocks of about 8 km, by the flat map of the page around the middle of the area
   const { at: [lat0, lon0] } = TRUE_AREAS[area], [cx, cy] = gridPoint(lat0, lon0), [ex, ey] = gridPoint(lat0, lon0 + 1), [sx, sy] = gridPoint(lat0 + 1, lon0), a = ex - cx, b = sx - cx, c = ey - cy, d = sy - cy, det = a * d - b * c;
@@ -2026,10 +2026,10 @@ async function truePicture(area, time, cell = () => [100, 64, 64]) {
   assert.ok(mid > 0 && line > 0);
   return new Response(gunzipSync(await packTrue(time, area, tileRows(area).map(({ from, to }) => {
     const fill = (part, step) => { const w = nx / step, v = new Uint8Array(w * (to - from) / step); for (let k = 0; k < v.length; k++) v[k] = at(k % w * step, from + Math.floor(k / w) * step)[part]; return v; };
-    return { light: fill(0, 1), blue: fill(1, fine), red: fill(2, fine) };
+    return { light: fill(0, 1), blue: fill(1, fine), red: fill(2, fine), marks };
   }))));
 }
-const noTrue = async (area, time, dark) => new Response(gunzipSync(await packTrue(time, area, null, dark)));
+const noTrue = async (area, time) => new Response(gunzipSync(await packTrue(time, area, null)));
 /** Infrared pictures of every 10 minutes, and true colour ones from answer(clock, area, time), or an even grey one */
 const inColour = (answer = () => null, latest = () => LAB_NOW - 50 * 60e3) => async (area, time, look) => (look === "colour" ? (await answer(time.slice(11, 16), area, time)) || truePicture(area, time) : cloudPast(() => null, latest)(area, time));
 const colourAsked = (p) => cloudTimes(p).filter((x) => x.includes("look=colour")).map((x) => x.replace("&look=colour", ""));
@@ -2044,7 +2044,7 @@ test("true colour: only a tap shows it, of the same time; its colours are those 
   await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 全臺");
   assert.deepEqual([cloudOn(p), cloudSource(p), colourAsked(p)], [["全臺", "真實色"], "來源：NOAA、日本氣象廳", ["taiwan 11:20"]]);
   assert.deepEqual([p.$("cloudLeg").textContent, p.$("cloudMap").getAttribute("aria-label"), p.$("cloudMap").className], ["", "衛星雲圖，真實色，全臺，11:20 觀測", ""]);
-  const at = cloudColour(p, 270), want = ([light, blue, red]) => { const y = (light - 2) / 125 * 255, b = (blue - 64) / 110 * 255, r = (red - 64) / 110 * 255; return [y + 1.402 * r, y - .344 * b - .714 * r, y + 1.772 * b].map((v) => Math.max(0, Math.min(255, v))); };
+  const at = cloudColour(p, 270), want = ([light, blue, red]) => { const y = (light - 1) / 125 * 255, b = (blue - 64) / 110 * 255, r = (red - 64) / 110 * 255; return [y + 1.402 * r, y - .344 * b - .714 * r, y + 1.772 * b].map((v) => Math.max(0, Math.min(255, v))); };
   for (const [x, y, bytes] of [[0, 0, [60, 40, 110]], [-150, 0, [50, 60, 55]], [-150, 200, [50, 60, 55]], [150, 0, [25, 80, 58]], [150, -200, [25, 80, 58]]]) assert.ok(at(x, y).every((v, i) => Math.abs(v - [...want(bytes), 255][i]) <= 1.5), `${x}, ${y}: ${at(x, y)} for ${want(bytes)}`);
   // Outlines and names lie as on the radar map
   await allCounties(p);
@@ -2059,42 +2059,40 @@ test("true colour: only a tap shows it, of the same time; its colours are those 
   p.close();
 });
 
-test("true colour: at night it stays chosen and the map says why there is none; the arrows lead to the day and back", async () => {
-  const evening = () => tpe("2026-12-24T18:40"), p = await openClouds(inColour((clock, area, time) => (clock >= "17:30" ? noTrue(area, time, true) : null), () => tpe("2026-12-24T18:20")), { now: evening });
+test("true colour: at night it stays chosen, and a line tells what grey and red are; the arrows lead to the day and back", async () => {
+  // From 17:30 on infrared, of which a part is marked, but not at 17:40; at 17:50 it could not be
+  const night = (clock) => (lat, lon) => (clock !== "17:40" && lon > 121.5 ? [60, 53 + 128, 89 + 128] : [20, 64 + 128, 64]);
+  const evening = () => tpe("2026-12-24T18:40"), p = await openClouds(inColour((clock, area, time) => (clock >= "17:30" ? truePicture(area, time, clock === "17:50" ? () => [20, 64 + 128, 64] : night(clock), clock !== "17:50") : null), () => tpe("2026-12-24T18:20")), { now: evening });
   await p.until(() => /觀測/.test(cloudCap(p)));
   cloudPress(p, "全臺"); cloudPress(p, "真實色");
-  await p.until(() => cloudCap(p) === "18:20 約 20 分鐘前 / 全臺：夜間沒有陽光");
-  assert.deepEqual([cloudOn(p), cloudSource(p), p.$("cloudMap").className], [["全臺", "真實色"], "", ""]);
-  assert.ok(cloudWritten(p).includes("夜間沒有陽光，沒有真實色雲圖") && !p.clouds.some((c) => c[0] === "drawImage"));
-  assert.equal(p.$("cloudMap").getAttribute("aria-label"), "衛星雲圖，真實色，全臺，18:20，夜間沒有陽光");
+  await p.until(() => cloudCap(p) === "18:20 觀測 約 20 分鐘前 / 全臺。夜間是紅外光，紅色處可能有低雲或霧。");
+  assert.deepEqual([cloudOn(p), cloudSource(p), p.$("cloudMap").className, p.$("cloudLeg").textContent], [["全臺", "真實色"], "來源：NOAA、日本氣象廳", "", ""]);
+  // The highest bits do not change the colours: grey in the west, red in the east
+  const at = cloudColour(p, 270);
+  assert.deepEqual([at(-100, 0), at(200, 0).map((v) => Math.round(v / 10))], [[39, 39, 39, 255], [20, 9, 8, 26]]);
   await p.settle();
-  assert.deepEqual([cloudOn(p), cloudLines(p)[0]], [["全臺", "真實色"], "18:20 約 20 分鐘前"], "neither the look nor the time changes by itself");
-  for (let i = 0; i < 6; i++) p.$("cloudPrev").click();
-  await p.until(() => cloudCap(p) === "17:20 觀測 最新是 18:20 / 全臺");
-  assert.ok(p.clouds.some((c) => c[0] === "drawImage") && !cloudWritten(p).some((x) => /夜間/.test(x)));
-  p.$("cloudNext").click();
-  await p.until(() => cloudCap(p) === "17:30 最新是 18:20 / 全臺：夜間沒有陽光");
+  assert.deepEqual([cloudOn(p), cloudLines(p)[0]], [["全臺", "真實色"], "18:20 觀測 約 20 分鐘前"], "neither the look nor the time changes by itself");
+  for (const [clock, note] of [["17:50", "夜間是紅外光，這次無法標出低雲或霧。"], ["17:40", "夜間是紅外光。"], ["17:20", ""]]) {
+    while (!cloudCap(p).startsWith(clock)) { const before = cloudCap(p); p.$("cloudPrev").click(); await p.until(() => cloudCap(p) !== before && !/正在載入/.test(cloudCap(p))); }
+    assert.equal(cloudCap(p), `${clock} 觀測 最新是 18:20 / 全臺${note && `。${note}`}`);
+  }
   // The other looks have a picture of the same time
   cloudPress(p, "色調強化");
-  await p.until(() => /^17:30 觀測 最新是 18:20 \/ 全臺：最低亮溫/.test(cloudCap(p)));
+  await p.until(() => /^17:20 觀測 最新是 18:20 \/ 全臺：最低亮溫/.test(cloudCap(p)));
   assert.deepEqual(p.errors, []);
   p.close();
 });
 
-test("true colour: with the sun down in a part of the picture, a view that lies there says so, and a wider one calls the black part night", async () => {
+test("true colour: with the sun down in a part of the picture, only a view that shows it speaks of the night", async () => {
   // Night east of 121.5 E: 蘇澳 lies there, 中壢 does not
-  const p = await openClouds(inColour((clock, area, time) => truePicture(area, time, (lat, lon) => (lon > 121.5 ? [1, 64, 64] : [90, 64, 64]))));
+  const p = await openClouds(inColour((clock, area, time) => truePicture(area, time, (lat, lon) => (lon > 121.5 ? [20, 64 + 128, 64] : [90, 64, 64]))));
   await p.until(() => /觀測/.test(cloudCap(p)));
   await allCounties(p);
   cloudPress(p, "真實色");
-  await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 東亞。黑色是夜間。");
-  assert.deepEqual([cloudColour(p, 1640)(1000, 0), cloudColour(p, 1640)(-1000, 0)[0] > 100], [[0, 0, 0, 255], true]);
+  await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 東亞。夜間是紅外光。");
   cloudPress(p, "蘇澳");
   await p.until(() => /夜間/.test(cloudCap(p)) && /蘇澳/.test(cloudCap(p)));
-  assert.match(cloudCap(p), /^11:20 約 50 分鐘前 \/ 蘇澳鎮 \d+×\d+ 公里：夜間沒有陽光$/);
-  const texts = p.clouds.filter((c) => c[0] === "fillText"), said = texts.find((c) => c[1] === "夜間沒有陽光，沒有真實色雲圖"), size = p.$("cloudMap").width;
-  assert.ok(said && said[3] < size / 3 && texts.length > 3, "above the middle, where the pin or the township is");
-  assert.deepEqual(texts.filter((c) => c !== said && Math.abs(c[3] - said[3]) < 25 && Math.abs(c[2] - said[2]) < 110).map((c) => c[1]), [], "no name lies under it");
+  assert.match(cloudCap(p), /^11:20 觀測 約 50 分鐘前 \/ 蘇澳鎮 \d+×\d+ 公里。夜間是紅外光。$/);
   cloudPress(p, "中壢");
   assert.match(cloudCap(p), /^11:20 觀測 約 50 分鐘前 \/ 中壢區 \d+×\d+ 公里$/);
   assert.deepEqual(p.errors, []);
@@ -2103,7 +2101,7 @@ test("true colour: with the sun down in a part of the picture, a view that lies 
 
 test("true colour: a time that NOAA does not have is told, and a failure only asks again on a tap", async () => {
   let down = true;
-  const p = await openClouds(inColour((clock, area, time) => (clock === "11:20" && down ? Response.json({ error: "測試" }, { status: 502 }) : clock === "11:10" ? noTrue(area, time, false) : null)));
+  const p = await openClouds(inColour((clock, area, time) => (clock === "11:20" && down ? Response.json({ error: "測試" }, { status: 502 }) : clock === "11:10" ? noTrue(area, time) : null)));
   await p.until(() => /觀測/.test(cloudCap(p)));
   cloudPress(p, "全臺"); cloudPress(p, "真實色");
   await p.until(() => cloudCap(p) === "11:20 暫時抓不到，請按 ↻ 再試 / 全臺");
@@ -2112,6 +2110,14 @@ test("true colour: a time that NOAA does not have is told, and a failure only as
   p.$("cloudPrev").click();
   await p.until(() => cloudCap(p) === "11:10 最新是 11:20 / 全臺：沒有真實色雲圖");
   assert.ok(cloudWritten(p).includes("NOAA 沒有這個時間的資料"));
+  // The words stand above the middle, where the pin or the township is, and no name lies under them
+  await allCounties(p);
+  cloudPress(p, "蘇澳");
+  await p.until(() => /蘇澳/.test(cloudCap(p)));
+  const texts = p.clouds.filter((c) => c[0] === "fillText"), said = texts.find((c) => c[1] === "NOAA 沒有這個時間的資料");
+  assert.ok(said && said[3] < p.$("cloudMap").width / 3 && texts.length > 3);
+  assert.deepEqual(texts.filter((c) => c !== said && Math.abs(c[3] - said[3]) < 25 && Math.abs(c[2] - said[2]) < 110).map((c) => c[1]), []);
+  cloudPress(p, "全臺");
   down = false;
   p.$("labAgain").click();
   await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 全臺");

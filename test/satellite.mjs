@@ -22,6 +22,8 @@ export function satellite({ time, value, set = [], name = "temp_10_4um_nom", sca
 
 const SIDE = 550, TILES = { 7: [1, 1], 8: [2, 1], 9: [3, 1], 10: [4, 1], 16: [1, 2], 17: [2, 2], 18: [3, 2], 19: [4, 2], 26: [1, 3], 27: [2, 3], 28: [3, 3], 29: [4, 3], 36: [1, 4], 37: [2, 4], 38: [3, 4], 39: [4, 4] };
 const PRODUCT = "HFD-020-B12-M1C13", NO_DATA = 64460; // as in the points beside the globe
+/** The infrared at 3.9 micrometres, which has a scale and an offset of its own */
+export const DROPS = "HFD-020-B14-M1C07";
 
 /** An attribute as in the file: the lengths of name, type and shape, then the three and the value, each filled up to 8 bytes; value: a decimal, a BigInt or a text */
 function h5(name, value) {
@@ -38,17 +40,18 @@ const pieces = new Map(); // value -> { tile: its packed values }, because packi
  * A tile of the scan at `time` (ms). value(column, line): °C at a point of the full disk, null without data.
  * The rest differs from a good file: product, start: of the scan, scale, points: how many are packed, entries: of the index.
  */
-export function tile(n, { time, value, product = PRODUCT, start, scale = 0.064208984375, points = SIDE * SIDE, entries = 1 }) {
+export function tile(n, { time, value, product = PRODUCT, start, scale, points = SIDE * SIDE, entries = 1 }) {
+  const [unit, offset] = product === DROPS ? [0.0184326171875, 99] : [0.064208984375, 69];
   const [x, y] = TILES[n].map((i) => i * SIDE), kept = pieces.get(value) || {}, d = new Date(time);
   pieces.set(value, kept);
-  const piece = kept[`${n} ${points}`] ||= (() => {
+  const piece = kept[`${product} ${n} ${points}`] ||= (() => {
     const v = Buffer.alloc(points * 2);
-    for (let k = 0; k < points; k++) { const t = value(x + k % SIDE, y + Math.floor(k / SIDE)), q = t == null ? NO_DATA : Math.round((t + 273.15 - 69) / 0.064208984375); v[k] = q & 255; v[points + k] = q >> 8; }
+    for (let k = 0; k < points; k++) { const t = value(x + k % SIDE, y + Math.floor(k / SIDE)), q = t == null ? NO_DATA : Math.round((t + 273.15 - offset) / unit); v[k] = q & 255; v[points + k] = q >> 8; }
     return deflateSync(v, { level: 1 });
   })();
   const day = Math.floor((time - Date.UTC(d.getUTCFullYear(), 0, 1)) / 864e5) + 1, scan = start || `${d.getUTCFullYear()}${String(day).padStart(3, "0")}${d.toISOString().slice(11, 19).replaceAll(":", "")}`;
   // The axes have a scale and an offset of their own, before those of the values
-  const front = Buffer.concat([h5("add_offset", 153719.9), h5("scale_factor", -55.9)]), index = Buffer.alloc(96), after = Buffer.concat([h5("add_offset", 69), h5("scale_factor", scale)]);
+  const front = Buffer.concat([h5("add_offset", 153719.9), h5("scale_factor", -55.9)]), index = Buffer.alloc(96), after = Buffer.concat([h5("add_offset", offset), h5("scale_factor", scale ?? unit)]);
   index.write("TREE"); index[4] = 1; index.writeUInt16LE(entries, 6); index.fill(255, 8, 24);
   index.writeUInt32LE(piece.length, 24); index.writeBigUInt64LE(BigInt(front.length + index.length + after.length), 56);
   return new Uint8Array(Buffer.concat([front, index, after, piece, h5("tile_row_offset", BigInt(y)), h5("tile_column_offset", BigInt(x)), h5("start_date_time", scan), h5("product_name", product)]));
@@ -92,12 +95,12 @@ export const tileNames = (time, without = [], product = PRODUCT) => Object.keys(
 });
 export const tileList = (names) => `<?xml version="1.0"?><ListBucketResult><KeyCount>${names.length}</KeyCount>${names.map((n) => `<Contents><Key>${n}</Key><Size>300000</Size></Contents>`).join("")}</ListBucketResult>`;
 
-/** NOAA's bucket with whole scans at `times` and incomplete ones at `partial` -> its answer (text or bytes) to a request, null for a file it does not have. value: as for tile(); light: as for lightTile(). */
-export function bucket({ times, partial = [], value, light }) {
+/** NOAA's bucket with whole scans at `times` and incomplete ones at `partial` -> its answer (text or bytes) to a request, null for a file it does not have. value: as for tile(); drops: the same at 3.9 micrometres; light: as for lightTile(). */
+export function bucket({ times, partial = [], value, drops, light }) {
   return (url) => {
-    const prefix = url.searchParams.get("prefix"), [, product, n] = /OR_(HFD-\d+-B\d+-M1C\d+)-T(\d+)?/.exec(decodeURIComponent(prefix || url.pathname)), known = product === PRODUCT ? value : light && BANDS[product];
+    const prefix = url.searchParams.get("prefix"), [, product, n] = /OR_(HFD-\d+-B\d+-M1C\d+)-T(\d+)?/.exec(decodeURIComponent(prefix || url.pathname)), warmth = { [PRODUCT]: value, [DROPS]: drops }, known = product in warmth ? warmth[product] : light && BANDS[product];
     if (prefix) return tileList(known ? [...times.flatMap((t) => tileNames(t, [], product)), ...partial.flatMap((t) => tileNames(t, [27], product))].filter((n) => n.startsWith(prefix)) : []);
     const name = decodeURIComponent(url.pathname.slice(1)), time = known && [...times, ...partial].find((t) => tileNames(t, [], product).includes(name));
-    return !time ? null : product === PRODUCT ? tile(+n, { time, value }) : lightTile(product, +n, { time, light });
+    return !time ? null : product in warmth ? tile(+n, { time, value: known, product }) : lightTile(product, +n, { time, light });
   };
 }

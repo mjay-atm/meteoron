@@ -1,4 +1,4 @@
-// True colour cloud picture: the places and the sun, unpacking NOAA's tiles while they arrive, the colours, and handing the picture out through /api/clouds?look=colour
+// True colour cloud picture: the places and the sun, unpacking NOAA's tiles while they arrive, the colours of day and night, and handing the picture out through /api/clouds?look=colour
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mock, test } from "node:test";
@@ -7,10 +7,10 @@ import worker from "../src/index.js";
 import { _resetForTests } from "../src/api.js";
 import { gridPoint, halfSides } from "../src/clouds.js";
 import { RainForecast } from "../src/rain.js";
-import { BAND_NAMES, TRUE_AREAS, air, backDown, bandFiles, bandPath, cells, colours, keepLines, keptLines, packTrue, placeAt, readTile, room, sunAt, sunUp, tileRows } from "../src/truecolour.js";
-import { bucket, lightTile, tileList, tileNames } from "./satellite.mjs";
+import { BAND_NAMES, TRUE_AREAS, air, backDown, bandFiles, bandPath, bandsFor, cells, colours, keepLines, keptLines, nightColour, packTrue, placeAt, readTile, room, sunAt, tileRows } from "../src/truecolour.js";
+import { DROPS, bucket, lightTile, tile, tileList, tileNames } from "./satellite.mjs";
 
-const DEG = Math.PI / 180, NOON = Date.UTC(2026, 11, 18, 5, 10), PRODUCT = { red: "HFD-005-B11-M1C03", green: "HFD-010-B11-M1C02", blue: "HFD-010-B11-M1C01", near: "HFD-010-B11-M1C04" };
+const DEG = Math.PI / 180, NOON = Date.UTC(2026, 11, 18, 5, 10), PRODUCT = { red: "HFD-005-B11-M1C03", green: "HFD-010-B11-M1C02", blue: "HFD-010-B11-M1C01", near: "HFD-010-B11-M1C04", heat: "HFD-020-B12-M1C13", drops: DROPS };
 /** Bytes in small parts, as they arrive over a network */
 const stream = (bytes, size = 50001) => { let at = 0; return new ReadableStream({ pull(c) { if (at >= bytes.length) return c.close(); c.enqueue(bytes.subarray(at, at += size)); } }); };
 /** The picture as the page undoes it: { ...head, light, blue, red } */
@@ -22,8 +22,8 @@ function unpack(bytes) {
   assert.equal(v.length, n + 2 * m);
   return { ...d, light: undo(v.subarray(0, n), nx), blue: undo(v.subarray(n, n + m), nx / fine), red: undo(v.subarray(n + m), nx / fine) };
 }
-/** The colour of a cell, [r, g, b] from 0 to 255 */
-const rgb = ({ light, blue, red }, nx, fine, i, j) => { const y = (light[j * nx + i] - 2) / 125, k = Math.floor(j / fine) * nx / fine + Math.floor(i / fine), b = (blue[k] - 64) / 110, r = (red[k] - 64) / 110; return [y + 1.402 * r, y - 0.344 * b - 0.714 * r, y + 1.772 * b].map((v) => Math.round(v * 255)); };
+/** The colour of a cell, [r, g, b] from 0 to 255; the highest bit of its two colour bytes tells something else, see FLAG */
+const rgb = ({ light, blue, red }, nx, fine, i, j) => { const y = (light[j * nx + i] - 1) / 125, k = Math.floor(j / fine) * nx / fine + Math.floor(i / fine), b = ((blue[k] & 127) - 64) / 110, r = ((red[k] & 127) - 64) / 110; return [y + 1.402 * r, y - 0.344 * b - 0.714 * r, y + 1.772 * b].map((v) => Math.round(v * 255)); };
 
 test("true colour: a point of the disk and its place on the earth lead to each other", () => {
   for (const [lat, lon] of [[24.1, 120.35], [10.2, 107], [39.8, 139], [0, 140.7], [-20, 160]]) {
@@ -38,8 +38,10 @@ test("true colour: the sun stands where an astronomy library has it, and the hou
     const [east, north, up] = sunAt(Date.parse(time), lat, lon);
     assert.ok(Math.abs(Math.asin(up) / DEG - height) < 0.03 && Math.abs(((Math.atan2(east, north) / DEG + 360) % 360) - way) < 0.5, time);
   }
-  const hours = (name) => { const day = Array.from({ length: 144 }, (_, i) => Date.parse("2026-12-27T00:00+08:00") + i * 600e3).filter((t) => sunUp(name, t)); return [day[0], day.at(-1)].map((t) => new Date(t + 8 * 3600e3).toISOString().slice(11, 16)); };
-  assert.deepEqual([hours("taiwan"), hours("asia")], [["06:20", "17:20"], ["05:00", "18:30"]]);
+  // Which bands are read: the sunlight while the sun is up anywhere in the area, the infrared while it is down or low
+  const hours = (name, band) => { const day = Array.from({ length: 144 }, (_, i) => Date.parse("2026-12-27T00:00+08:00") + i * 600e3), at = day.map((t) => tileRows(name).some((row) => bandsFor(name, row, t).includes(band))), clock = (i) => new Date(day[i] + 8 * 3600e3).toISOString().slice(11, 16); return at.flatMap((x, i) => (i && x !== at[i - 1] ? [clock(i)] : [])); };
+  assert.deepEqual([hours("taiwan", "red"), hours("asia", "red")], [["06:20", "17:30"], ["05:00", "18:40"]]);
+  assert.deepEqual(["heat", "drops"].map((b) => [hours("taiwan", b), hours("asia", b)]), [0, 1].map(() => [["07:50", "16:20"], ["10:50", "14:30"]]));
 });
 
 test("true colour: the air's own light and what it lets through are those of the published formulas", () => {
@@ -97,6 +99,21 @@ test("NOAA's visible light: each point is added to its cell while the file arriv
   assert.deepEqual([to.sum[k(1098, 1300)], to.sum[k(1650, 1300)]], [0, 0], "nothing outside the tile");
 });
 
+test("NOAA's infrared: the temperatures at 10.4 and 3.9 micrometres come out of their own scales, also for cells of several points", async () => {
+  const warmth = (c, r) => (Math.hypot(c - 1700, r - 1500) < 3 ? null : ((c * 7 + r * 13) % 90) - 70), scales = { heat: [0.064208984375, 69], drops: [0.0184326171875, 99] };
+  for (const band of ["heat", "drops"]) for (const [name, line] of [["taiwan", 0], ["asia", 1]]) {
+    const row = tileRows(name)[line], { c0, r0 } = cells(name), to = room(band, name, row), n = to.points, [unit, offset] = scales[band];
+    assert.equal(n, name === "asia" ? 2 : 1);
+    for (const k of row.tiles) await readTile(stream(tile(k, { time: NOON, value: warmth, product: PRODUCT[band] })), NOON, k, to);
+    let wrong = 0, none = 0;
+    for (let j = 0; j < to.high; j++) for (let i = 0; i < to.wide; i++) {
+      const all = Array.from({ length: n * n }, (_, k) => warmth(c0 + i * n + k % n, r0 + (row.from + j) * n + Math.floor(k / n))), got = to.sum[j * to.wide + i] / n ** 2 * unit + offset - 273.15;
+      if (all.includes(null)) { none++; if (!Number.isNaN(got)) wrong++; } else if (!(Math.abs(got - all.reduce((a, b) => a + b) / n ** 2) < 0.04)) wrong++;
+    }
+    assert.deepEqual([wrong, none > 5], [0, true], `${band} ${name}`);
+  }
+});
+
 test("NOAA's visible light: a tile that is not as expected is refused, also one that breaks off", async () => {
   const light = () => 0.3, good = { time: NOON, light }, read = (product, bytes) => readTile(stream(bytes), NOON, 17, room(product === PRODUCT.red ? "red" : "blue", "taiwan", tileRows("taiwan")[0]));
   for (const product of [PRODUCT.red, PRODUCT.blue]) {
@@ -104,6 +121,12 @@ test("NOAA's visible light: a tile that is not as expected is refused, also one 
     for (const more of [{ name: PRODUCT.green }, { start: "2026352052000" }, { left: 0 }, { scale: 0.001 }, { points: 1000 }, { entries: 3 }]) await assert.rejects(read(product, lightTile(product, 17, { ...good, ...more })), /unexpected satellite tile/, JSON.stringify(more));
     const whole = lightTile(product, 17, good);
     for (const part of [0.0001, 0.3, 0.9]) await assert.rejects(read(product, whole.subarray(0, Math.floor(whole.length * part))), /satellite tile|terminated|unexpected end|incomplete/i, `${part}`);
+  }
+  for (const [band, other] of [["heat", "drops"], ["drops", "heat"]]) {
+    const right = { time: NOON, value: () => 5, product: PRODUCT[band] }, into = (more, n = 17) => readTile(stream(tile(n, { ...right, ...more })), NOON, 17, room(band, "taiwan", tileRows("taiwan")[0]));
+    await into({});
+    for (const more of [{ product: PRODUCT[other] }, { start: "2026352052000" }, { scale: 0.05 }, { points: 1000 }, { entries: 4 }]) await assert.rejects(into(more), /unexpected satellite tile/, `${band} ${JSON.stringify(more)}`);
+    await assert.rejects(into({}, 18), /unexpected satellite tile/, "another tile");
   }
 });
 
@@ -115,9 +138,11 @@ test("NOAA's list: the tiles of a band that some lines need, and nothing while o
   assert.equal(bandFiles("blue", tileList(names), [17, 18]), null, "another band");
 });
 
-/** The colours of Taiwan at a time with light(band, i, j) in the cell of colour i, j (1 km) */
-function paint(time, light) {
-  const [row] = tileRows("taiwan"), rooms = Object.fromEntries(BAND_NAMES.map((b) => { const to = room(b, "taiwan", row), f = b === "red" ? 2 : 1; for (let k = 0; k < to.sum.length; k++) to.sum[k] = light(b, Math.floor(k % to.wide / f), Math.floor(k / to.wide / f), k % to.wide, Math.floor(k / to.wide)) * 2048; return [b, to]; }));
+const DAY = BAND_NAMES.slice(0, 4);
+/** The colours of Taiwan at a time with light(band, i, j) in the cell of colour i, j (1 km); warmth: the same in °C for the two infrared bands in the points of 2 km, or none of them */
+function paint(time, light, warmth = {}) {
+  const [row] = tileRows("taiwan"), rooms = Object.fromEntries((light ? DAY : []).map((b) => { const to = room(b, "taiwan", row), f = b === "red" ? 2 : 1; for (let k = 0; k < to.sum.length; k++) to.sum[k] = light(b, Math.floor(k % to.wide / f), Math.floor(k / to.wide / f), k % to.wide, Math.floor(k / to.wide)) * 2048; return [b, to]; }));
+  for (const [b, t] of Object.entries(warmth)) { rooms[b] = room(b, "taiwan", row); rooms[b].sum.forEach((_, k, v) => { v[k] = (t(k % rooms[b].wide, Math.floor(k / rooms[b].wide)) + 273.15 - { heat: 69, drops: 99 }[b]) / { heat: 0.064208984375, drops: 0.0184326171875 }[b]; }); }
   return colours(rooms, "taiwan", row, time);
 }
 
@@ -133,28 +158,59 @@ test("true colour: sea, forest, plain and cloud look as another satellite with a
   }
 });
 
-test("true colour: the red band gives the detail within a cell of colour; without data 0, without sun 1, and it gets darker towards the night", () => {
+test("true colour: the red band gives the detail within a cell of colour, and cells without data are 0", () => {
   const { nx, ny } = cells("taiwan"), day = paint(NOON, (b, i, j, x, y) => (i === 5 && b === "blue" ? NaN : b === "red" && i === 300 && j === 300 ? (x % 2 ? 0.3 : 0.1) : 0.2));
-  assert.deepEqual([[...day.light.subarray(8, 14)].map((v) => v > 1), [0, 1].map((x) => day.light[600 * nx + 600 + x] - day.light[600 * nx + 604] > 0)], [[true, true, false, false, true, true], [false, true]]);
+  assert.deepEqual([[...day.light.subarray(8, 14)].map((v) => v > 0), [0, 1].map((x) => day.light[600 * nx + 600 + x] - day.light[600 * nx + 604] > 0)], [[true, true, false, false, true, true], [false, true]]);
   assert.equal(day.light.filter((v) => v === 0).length, 2 * ny, "only the cells without data");
   assert.ok(new Set(day.light.subarray(nx * 700 + 800, nx * 700 + 816)).size <= 2, "an even area stays even");
-  // Sunset from the east: 17:10 on 2026-12-18
-  const dusk = paint(Date.UTC(2026, 11, 18, 9, 0), () => 0.02), line = [...dusk.light.subarray(nx * 500, nx * 501)], edge = line.indexOf(1);
-  assert.ok(edge > 100 && line.slice(edge).every((v) => v === 1) && line.slice(0, edge).every((v) => v > 1), "the night begins at one place");
-  assert.ok(line[edge - 1] < 8 && line[edge - 60] > line[edge - 20] && line[edge - 20] > line[edge - 1], "fading, without an edge");
-  assert.ok(paint(Date.UTC(2026, 11, 18, 12, 0), () => 0).light.every((v) => v === 1));
+  assert.ok(day.marks && [day.blue, day.red].every((v) => v.every((x) => x < 128)), "nothing of the night");
+});
+
+test("true colour: at night, grey and red are as in CWA's true colour picture", () => {
+  // Medians read off CWA's picture of East Asia of 2026-12-27 20:00, beside the temperatures of the same scan: 10.4 micrometres, how much colder 3.9 is, colour
+  for (const [heat, colder, seen] of [[8, .1, [19, 19, 19]], [0, -.1, [38, 38, 38]], [-9.9, -.1, [61, 61, 61]], [-19.9, -.1, [84, 84, 84]], [-27.9, -.4, [102, 102, 102]],
+    [8.1, 2.6, [71, 41, 41]], [2, 2, [59, 43, 42]], [2.1, 3.2, [114, 62, 62]], [.2, 4.5, [176, 85, 85]], [-2.3, 5.6, [213, 99, 98]], [-17.7, 5, [201, 98, 96]], [-27.4, 2.9, [104, 104, 104]]]) {
+    const [r, g, b, share] = nightColour(heat, heat - colder);
+    assert.ok([r, g, b].every((v, i) => Math.abs(v * 255 - seen[i]) <= 6), `${heat} °C, ${colder} colder: ${[r, g, b].map((v) => Math.round(v * 255))} for ${seen}`);
+    assert.equal(share > 0, seen[0] > seen[1] + 5);
+  }
+  assert.deepEqual([nightColour(30, 30), nightColour(-110, -100), nightColour(0, NaN).map((v) => +v.toFixed(3))], [[0, 0, 0, 0], [1, 1, 1, 0], [0.151, 0.151, 0.151, 0]], "black, white, and grey alone without the 3.9 micrometres");
+  assert.ok(nightColour(NaN, 5).slice(0, 3).every(Number.isNaN));
+});
+
+test("true colour: the night picture is made without sunlight, its marked cells are told, and it turns into that of the day by and by", () => {
+  const { nx } = cells("taiwan"), wide = nx / 2, NIGHT = Date.UTC(2026, 11, 18, 12, 0), fog = (i) => (i >= 100 && i < 200 ? 4 : 0);
+  // Cloud at 2 °C, in a part of it 4 degrees colder at 3.9 micrometres
+  const night = paint(NIGHT, null, { heat: (i, j) => (i === 5 ? NaN : 2), drops: (i, j) => 2 - fog(i) });
+  const at = (out, x, y = 300) => [rgb(out, nx, 2, x * 4 + 1, y), out.blue[y / 2 * wide + x * 2] > 127, out.red[y / 2 * wide + x * 2] > 127];
+  assert.deepEqual([at(night, 50), at(night, 250), night.marks], [[[35, 35, 35], true, false], [[35, 35, 35], true, false], true]);
+  const [[r, g, b], ...flags] = at(night, 150);
+  assert.ok(Math.abs(r - 147) < 4 && Math.abs(g - 75) < 4 && Math.abs(b - 75) < 4 && flags.every(Boolean), `${r} ${g} ${b}`);
+  assert.equal(night.light.filter((v) => !v).length / (night.light.length / nx), 4, "without a temperature there is no picture");
+  const grey = paint(NIGHT, null, { heat: () => 2 });
+  assert.deepEqual([at(grey, 150), grey.marks, grey.red.some((v) => v > 127)], [[[35, 35, 35], true, false], false, false], "without the 3.9 micrometres nothing is marked, and that is told");
+  // Sunset from the east at 16:50 on 2026-12-18: a white cloud by day, red at night
+  const dusk = paint(Date.UTC(2026, 11, 18, 8, 50), () => 0.06, { heat: () => 2, drops: () => -3 }), line = Array.from({ length: 300 }, (_, i) => at(dusk, i + 5)), red = line.map(([[r, g]]) => r - g);
+  assert.ok(line[0][0][1] > line.at(-1)[0][1] + 20 && red.at(-1) > 80 && red[0] < red.at(-1) - 50, `${line[0]} to ${line.at(-1)}`);
+  assert.ok(line.every((c, i) => !i || c[0].every((v, k) => Math.abs(v - line[i - 1][0][k]) <= 4)), "without an edge");
+  const first = line.findIndex((c) => c[1]);
+  assert.ok(first > 0 && line.slice(first).every((c) => c[1]), "the night begins at one place");
+  // The day does not change with the infrared
+  assert.deepEqual(paint(NOON, () => 0.2, { heat: () => 2, drops: () => -3 }), paint(NOON, () => 0.2));
 });
 
 test("true colour: lines kept in the storage come back as they were, and the picture is put together in their order", async () => {
-  const rows = tileRows("asia"), { nx, ny, fine } = cells("asia"), made = rows.map(({ from, to }, k) => { const n = nx * (to - from), fill = (add) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + k * 31 + add) % 120); return { light: fill(0), blue: fill(1), red: fill(2) }; });
+  const rows = tileRows("asia"), { nx, ny, fine } = cells("asia"), made = rows.map(({ from, to }, k) => { const n = nx * (to - from), fill = (add) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + k * 31 + add) % 120); return { light: fill(0), blue: fill(1), red: fill(2), marks: true }; });
   const back = await Promise.all(made.map(async (m, i) => keptLines(await keepLines(m), "asia", rows[i]))), d = unpack(await packTrue("2026-12-18T13:10:00+08:00", "asia", back));
   assert.deepEqual([d.time, d.source, d.nx, d.ny, d.fine], ["2026-12-18T13:10:00+08:00", "noaa", nx, ny, fine]);
+  assert.deepEqual([back.map((x) => x.marks), (await keptLines(await keepLines({ ...made[0], marks: false }), "asia", rows[0])).marks], [[true, true, true, true], false]);
   for (const part of ["light", "blue", "red"]) assert.equal(Buffer.compare(Buffer.from(d[part]), Buffer.concat(made.map((m) => m[part]))), 0, part);
   // The point straight below the satellite, counted from the middle of the first cell
   for (const name of ["asia", "taiwan"]) {
-    const { c0, r0, every } = cells(name), whole = tileRows(name).map(({ from, to }) => { const n = cells(name).nx * (to - from), m = n / cells(name).fine ** 2; return { light: new Uint8Array(n), blue: new Uint8Array(m), red: new Uint8Array(m) }; });
-    const { down } = unpack(await packTrue("x", name, whole)), [x, y] = gridPoint(0, 140.7);
+    const { c0, r0, every } = cells(name), whole = tileRows(name).map(({ from, to }) => { const n = cells(name).nx * (to - from), m = n / cells(name).fine ** 2; return { light: new Uint8Array(n), blue: new Uint8Array(m), red: new Uint8Array(m), marks: name === "asia" }; });
+    const { down, marks } = unpack(await packTrue("x", name, whole)), [x, y] = gridPoint(0, 140.7);
     assert.deepEqual(down, [x - (c0 - 0.5 + every / 2), y - (r0 - 0.5 + every / 2)], name);
+    assert.equal(marks, name === "asia" ? undefined : false);
   }
 });
 
@@ -194,14 +250,14 @@ test("/api/clouds?look=colour: Taiwan in one step and East Asia tile row by tile
   assert.deepEqual([res.status, res.headers.get("Content-Encoding")], [200, "gzip"]);
   const d = unpack(await res.arrayBuffer());
   assert.deepEqual([d.time, d.source, d.at, d.r, d.every, d.fine], ["2026-12-26T12:20:00+08:00", "noaa", [24.1, 120.35], 290, 0.25, 2]);
-  assert.ok(d.light.every((v) => v > 1));
+  assert.ok(d.light.every((v) => v > 0));
   assert.deepEqual([S.steps(), S.asked.filter((a) => a === "list").length, S.asked.filter((a) => a !== "list").sort()], [1, 4, [17, 17, 17, 17, 18, 18, 18, 18]]);
   S.asked.length = 0; S.restart();
   assert.deepEqual([(await S.see("taiwan", "12:20")).time, S.asked], [d.time, []], "kept in the storage");
   S.steps();
   // Two visitors at once: each tile is read once
   const [a, b] = await Promise.all([S.see("asia", "12:20"), S.see("asia", "12:20")]);
-  assert.ok(a.light.every((v) => v > 1) && a.light.length === b.light.length);
+  assert.ok(a.light.every((v) => v > 0) && a.light.length === b.light.length);
   assert.deepEqual([S.asked.filter((x) => x === "list").length, S.asked.filter((x) => x !== "list").length], [16, 64]);
   assert.ok(S.most <= 6, "as many as Cloudflare lets one request have open");
   assert.deepEqual([...S.saved.keys()].map((k) => k.slice(32)).sort(), ["colour-asia", "colour-taiwan"], "the lines are deleted once the picture is whole");
@@ -220,14 +276,25 @@ test("/api/clouds?look=colour: two pictures asked for at once are read one after
   assert.ok(both.every((d) => d.nx) && S.most <= 6, `${S.most} files at a time`);
 });
 
-test("/api/clouds?look=colour: at night it says so without asking NOAA; a missing scan is told apart from that and asked for again", async (t) => {
-  const S = setup(t, "23:35", null);
-  S.noaa = bucket({ times: [S.at("12:20")], partial: [S.at("12:30")], light: GREY });
-  for (const [area, clock] of [["taiwan", "22:20"], ["asia", "22:40"], ["taiwan", "18:00"]]) assert.deepEqual(await S.see(area, clock), { time: `2026-12-26T${clock}:00+08:00`, ...pick(TRUE_AREAS[area]), dark: true, size: 0 }, `${area} ${clock}`);
-  assert.deepEqual(S.asked, []);
-  for (const again of [1, 2]) { S.asked.length = 0; assert.deepEqual([await S.see("asia", "10:40"), S.asked], [{ time: "2026-12-26T10:40:00+08:00", ...pick(TRUE_AREAS.asia), dark: false, size: 0 }, ["list", "list", "list", "list"]], `${again}`); }
-  assert.equal((await S.see("asia", "12:30")).dark, false, "not whole: the third row lacks a tile");
-  assert.ok((await S.see("taiwan", "12:30")).nx, "which Taiwan does not need");
+test("/api/clouds?look=colour: at night it is made of the infrared alone, and also without the 3.9 micrometres; a missing scan is told and asked for again", async (t) => {
+  const S = setup(t, "23:35", null), warm = { value: () => 2, drops: () => -2 };
+  S.noaa = bucket({ times: [S.at("22:20"), S.at("16:50")], partial: [S.at("22:30")], light: GREY, ...warm });
+  const night = await S.see("asia", "22:20");
+  assert.deepEqual([S.asked.filter((x) => x === "list").length, S.asked.filter((x) => x !== "list").length, S.steps(), night.marks], [8, 32, 4, undefined]);
+  assert.ok(night.light.every(Boolean) && night.blue.every((v) => v > 127) && night.red.every((v) => v > 127), "all of it night, and marked");
+  // At dusk all six bands are read
+  S.asked.length = 0;
+  const dusk = await S.see("taiwan", "16:50");
+  assert.deepEqual([S.asked.filter((x) => x === "list").length, S.asked.filter((x) => x !== "list").length], [6, 12]);
+  assert.ok(dusk.light.every(Boolean) && dusk.blue.some((v) => v > 127) && dusk.blue.some((v) => v < 128));
+  for (const again of [1, 2]) { S.asked.length = 0; assert.deepEqual([await S.see("asia", "22:40"), S.asked], [{ time: "2026-12-26T22:40:00+08:00", ...pick(TRUE_AREAS.asia), size: 0 }, ["list", "list"]], `${again}`); }
+  assert.equal((await S.see("asia", "22:30")).nx, undefined, "not whole: the third row lacks a tile");
+  assert.ok((await S.see("taiwan", "22:30")).nx, "which Taiwan does not need");
+  S.noaa = bucket({ times: [S.at("22:10")], light: GREY, value: warm.value });
+  const plain = await S.see("asia", "22:10");
+  assert.deepEqual([plain.marks, plain.light.every(Boolean), plain.red.some((v) => v > 127)], [false, true, false]);
+  S.noaa = bucket({ times: [S.at("22:00")], light: GREY, drops: warm.drops });
+  assert.equal((await S.see("asia", "22:00")).nx, undefined, "but not without the 10.4 micrometres");
 });
 const pick = ({ at, r, every }) => ({ at, r, every });
 
