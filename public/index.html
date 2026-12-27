@@ -289,8 +289,9 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #echoLeg span:first-child{transform:none}
 #echoLeg span:last-child,#cloudLeg span:last-child{right:0;transform:none}
 /* Infrared cloud picture: the same kind of map. Its scale has a name, because the temperatures on it are easily taken for those of the air. */
-#cloudCap{margin:0 0 6px;min-height:42px}
+#labCloud .mhd{margin:0 0 6px;min-height:64px}
 #cloudLeg p{margin:0 0 3px;font-size:13px}
+#cloudCap .late{color:var(--sun)}
 #cloudLeg b{color:var(--ink)}
 /* The time axis stays in view while the charts scroll under it */
 #labBar{position:sticky;top:0;z-index:2;margin:4px -16px 0;padding:4px 16px 0;background:var(--bg);border-bottom:1px solid var(--line)}
@@ -481,12 +482,15 @@ footer p{margin:0 0 6px}
         <button class="tip" id="cloudTip" type="button" data-tip="cloud" aria-label="衛星雲圖的說明" aria-expanded="false" aria-controls="tip-cloud"></button></div>
       <div class="tipX" id="tip-cloud" hidden><p><b>亮溫</b>是由衛星收到的紅外線（向日葵九號頻道 13，10.4 微米）換算的溫度：有雲的地方接近雲頂的溫度，沒有雲的地方接近地面或海面的溫度，都不是氣溫。通常越冷，雲頂越高；薄雲會透出下方的熱，亮溫比雲頂高。</p>
         <p><b>仿氣象署</b>的顏色是拿氣象署的色調強化雲圖比對出來的，換色的溫度可能差約 0.5°C。<b>只標冷雲</b>從 -20°C 以下開始上色。兩種配色都只看溫度，所以很冷的地面也會上色。</p>
-        <p>「全臺」、「所在地」和行政區的範圍和雷達回波圖相同。一格約 2 公里，放大後只看得出大概。衛星從東南方斜看臺灣，高雲在圖上會偏向西北：雲頂 10 公里高時約偏 7 公里。兩張圖的時間不同，把雷達按 ‹ 退回雲圖的時間再比較。</p>
-        <p>每 10 分鐘觀測一次，氣象署通常在 50 分鐘後公開，有時更久；↻ 更新。東亞圖每兩格取一格。</p></div>
+        <p>「全臺」、「所在地」和行政區的範圍和雷達回波圖相同。一格約 2 公里，放大後只看得出大概。衛星從東南方斜看臺灣，高雲在圖上會偏向西北：雲頂 10 公里高時約偏 7 公里。兩張圖的時間不一定相同，按 ‹ › 調到同一個時間再比較。</p>
+        <p>每 10 分鐘觀測一次，每天 10:40 和 22:40 除外。‹ 和 › 每次移動 10 分鐘，最早到 24 小時前；↻ 回到最新。</p>
+        <p>資料平常取自美國 NOAA，約 15 分鐘後公開；NOAA 太久沒更新時改用氣象署的，約 50 分鐘後公開。兩者是同一顆衛星的同一次觀測，衛星屬於日本氣象廳。本站把亮溫取整數後上色，不是原始資料；東亞圖每兩格取一格。</p></div>
       <div class="chips areas" id="cloudPick" role="group" aria-label="衛星雲圖的範圍">
         <button type="button" data-v="me">所在地</button><button type="button" data-v="all">全臺</button><button type="button" data-v="asia">東亞</button>
         <select id="cloudTown" aria-label="關注行政區"></select></div>
-      <p class="cap" id="cloudCap" role="status"></p>
+      <div class="mhd"><p class="cap" id="cloudCap" role="status"></p>
+        <button class="btn" id="cloudPrev" type="button" aria-label="衛星雲圖往前 10 分鐘">‹</button>
+        <button class="btn" id="cloudNext" type="button" aria-label="衛星雲圖往後 10 分鐘">›</button></div>
       <canvas id="cloudMap" role="img" aria-label="衛星雲圖"></canvas>
       <div class="legend" id="cloudLeg"></div>
     </section>
@@ -502,7 +506,7 @@ footer p{margin:0 0 6px}
 
   <footer>
     <p id="srcBar" hidden>資料來源：中央氣象署開放資料平臺<button class="tip" id="srcTip" type="button" data-tip="src" aria-label="資料來源和位置的說明" aria-expanded="false" aria-controls="tip-src"></button></p>
-    <div id="tip-src"><p>資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、定量降水預報圖（F-C0035-015、-017、-023、-024）、未來 1 小時雷達降雨預報（F-B0046-001，搭配 O-B0045-001）、颱風警報期間 6 小時定量降水預報（F-C0041）、數值預報模式的雨量（3 公里區域模式 M-A0064、全球模式 M-A0060）、雷達整合回波（O-A0059-001）、向日葵九號頻道 13 亮溫（O-A0043-004）、氣象站觀測（O-A0001-001、O-A0003-001、雨量 O-A0002-001）、有人氣象站過去 30 天觀測（C-B0024-001）、天氣警特報（W-C0033-001 到 -006，含低溫特報和高溫資訊）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。衛星雲圖的海岸線：Natural Earth（公眾領域），經 world-atlas 轉檔後簡化。</p>
+    <div id="tip-src"><p>資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、定量降水預報圖（F-C0035-015、-017、-023、-024）、未來 1 小時雷達降雨預報（F-B0046-001，搭配 O-B0045-001）、颱風警報期間 6 小時定量降水預報（F-C0041）、數值預報模式的雨量（3 公里區域模式 M-A0064、全球模式 M-A0060）、雷達整合回波（O-A0059-001）、向日葵九號頻道 13 亮溫（O-A0043-004）、氣象站觀測（O-A0001-001、O-A0003-001、雨量 O-A0002-001）、有人氣象站過去 30 天觀測（C-B0024-001）、天氣警特報（W-C0033-001 到 -006，含低溫特報和高溫資訊）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。衛星雲圖的海岸線：Natural Earth（公眾領域），經 world-atlas 轉檔後簡化。衛星雲圖的亮溫也取自美國 NOAA 公開的向日葵九號資料（AHI-L2-FLDK-ISatSS，衛星屬於日本氣象廳），經本站處理，不是原始資料。</p>
     <p>你的座標只在瀏覽器裡用來找你所在的縣市、鄉鎮和最近的測站，以及決定雷達回波圖和衛星雲圖的範圍，不會傳出去；找到或你選的縣市、鄉鎮和測站會送到本站的資料服務取得天氣資料，縣市和鄉鎮也會記在這台裝置上。</p></div>
   </footer>
 </div>
@@ -2277,7 +2281,7 @@ const echoRgb = v => {
 };
 const ECHO_TOP = 66, NEAR_KM = 20, ALL = { at: [24.1, 120.35], r: 270 };      // an area is a square: at, its middle; r, half of its side in km. ALL is 全臺 on both maps.
 const latKm = 110.6, lonKm = lat => 111.3 * Math.cos(lat * Math.PI / 180);      // km per degree
-const ECHO_STEP = 10*60e3, ECHO_BACK = 24*36e5;      // between two times; how far back from now
+const ECHO_STEP = 10*60e3, ECHO_BACK = 24*36e5;      // between two times; how far back from now; the same on the cloud map
 let echo = null;             // what the map shows: /api/radar with v as numbers (dBZ, -1 no echo, -2 no data) and img, its picture; v is null when CWA has none for that time
 let echoNew = null;          // the latest /api/radar, as sent
 let echoErr = '', echoAt = 0, echoBusy = false;      // echoAt: when the latest was asked for
@@ -2348,11 +2352,13 @@ function seekEcho(){
   }
   if (st.view === 'lab') drawEcho();
 }
+/* A time in ms as the API takes it, for a URL */
+const twTime = t => encodeURIComponent(new Date(t + 8*36e5).toISOString().slice(0, 19) + '+08:00');
 /* One time after the other, so quick taps skip those in between. A time that failed is asked for again only by a tap. */
 function loadFrame(t){
   if (echoStep || t < Date.now() - ECHO_BACK || FRAMES.has(t)) return;
   echoStep = t;
-  api(`/api/radar?time=${encodeURIComponent(new Date(t + 8*36e5).toISOString().slice(0, 19) + '+08:00')}`)
+  api(`/api/radar?time=${twTime(t)}`)
     .then(d => { FRAMES.set(t, d); return true; }, () => { if (echoGoal === t) { echoLost = t; echoGoal = echoMs(echo); } })
     .then(ok => { echoStep = 0; seekEcho(); if (ok) frameAhead(); });
 }
@@ -2532,7 +2538,8 @@ function paintPlaces({ c, u, S, X, Y, plain, inFile, line, write, font, ruler, n
 /* ---------- Infrared cloud picture on the research page (/api/clouds) ----------
    Himawari-9's channel 13 as brightness temperatures, which are not those of the air; see src/clouds.js. There are two files, East Asia and Taiwan. The views
    other than East Asia have the same areas as on the radar map; they are cut out of the second file on this device, so my position is not sent. A file is loaded when
-   it is needed for the first time, and nothing before the section comes into view. The time written is always that of the picture. */
+   it is needed for the first time, and nothing before the section comes into view. The time written is always that of the picture. The arrows move through time as on
+   the radar map, but each map has its own time. */
 /* Colours by whole °C, from warm to cold: they change evenly between two of these, and at once where the two are 1 °C apart.
    cwa: read off CWA's own enhanced picture with the temperatures of the same scan, 2026-12-26 23:40; its steps are right to about 0.5 °C.
    cold: grey, with colours from -20 °C down. */
@@ -2548,18 +2555,23 @@ const cloudRgb = (look, t) => {
 };
 const CLOUD_ZERO = 110;      // the byte of 0 °C; 0 is no data
 const CLOUD_NAMES = { asia: '東亞', all: '全臺' };
-const CLOUD = new Map();     // file -> { d: its picture, see readCloud(), at: when asked for, busy, err }
+const CLOUD_SOURCES = { noaa: 'NOAA、日本氣象廳', cwa: '氣象署' };      // whose copy of the scan it is; NOAA's comes from JMA, and both ask to be named
+const CLOUD_OLD = 75*60e3;   // older than this, a picture is late whichever the source
+const CLOUD = new Map();     // file -> { d: its latest picture, see readCloud(), shown: the one on the map, at: when the latest was asked for, got: when it came, busy, err }
+const CLOUD_PAST = new Map();      // "file|time in ms" -> a past picture; at most CLOUD_KEEP, the last ones loaded, as one takes half a megabyte
+const CLOUD_KEEP = 40;
+let cloudGoal = 0, cloudStep = false, cloudLost = 0;      // times in ms: the one asked for with the arrows (0: the latest) and the last one that failed; cloudStep: one is being loaded
 let cloudView = 'asia', cloudLook = 'cwa';      // what the map shows: asia, all, me, or a picked township as "county|name"; its colours; not remembered
 let cloudNote = '';          // why the map does not show my position
 let cloudNear = false, cloudEye = null;      // the section has come into view; what waits for that
 let cloudPic = { key: '' };  // the last picture drawn, see cloudPixels(), and what it is of
 let coast = null, coastErr = false, coastBusy = false;      // coastlines: { p, asia, taiwan }, as paths
 
-/* The answer of /api/clouds: a line of JSON, then a byte per point of the satellite's grid -> { time, min, at, r, every, down, nx, ny, v } */
+/* The answer of /api/clouds: a line of JSON, then a byte per point of the satellite's grid -> { time, source, min, at, r, every, down, nx, ny, v }. Without a picture of that time there is only the line, and v is null. */
 function readCloud(buf){
   const b = new Uint8Array(buf), i = b.indexOf(10), d = JSON.parse(new TextDecoder().decode(b.subarray(0, i)));
-  d.v = b.subarray(i + 1);
-  if (d.v.length !== d.nx * d.ny) throw new Error('資料不完整');
+  d.v = d.nx ? b.subarray(i + 1) : null;
+  if (d.v && d.v.length !== d.nx * d.ny) throw new Error('資料不完整');
   return d;
 }
 function openClouds(){
@@ -2571,7 +2583,14 @@ function openClouds(){
   cloudEye.observe($('labCloud'));
 }
 const cloudFile = () => cloudView === 'asia' ? 'asia' : 'taiwan';
-/* Asked for again after 5 minutes when the page is shown again, or with ↻ */
+const cloudMs = d => Date.parse(d.time);
+const cloudNewest = () => Math.max(0, ...[...CLOUD.values()].map(r => r.d ? cloudMs(r.d) : 0));
+function keepCloud(file, d){
+  CLOUD_PAST.set(`${file}|${cloudMs(d)}`, d);
+  if (CLOUD_PAST.size > CLOUD_KEEP) CLOUD_PAST.delete(CLOUD_PAST.keys().next().value);
+}
+/* The latest is asked for again after 5 minutes when the page is shown again, when the other file is ahead, or with ↻, which also goes back to it. An answer kept on the
+   way can be a minute old, so an older picture never replaces a newer one. */
 function loadClouds(again = false){
   if (!cloudNear) return;
   if (!coast && !coastBusy) {
@@ -2580,20 +2599,48 @@ function loadClouds(again = false){
       .then(g => { coast = { p: g.p, asia: new Path2D(g.asia), taiwan: new Path2D(g.taiwan) }; }).catch(() => { coastErr = true; })
       .then(() => { coastBusy = false; drawClouds(); });
   }
-  if (again) for (const r of CLOUD.values()) r.at = 0;
-  const file = cloudFile(), r = CLOUD.get(file) || { d: null, at: 0, busy: false, err: '' };
+  if (again) { cloudGoal = cloudLost = 0; for (const r of CLOUD.values()) r.at = 0; for (const [k, d] of CLOUD_PAST) if (!d.v) CLOUD_PAST.delete(k); }      // a missing time may have come since
+  const file = cloudFile(), r = CLOUD.get(file) || { d: null, shown: null, at: 0, got: 0, busy: false, err: '' };
   CLOUD.set(file, r);
-  if (!r.busy && Date.now() - r.at > 5*60e3) {
+  if (!r.busy && (Date.now() - r.at > 5*60e3 || (r.d && cloudMs(r.d) < cloudNewest()))) {
     r.busy = true; r.at = Date.now();
-    api(`/api/clouds?area=${file}`, true).then(b => { r.d = readCloud(b); r.err = ''; }).catch(e => { r.err = e.message; r.at = 0; })
-      .then(() => { r.busy = false; drawClouds(); });
+    api(`/api/clouds?area=${file}`, true).then(b => {
+      const d = readCloud(b);
+      if (r.d && d.time > r.d.time) keepCloud(file, r.d);
+      if (!r.d || d.time >= r.d.time) r.d = d;
+      r.got = Date.now(); r.err = '';
+    }).catch(e => { r.err = e.message; r.at = 0; })
+      .then(() => { r.busy = false; seekClouds(); });
+  }
+  seekClouds();
+}
+/* Shows the time asked for once it is here; until then the last picture of this file stays, with its own time */
+function seekClouds(){
+  const file = cloudFile(), r = CLOUD.get(file);
+  if (r && r.d) {
+    if (cloudGoal >= cloudNewest() || cloudGoal < Date.now() - ECHO_BACK) cloudGoal = 0;
+    const d = !cloudGoal || cloudGoal === cloudMs(r.d) ? r.d : CLOUD_PAST.get(`${file}|${cloudGoal}`);
+    if (d) r.shown = d; else loadCloudAt(file, cloudGoal);
   }
   drawClouds();
 }
+/* One time after the other, so quick taps skip those in between. A time that failed is asked for again only by a tap. */
+function loadCloudAt(file, t){
+  if (cloudStep || t < Date.now() - ECHO_BACK || CLOUD_PAST.has(`${file}|${t}`)) return;
+  cloudStep = true;
+  api(`/api/clouds?area=${file}&time=${twTime(t)}`, true).then(b => { keepCloud(file, readCloud(b)); return true; })
+    .catch(() => { const { shown } = CLOUD.get(file); if (cloudGoal === t && file === cloudFile()) { cloudLost = t; cloudGoal = shown ? cloudMs(shown) : 0; } })
+    .then(ok => { cloudStep = false; seekClouds(); if (ok) cloudAhead(); });
+}
+/* The time before the one shown, for the next tap */
+const cloudAhead = () => { const file = cloudFile(); if (CLOUD_PAST.has(`${file}|${cloudGoal}`)) loadCloudAt(file, cloudGoal - ECHO_STEP); };
+const stepClouds = d => { cloudGoal = (cloudGoal || cloudMs(CLOUD.get(cloudFile()).d)) + d * ECHO_STEP; cloudLost = 0; seekClouds(); cloudAhead(); };
+$('cloudPrev').addEventListener('click', () => stepClouds(-1));
+$('cloudNext').addEventListener('click', () => stepClouds(1));
 /* Another view instead of where I am, unless one was picked meanwhile */
 function offMeClouds(view, why){ if (cloudView === 'me') { cloudView = view; cloudNote = why; loadClouds(); } }
 function pickClouds(v){
-  cloudView = v; cloudNote = '';
+  cloudView = v; cloudNote = ''; cloudLost = 0;
   if (v === 'me') findMe();
   if (echoGeoErr) loadShapes();
   loadClouds();
@@ -2639,33 +2686,38 @@ function drawClouds(){
   const stops = C.flatMap((c, i) => [C[i-1], C[i+1]].filter(x => x && Math.abs(x[0] - c[0]) === 1).map(x => (x[0] + c[0]) / 2).concat(c[0]).sort((a, b) => b - a).map(t => `rgb(${c.slice(1)}) ${at(t)}`));
   putHtml('cloudLeg', `<p><b>亮溫</b>，不是氣溫</p><i style="background:linear-gradient(90deg,${stops.join()})"></i><div aria-hidden="true">${[20, 0, -20, -40, -60, -80].map(t => `<span style="left:${at(t)}">${t}</span>`).join('')}<span>°C</span></div>`);
 
-  const file = cloudFile(), r = CLOUD.get(file), d = r && r.d, own = ownArea(cloudView), area = own || (file === 'asia' ? d : ALL), map = mapOn($('cloudMap'), area || ALL);
-  if (d) {
+  const file = cloudFile(), r = CLOUD.get(file), d = r && r.shown, own = ownArea(cloudView), area = own || (file === 'asia' ? d : ALL), map = mapOn($('cloudMap'), area || ALL);
+  if (d && d.v) {
     const key = [d.time, file, cloudLook, map.S, area.at, area.r].join();
     if (cloudPic.key !== key) cloudPic = { key, ...cloudPixels(d, cloudLook, map, area) };
     if (own && cloudView === 'me' && d.min != null && !cloudPic.low) return offMeClouds('asia', '你的位置不在臺灣附近，先顯示東亞。');
-    paintClouds(map, own, file);
   }
+  if (d) paintClouds(map, own, file, !!d.v);
   /* East Asia is the whole file, which has its lowest value with it; the other views have that of the points on the map */
   const least = d && (file === 'asia' ? d.min : cloudPic.low ? cloudPic.low - CLOUD_ZERO : null), ms = d && Date.parse(d.time), name = own ? areaName(cloudView, own) : CLOUD_NAMES[file === 'asia' ? 'asia' : 'all'];
-  const when = d ? `${clock(ms)} 觀測` : '', seen = !d ? '' : least == null ? '沒有衛星資料' : `最低亮溫 ${Math.round(least)}°C`, n = cloudView.split('|')[1];
-  const notes = [cloudNote, r && r.err && `衛星雲圖暫時抓不到：${r.err.replace(/。$/, '')}。`,
+  /* The satellite does not scan at every time, and then there is no observation */
+  const when = d ? clock(ms) + (d.v ? ' 觀測' : '') : '', seen = !d ? '' : !d.v ? '沒有衛星雲圖' : least == null ? '沒有衛星資料' : `最低亮溫 ${Math.round(least)}°C`, n = cloudView.split('|')[1];
+  const last = d && d.time === r.d.time, late = last && Date.now() - ms > CLOUD_OLD, newest = d && cloudMs(r.d), goal = cloudGoal || newest;
+  const notes = [cloudNote, last && !r.err && r.got - ms > CLOUD_OLD && '這張雲圖是舊的，目前讀不到更新的資料。',
+    r && r.err && `衛星雲圖暫時抓不到：${r.err.replace(/。$/, '')}。`,
     (coastErr || (echoGeoErr && file === 'taiwan')) && '部分界線暫時載不到，請按 ↻ 再試。',
     !own && cloudView === 'me' && '正在取得你的位置，先顯示全臺。',
     !own && n && !echoGeoErr && '界線載入中，先顯示全臺。',
-    d && cloudPic.gaps && '斜線是沒有資料的地方。'].filter(Boolean);
-  putHtml('cloudCap', (d ? `<b>${when}</b> <span>${ago((Date.now() - ms) / 60e3)}</span><br>${esc(name)}：<b>${seen}</b>` : r && r.err ? '' : '載入中…') + (notes.length ? `${d ? '。' : ''}${esc(notes.join(''))}` : ''));
-  $('cloudMap').classList.toggle('wait', !d);
+    d && d.v && cloudPic.gaps && '斜線是沒有資料的地方。'].filter(Boolean);
+  const state = !d ? '' : goal !== ms ? `正在載入 ${clock(goal, ms)}…` : cloudLost ? `${clock(cloudLost, ms)} 暫時抓不到，請再按一次` : last ? ago((Date.now() - ms) / 60e3) : `最新是 ${clock(newest, ms)}`;
+  putHtml('cloudCap', (d ? `<b>${when}</b> <span${late ? ' class="late"' : ''}>${state}</span><br>${CLOUD_SOURCES[d.source] ? `<span>來源：${CLOUD_SOURCES[d.source]}</span><br>` : ''}${esc(name)}：<b>${seen}</b>` : r && r.err ? '' : '載入中…') + (notes.length ? `${d ? '。' : ''}${esc(notes.join(''))}` : ''));
+  $('cloudPrev').disabled = !d || goal - ECHO_STEP < Date.now() - ECHO_BACK; $('cloudNext').disabled = !d || goal >= newest;
+  $('cloudMap').classList.toggle('wait', !d || !d.v);
   $('cloudMap').setAttribute('aria-label', `衛星雲圖，${name.split(' ')[0]}${d ? `，${when}，${seen}` : ''}`);
 }
-function paintClouds(map, own, file){
+function paintClouds(map, own, file, some){
   const { c, u, S, X, Y, plain, line, write, font } = map;
-  if (cloudPic.gaps) {
+  if (some && cloudPic.gaps) {
     c.strokeStyle = '#46586a'; c.lineWidth = 1.5 * u; c.beginPath();
     for (let x = -S; x < S; x += 7 * u) { c.moveTo(x, S); c.lineTo(x + S, 0); }
     c.stroke();
   }
-  c.drawImage(cloudPic.img, 0, 0);
+  if (some) c.drawImage(cloudPic.img, 0, 0);
   if (coast) { line(coast.p, coast[file], 'rgba(0,0,0,.55)', 2.7); line(coast.p, coast[file], '#fff', .9); plain(); }
   if (file === 'taiwan') return paintPlaces(map, !own, own && cloudView.includes('|') ? cloudView : '', true);
   /* A length would hold only near the middle of so wide a map, so it has degrees instead */

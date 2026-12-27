@@ -19,10 +19,11 @@
  * Whatever cannot be read with certainty is left out, never estimated. The files are public and need no key.
  *
  * The same object also keeps the radar echoes (src/echo.js) for the research page: the latest ones, and those of the last
- * day that a visitor asked for, which come from CWA's history API and need the key. And it keeps the latest infrared
- * cloud picture (src/clouds.js), cut to the areas the page shows.
+ * day that a visitor asked for, which come from CWA's history API and need the key. And it keeps the infrared cloud pictures
+ * (src/clouds.js), cut to the areas the page shows: the latest one, from NOAA's public bucket or from CWA, and those of the
+ * last day that were the latest once or that a visitor asked for, from NOAA's bucket.
  */
-import { CLOUD_RANGE, CLOUDS, packArea, readClouds } from "./clouds.js";
+import { CLOUD_RANGE, CLOUDS, cutAreas, packArea, readCwa, readNoaa, scanFiles, scanPath } from "./clouds.js";
 import { outline } from "./contours.js";
 import { UserError, cwaHistoryFile } from "./cwa.js";
 import { readEcho } from "./echo.js";
@@ -30,6 +31,7 @@ import { MODELS, modelHours, periodsOf } from "./model.js";
 import { POINTS, ZONES } from "./rain-points.js";
 
 const FILES = "https://cwaopendata.s3.ap-northeast-1.amazonaws.com/";
+const NOAA = "https://noaa-himawari9.s3.amazonaws.com/";
 const MAPS = ["F-C0035-015", "F-C0035-017", "F-C0035-023", "F-C0035-024"];
 const TYPHOON = ["F-C0041-001", "F-C0041-002", "F-C0041-003", "F-C0041-004", "F-C0041-005", "F-C0041-006", "F-C0041-007", "F-C0041-008"];
 const ECHO = "O-A0059-001";
@@ -37,8 +39,12 @@ const HOUR_MS = 3600000;
 const RECHECK_MS = 120000; // how long the last look at the files is good for
 const ECHO_MS = 60000; // the same for the radar echoes
 const CLOUD_MS = 60000; // the same for the cloud picture
-const ECHO_STEP_MS = 600000; // CWA has radar echoes for every 10 minutes
-const ECHO_KEEP_MS = 25 * HOUR_MS; // how far back they can be asked for; older ones are deleted
+const SCAN_READY_MS = 12 * 60000; // NOAA has no scan whole before that; it takes some 15 minutes
+const SCAN_BACK_MS = 2 * HOUR_MS; // how far back NOAA is asked for one
+const CLOUD_LATE_MS = { noaa: 40 * 60000, cwa: 75 * 60000 }; // a source whose newest picture is older than this is late; CWA takes some 50 minutes
+const CLOUD_WAIT_MS = 8000; // how long a visitor waits for a newer picture when there is one
+const PAST_STEP_MS = 600000; // radar echoes and cloud pictures come every 10 minutes
+const PAST_KEEP_MS = 25 * HOUR_MS; // how far back they can be asked for; older ones are deleted
 const RETRY_MS = 60000; // the same after a failure
 const TIMEOUT_MS = 20000;
 
@@ -455,16 +461,21 @@ function echoFile(data) {
   return { time: iso(time), lon: lon - TWD67.lon, lat: lat - TWD67.lat, ...grid };
 }
 
-/** The time of past echoes as asked for by the page ("2026-12-26T21:50:00+08:00"); null when it is no such time of the last 25 hours */
-export function echoTime(text, now = Date.now()) {
+/** The time of past echoes or of a past cloud picture as asked for by the page ("2026-12-26T21:50:00+08:00"); null when it is no such time of the last 25 hours */
+export function pastTime(text, now = Date.now()) {
   const ms = Date.parse(text);
-  return ms % ECHO_STEP_MS === 0 && iso(ms) === text && ms <= now && ms >= now - ECHO_KEEP_MS ? text : null;
+  return ms % PAST_STEP_MS === 0 && iso(ms) === text && ms <= now && ms >= now - PAST_KEEP_MS ? text : null;
 }
 
 // ===================== Durable Object =====================
 
+/** Waits for a job, but no longer than that; the job goes on */
+const within = (ms, job) => { let timer; return Promise.race([job, new Promise((done) => { timer = setTimeout(done, ms); })]).finally(() => clearTimeout(timer)); };
+
 const FORMAT = 2; // of the stored results; raise it when they change, so that every file is read again
+const CLOUD_FORMAT = 3; // the same for the cloud picture
 const MODEL_FORMAT = 1; // the same for the models
+const cloudKey = (time, name) => `cloud:${iso(time)}:${name}`; // of a cloud picture's area in the storage; sorts by time
 
 /** Keeps the latest result per file, so a file is worked through only once however many visitors ask */
 export class RainForecast {
@@ -482,6 +493,7 @@ export class RainForecast {
     this.lastPast = Promise.resolve(); // the last look for past echoes
     this.nextClouds = 0;
     this.readingClouds = null;
+    this.lastPastClouds = Promise.resolve(); // the last look for a past cloud picture
   }
 
   async fetch(request) {
@@ -506,9 +518,17 @@ export class RainForecast {
       const { format, etag, ...echo } = this.files.get(ECHO) || {};
       return Response.json(echo);
     }
+    if (url.pathname === "/clouds" && url.searchParams.has("time")) {
+      try { return new Response(await this.pastClouds(Date.parse(url.searchParams.get("time")), url.searchParams.get("area"))); } catch (e) {
+        console.error({ where: "rain:clouds:past", message: String((e && e.message) || e) });
+        return new Response("No picture", { status: 503 });
+      }
+    }
     if (url.pathname === "/clouds") {
+      if (!this.files.has(CLOUDS)) { const kept = await this.storage.get(CLOUDS); if (kept && kept.format === CLOUD_FORMAT) this.files.set(CLOUDS, kept); }
       if (Date.now() >= this.nextClouds) this.readingClouds ||= this.refreshClouds().finally(() => { this.readingClouds = null; });
-      if (this.readingClouds) await this.readingClouds;
+      // A source that hangs does not keep the picture from the visitors
+      if (this.readingClouds) await (this.files.has(CLOUDS) ? within(CLOUD_WAIT_MS, this.readingClouds) : this.readingClouds);
       const file = this.files.get(CLOUDS);
       return file ? new Response(file.areas[url.searchParams.get("area")]) : new Response("No picture", { status: 503 });
     }
@@ -571,20 +591,87 @@ export class RainForecast {
     this.nextEcho = Date.now() + (failed ? RETRY_MS : ECHO_MS);
   }
 
-  /** Reads the cloud picture when there is a new one; after a failure the last one stays, with its own time */
+  /**
+   * Looks for a newer cloud picture at the first source (CLOUD_FIRST in wrangler.toml), and at the other one too while the first is
+   * late. Only a newer one replaces the picture kept, so its time never goes back when the source changes. After a failure it stays,
+   * with its own time.
+   */
   async refreshClouds() {
-    let failed = false;
-    try {
-      await this.update(CLOUDS, `Observation/${CLOUDS}.hdf`, async (res) => {
-        const { time, areas } = readClouds(new Uint8Array(await res.arrayBuffer())), packed = {};
-        for (const [name, area] of Object.entries(areas)) packed[name] = await packArea(iso(time), name, area);
-        return { time: iso(time), areas: packed };
-      }, CLOUD_RANGE);
-    } catch (e) {
-      failed = true;
-      console.error({ where: "rain:clouds", message: String((e && e.message) || e) });
+    for (const source of this.env.CLOUD_FIRST === "cwa" ? ["cwa", "noaa"] : ["noaa", "cwa"]) {
+      try {
+        const old = this.files.get(CLOUDS), got = await (source === "cwa" ? this.cwaClouds(old) : this.noaaClouds(old));
+        if (got) {
+          // The ETag of CWA's file last read is kept with either picture, so that the file is read only once
+          const file = { ...old, format: CLOUD_FORMAT, ...(got.etag && { etag: got.etag }) };
+          if (!old || got.time > Date.parse(old.time)) {
+            Object.assign(file, { source, time: iso(got.time), areas: await this.keepClouds(got, source) });
+          }
+          this.files.set(CLOUDS, file);
+          await this.storage.put(CLOUDS, file);
+        }
+      } catch (e) {
+        console.error({ where: `rain:clouds:${source}`, message: String((e && e.message) || e) });
+      }
+      const file = this.files.get(CLOUDS);
+      if (file && Date.now() - Date.parse(file.time) <= CLOUD_LATE_MS[source]) break;
     }
-    this.nextClouds = Date.now() + (failed ? RETRY_MS : CLOUD_MS);
+    this.nextClouds = Date.now() + CLOUD_MS;
+  }
+
+  /** CWA's file, unless it is the one last read: { etag, time, value } */
+  async cwaClouds(old) {
+    const res = await this.get(`Observation/${CLOUDS}.hdf`, old && old.etag, CLOUD_RANGE);
+    return res.status === 304 ? null : { etag: res.headers.get("ETag"), ...readCwa(new Uint8Array(await res.arrayBuffer())) };
+  }
+
+  /** NOAA's newest whole scan after the picture kept: { time, value }, or null. A scan that is missing or not whole yet is passed over. */
+  async noaaClouds(old, now = Date.now()) {
+    const scans = [], from = Math.max(now - SCAN_BACK_MS, old ? Date.parse(old.time) + 1 : 0);
+    for (let t = Math.floor((now - SCAN_READY_MS) / PAST_STEP_MS) * PAST_STEP_MS; t >= from; t -= PAST_STEP_MS) scans.push(t);
+    const tiles = await Promise.all(scans.map((t) => this.scanTiles(t))), i = tiles.findIndex(Boolean);
+    return i < 0 ? null : this.readScan(tiles[i], scans[i]);
+  }
+
+  /** A file of NOAA's bucket, or a list of some */
+  async noaa(what) {
+    const res = await fetch(NOAA + what, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`${what}: HTTP ${res.status}`);
+    return res;
+  }
+
+  /** The names of the tiles of NOAA's scan of a time (ms), or null when it is missing or not whole */
+  async scanTiles(time) { return scanFiles(await (await this.noaa(`?list-type=2&prefix=${scanPath(time)}`)).text()); }
+
+  async readScan(names, time) {
+    const scan = await readNoaa(await Promise.all(names.map(async (name) => new Uint8Array(await (await this.noaa(name)).arrayBuffer()))));
+    if (scan.time !== time) throw new Error("the satellite scan is from another time");
+    return scan;
+  }
+
+  /** Keeps the areas of a picture under its time, and returns them as the page gets them: { name: bytes } */
+  async keepClouds({ time, value }, source, now = Date.now()) {
+    const out = {};
+    for (const [name, area] of Object.entries(cutAreas(value))) {
+      out[name] = await packArea(iso(time), source, name, area);
+      await this.storage.put(cloudKey(time, name), { format: CLOUD_FORMAT, area: out[name] });
+    }
+    const old = await this.storage.list({ start: "cloud:", end: cloudKey(now - PAST_KEEP_MS, ""), limit: 10 });
+    if (old.size) await this.storage.delete([...old.keys()]);
+    return out;
+  }
+
+  /** One area of the cloud picture of a past time (ms), kept from an earlier look or read from NOAA's bucket. Without a whole scan of that time it has no points, see packArea(). */
+  async pastClouds(time, name) {
+    const kept = async () => { const file = await this.storage.get(cloudKey(time, name)); return file && file.format === CLOUD_FORMAT ? file.area : null; };
+    const area = await kept();
+    if (area) return area;
+    // One scan after the other, because its tiles take some 25 MB; the one before may have been the same
+    const job = this.lastPastClouds.then(async () => {
+      const again = await kept(), tiles = again ? null : await this.scanTiles(time);
+      return again || (tiles ? (await this.keepClouds(await this.readScan(tiles, time), "noaa"))[name] : packArea(iso(time), null, name, null));
+    });
+    this.lastPastClouds = job.catch(() => {});
+    return job;
   }
 
   /** The echoes of a past time (ms), kept from an earlier look or read from CWA's history API; v is null when CWA has no file for that time */
@@ -601,7 +688,7 @@ export class RainForecast {
 
   async keepEcho(echo, now = Date.now()) {
     await this.storage.put(`echo:${echo.time}`, { format: FORMAT, ...echo });
-    const old = await this.storage.list({ start: "echo:", end: `echo:${iso(now - ECHO_KEEP_MS)}`, limit: 10 });
+    const old = await this.storage.list({ start: "echo:", end: `echo:${iso(now - PAST_KEEP_MS)}`, limit: 10 });
     if (old.size) await this.storage.delete([...old.keys()]);
   }
 
@@ -664,11 +751,11 @@ export class RainForecast {
     return res;
   }
 
-  /** Reads a file again only when it has changed. range: the bytes needed, as in get() */
-  async update(id, path, read, range) {
+  /** Reads a file again only when it has changed */
+  async update(id, path, read) {
     const old = this.files.get(id) || await this.storage.get(id);
     if (old) this.files.set(id, old);
-    const res = await this.get(path, old && old.format === FORMAT ? old.etag : undefined, range);
+    const res = await this.get(path, old && old.format === FORMAT ? old.etag : undefined);
     if (res.status === 304) return old;
     const file = { format: FORMAT, etag: res.headers.get("ETag"), ...await read(res) };
     this.files.set(id, file);
@@ -701,7 +788,7 @@ export async function rainForecast(env, county, { map = false, week = false } = 
 }
 
 /**
- * The latest radar echoes, or those of a past time from echoTime(): { fetched, time, lon, lat, step, nx, ny, v }, see readEcho().
+ * The latest radar echoes, or those of a past time from pastTime(): { fetched, time, lon, lat, step, nx, ny, v }, see readEcho().
  * v is null when CWA has none for that time.
  */
 export async function radarEchoes(env, time) {
@@ -711,11 +798,11 @@ export async function radarEchoes(env, time) {
   return { fetched: new Date().toISOString(), ...echo };
 }
 
-/** The latest cloud picture of one area, compressed with gzip, see packArea() */
-export async function cloudPicture(env, area) {
+/** One area of the latest cloud picture, or of that of a past time from pastTime(), compressed with gzip, see packArea() */
+export async function cloudPicture(env, area, time) {
   if (!env.RAIN) throw new UserError("伺服器還沒設定衛星雲圖。");
-  const res = await call(env, `clouds?area=${area}`);
-  if (!res.ok) throw new UserError("氣象署的衛星雲圖資料暫時讀不到，請稍後再試。");
+  const res = await call(env, `clouds?area=${area}${time ? `&time=${encodeURIComponent(time)}` : ""}`);
+  if (!res.ok) throw new UserError(time ? "NOAA 的衛星雲圖暫時讀不到，請稍後再試。" : "NOAA 和氣象署的資料都讀不到，請稍後再試。");
   return res.arrayBuffer();
 }
 
