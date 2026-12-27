@@ -148,9 +148,10 @@ export function cutAreas(value, areas = AREAS) {
 /**
  * One area as the page gets it, compressed: a line of JSON, { time, source, min, at, r, every, down, nx, ny }, then the bytes of v.
  * down: the point where the satellite looks straight down, counted from the first one given: [column, line].
+ * Without a picture of that time, picked is null and the line holds only { time, at, r, every }.
  */
-export async function packArea(time, source, name, { min, v }) {
-  const { c0, r0, nx, ny } = cut(AREAS[name]);
-  const head = new TextEncoder().encode(JSON.stringify({ time, source, min, ...AREAS[name], down: [MID - c0, MID - r0], nx, ny }) + "\n");
-  return new Uint8Array(await new Response(new Blob([head, v]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+export async function packArea(time, source, name, picked) {
+  const { c0, r0, nx, ny } = cut(AREAS[name]), more = picked && { source, min: picked.min, down: [MID - c0, MID - r0], nx, ny };
+  const head = new TextEncoder().encode(JSON.stringify({ time, ...AREAS[name], ...more }) + "\n");
+  return new Uint8Array(await new Response(new Blob([head, ...(picked ? [picked.v] : [])]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
 }

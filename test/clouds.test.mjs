@@ -125,11 +125,14 @@ function setup(t, { now, cwa = () => new Response("", { status: 503 }), noaa = b
     const body = await self.noaa(url);
     return new Response(body, { status: body == null ? 404 : 200 });
   };
-  const storage = { get: async (k) => saved.get(k), put: async (k, v) => { saved.set(k, structuredClone(v)); } };
+  const storage = {
+    get: async (k) => saved.get(k), put: async (k, v) => { saved.set(k, structuredClone(v)); }, delete: async (keys) => { for (const k of keys) saved.delete(k); },
+    list: async ({ start, end, limit }) => new Map([...saved].filter(([k]) => k >= start && k < end).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, limit)),
+  };
   const env = { RAIN: { idFromName: (n) => n, get: () => ({ fetch: (u) => rain.fetch(new Request(u)) }) }, ...(first && { CLOUD_FIRST: first }) };
   const make = () => new RainForecast({ storage }, env);
   let rain = make();
-  const get = (area) => { _resetForTests(); return worker.fetch(new Request(`https://w.example/api/clouds?area=${area}`, { headers: { "Sec-Fetch-Site": "same-origin", "CF-Connecting-IP": "8.8.4.4" } }), env, { waitUntil() {} }); };
+  const get = (area, time) => { _resetForTests(); return worker.fetch(new Request(`https://w.example/api/clouds?area=${area}${time ? `&time=${encodeURIComponent(time)}` : ""}`, { headers: { "Sec-Fetch-Site": "same-origin", "CF-Connecting-IP": "8.8.4.4" } }), env, { waitUntil() {} }); };
   /** The clock, source and lowest value of the picture that a visitor gets then, and what was asked for it */
   const see = async (clock) => {
     if (clock) mock.timers.setTime(at(clock));
@@ -156,7 +159,7 @@ test("/api/clouds: both areas from one scan of NOAA's, asked about at most once 
   S.asked.length = 0;
   const o = await open(await S.get("taiwan"));
   assert.deepEqual([o.time, o.v.length, S.asked], [d.time, size("taiwan"), []]);
-  assert.ok([...S.saved.values()].every((f) => Object.values(f.areas).every((a) => a.length < 1e6)), "each area fits the storage's 2 MB per entry");
+  assert.ok([...S.saved.values()].every((f) => Object.values(f.areas || f).every((a) => !a.length || a.length < 1e6)), "each area fits the storage's 2 MB per entry");
   S.restart();
   assert.deepEqual(await S.see("23:41"), ["23:20 noaa -49", ""], "kept in the storage; the next scan cannot be whole yet");
   assert.deepEqual(await S.see("23:43"), ["23:20 noaa -49", "list 23:30"]);
@@ -244,4 +247,45 @@ test("/api/clouds: a source that hangs keeps a visitor waiting for 8 seconds at 
   answer(tileList([]));
   while (S.asked.length < 1) await new Promise(setImmediate);
   await new Promise(setImmediate); // until the look has ended
+});
+
+test("/api/clouds with a time: read from NOAA's bucket once for both areas, kept for a day, and the latest ones are kept too", async (t) => {
+  const S = setup(t, { now: "20:35", cwa: cwaFile("20261226_1230", () => 3) }), at = (clock) => `2026-12-26T${clock}:00+08:00`;
+  const see = async (area, clock) => { S.asked.length = 0; const { time, source, min, nx, ny, v } = await open(await S.get(area, at(clock))); return [`${time.slice(11, 16)} ${source} ${min}`, v.length === (nx ? nx * ny : 0), [...new Set(S.asked)].sort().join(", ")]; };
+  S.noaa = bucket({ times: [S.at("19:50"), S.at("20:20")], partial: [S.at("20:00")], value: () => 2 });
+  await S.see();
+  assert.deepEqual(await see("asia", "20:20"), ["20:20 noaa 2", true, ""], "the latest one");
+  // Both areas at once: one look
+  const both = await Promise.all([see("taiwan", "19:50"), see("asia", "19:50")]);
+  assert.deepEqual(both.map((x) => x.slice(0, 2)), [["19:50 noaa 2", true], ["19:50 noaa 2", true]]);
+  assert.deepEqual([S.asked.filter((a) => a === "list 19:50").length, S.asked.filter((a) => a === "tile 19:50").length], [1, 16]);
+  S.restart();
+  assert.deepEqual(await see("asia", "19:50"), ["19:50 noaa 2", true, ""], "kept in the storage");
+  // Not whole, or missing: said so, with the area for the empty map, and asked for again the next time
+  for (const clock of ["20:00", "20:10"]) for (const again of [1, 2]) assert.deepEqual(await see("taiwan", clock), [`${clock} undefined undefined`, true, `list ${clock}`], `${again}`);
+  const none = await open(await S.get("taiwan", at("20:10")));
+  assert.deepEqual({ ...none, v: none.v.length }, { time: at("20:10"), ...AREAS.taiwan, v: 0 });
+  // One that was the latest, from CWA, stays CWA's
+  await S.see("21:20");
+  assert.deepEqual(await see("asia", "20:30"), ["20:30 cwa 3", true, ""]);
+  // Older than 25 hours: deleted when the next one is kept
+  assert.equal([...S.saved.keys()].filter((k) => k.startsWith("cloud:")).length, 6);
+  mock.timers.setTime(S.at("20:35") + 24.8 * 3600e3);
+  S.noaa = bucket({ times: [S.at("20:20") + 24 * 3600e3], value: () => 7 });
+  await S.see();
+  assert.deepEqual([...S.saved.keys()].filter((k) => k.startsWith("cloud:")).map((k) => k.slice(14, 22)), ["26T20:30", "26T20:30", "27T20:20", "27T20:20"]);
+});
+
+test("/api/clouds with a time: only whole 10 minutes of the last day; a failure is told and not kept", async (t) => {
+  const S = setup(t, { now: "20:35", noaa: () => null });
+  for (const time of ["2026-12-26T20:25:00+08:00", "2026-12-26T20:40:00+08:00", "2026-12-25T19:30:00+08:00", "2026-12-26T12:20:00Z", "x"]) {
+    const res = await S.get("asia", time);
+    assert.deepEqual([res.status, (await res.json()).error], [400, "時間不正確：只有最近一天、每 10 分鐘一次的衛星雲圖。"], time);
+  }
+  assert.deepEqual(S.asked, []);
+  const { value: res, log } = await quiet(() => S.get("asia", "2026-12-26T19:50:00+08:00"));
+  assert.deepEqual([res.status, (await res.json()).error], [502, "NOAA 的衛星雲圖暫時讀不到，請稍後再試。"]);
+  assert.match(log, /rain:clouds:past.*HTTP 404/);
+  S.noaa = bucket({ times: [S.at("19:50")], value: () => 2 });
+  assert.equal((await open(await S.get("asia", "2026-12-26T19:50:00+08:00"))).min, 2);
 });

@@ -140,7 +140,7 @@ test("workerd: /api/radar reads CWA's radar grid, all 811,401 points of it, the 
 
 test("workerd: /api/clouds reads NOAA's tiles, or CWA's satellite file while there are none, and hands the picture on compressed", { skip: miniflare ? false : "miniflare is not available" }, async () => {
   const scan = Math.floor((Date.now() - 13 * 60e3) / 600e3) * 600e3, file = satellite({ time: "20261226_1520", value: (c, r) => 20 - (r % 60) });
-  for (const [noaa, time, source] of [[bucket({ times: [scan], value: (c, r) => 20 - (r % 60) }), tw(scan), "noaa"], [() => null, "2026-12-26T23:20:00+08:00", "cwa"]]) {
+  for (const [noaa, time, source] of [[bucket({ times: [scan, scan - 600e3], value: (c, r) => 20 - (r % 60) }), tw(scan), "noaa"], [() => null, "2026-12-26T23:20:00+08:00", "cwa"]]) {
     const asked = [], mf = start((url, Response, request) => {
       asked.push(url.host.split(".")[0]);
       if (url.host === "noaa-himawari9.s3.amazonaws.com") { const body = noaa(url); return new Response(body, { status: body === null ? 404 : 200 }); }
@@ -148,13 +148,14 @@ test("workerd: /api/clouds reads NOAA's tiles, or CWA's satellite file while the
       return url.pathname.endsWith("/O-A0043-004.hdf") ? new Response(file, { status: 206, headers: { ETag: '"a"' } }) : new Response("", { status: 404 });
     });
     try {
-      for (const area of ["asia", "taiwan"]) {
-        const res = await mf.dispatchFetch(`http://localhost/api/clouds?area=${area}`, { headers: { "Sec-Fetch-Site": "same-origin" } });
+      // With NOAA's scans also the one before, twice: read, then kept
+      for (const [area, shown, ask = ""] of [["asia", time], ["taiwan", time], ...(source === "noaa" ? [1, 2].map(() => ["taiwan", tw(scan - 600e3), `&time=${encodeURIComponent(tw(scan - 600e3))}`]) : [])]) {
+        const res = await mf.dispatchFetch(`http://localhost/api/clouds?area=${area}${ask}`, { headers: { "Sec-Fetch-Site": "same-origin" } });
         assert.equal(res.status, 200, area);
         let b = Buffer.from(await res.arrayBuffer());
         if (b[0] === 0x1f && b[1] === 0x8b) b = gunzipSync(b);      // depends on whether the client here unpacks it, as browsers do
         const i = b.indexOf(10), d = JSON.parse(b.subarray(0, i));
-        assert.deepEqual([d.time, d.source, d.min, b.length - i - 1], [time, source, -39, d.nx * d.ny]);
+        assert.deepEqual([d.time, d.source, d.min, b.length - i - 1], [shown, source, -39, d.nx * d.ny]);
         assert.ok(b.subarray(i + 1).every((x) => x >= 71 && x <= 130), "one layer of compression, whole degrees");
       }
       assert.ok(asked.length < 50 && asked.filter((h) => h === "cwaopendata").length === (source === "cwa" ? 1 : 0), "one read for both areas");

@@ -4,7 +4,8 @@
  * /api/rain gives the townships' amounts; with map=1 the distribution too, as outlines to draw on the map;
  * with week=1 the periods of CWA's numerical models as well.
  * /api/radar gives the latest radar echoes; with time=2026-12-26T21:50:00+08:00 those of a time in the last day.
- * /api/clouds?area=asia (or taiwan) gives the latest infrared cloud picture: a line of JSON, then a byte per point (src/clouds.js).
+ * /api/clouds?area=asia (or taiwan) gives the latest infrared cloud picture: a line of JSON, then a byte per point (src/clouds.js);
+ * with a time as for the radar echoes that of this time.
  *
  * Protection:
  *  1. Origin check: only requests from this site's page (or origins in ALLOWED_ORIGINS).
@@ -22,11 +23,11 @@ import {
 } from "./cwa.js";
 import { stationHistory } from "./archive.js";
 import { AREAS } from "./clouds.js";
-import { cloudPicture, echoTime, radarEchoes, rainForecast } from "./rain.js";
+import { cloudPicture, pastTime, radarEchoes, rainForecast } from "./rain.js";
 
 const RESULT_TTL = 300; // seconds: parsed API results
 const RADAR_TTL = 60; // seconds: radar echoes. New ones come every 10 minutes, and past ones are kept by the Durable Object
-const CLOUDS_TTL = 60; // seconds: the cloud picture. A new one comes every 10 minutes
+const CLOUDS_TTL = 60; // seconds: cloud pictures, likewise
 const STATIONS_TTL = 120; // seconds: station observations shared by all townships
 const STATIC_TTL = 3600; // seconds: township lists, county forecast points, sunrise/sunset
 const FAIL_TTL = 20; // seconds: a failed build is remembered, so retries do not each reach CWA
@@ -84,16 +85,17 @@ export async function handleApi(request, env, ctx, url) {
       build = () => rainForecast(env, county, { map, week });
     } else if (route === "/api/radar") {
       // The whole grid: the page picks the area to show, so a visitor's position stays on the device
-      const asked = url.searchParams.get("time"), time = asked && echoTime(asked);
+      const asked = url.searchParams.get("time"), time = asked && pastTime(asked);
       if (asked && !time) return jsonRes({ error: "時間不正確：只有最近一天、每 10 分鐘一次的雷達回波。" }, 400, cors);
       key = `radar:${time || ""}`;
       build = () => radarEchoes(env, time);
       ttl = RADAR_TTL;
     } else if (route === "/api/clouds") {
-      const area = url.searchParams.get("area") || "";
+      const area = url.searchParams.get("area") || "", asked = url.searchParams.get("time"), time = asked && pastTime(asked);
       if (!Object.hasOwn(AREAS, area)) return jsonRes({ error: "雲圖的範圍不正確" }, 400, cors);
+      if (asked && !time) return jsonRes({ error: "時間不正確：只有最近一天、每 10 分鐘一次的衛星雲圖。" }, 400, cors);
       // Handed on as the Durable Object compressed it, so it costs this request no CPU time
-      return new Response(await once(`clouds:${area}`, CLOUDS_TTL, () => cloudPicture(env, area), ctx), {
+      return new Response(await once(`clouds:${area}:${time || ""}`, CLOUDS_TTL, () => cloudPicture(env, area, time), ctx), {
         encodeBody: "manual",
         headers: { "Content-Type": "application/octet-stream", "Content-Encoding": "gzip", "Cache-Control": "private, max-age=60", ...cors },
       });
