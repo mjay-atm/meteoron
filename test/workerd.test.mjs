@@ -244,10 +244,8 @@ test("workerd: with everything asked for at once, the memory in use stays far be
       await mf.dispose();
     }
   };
-  // 61 MB when all files were read at once, 29 MB in turn (2026-12-27). Garbage that is not collected yet comes on top: 121 and 79 MB.
-  for (const asks of [paths, colour, [...paths, ...colour]]) {
-    const most = await measure(asks, true);
-    assert.ok(most > 5e6 && most < 45e6, `${most} bytes`);
-    await measure(asks, false);
-  }
+  // 61 MB when all files were read at once, 29 MB in turn, 36 MB with the true colour pictures (2026-12-27). Garbage that is not collected yet comes on top: 121, 64 and 61 MB.
+  const most = await measure([...paths, ...colour], true);
+  assert.ok(most > 10e6 && most < 45e6, `${most} bytes`);
+  await measure([...paths, ...colour], false);
 });

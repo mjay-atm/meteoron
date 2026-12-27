@@ -213,6 +213,13 @@ test("/api/clouds?look=colour: Taiwan in one step and East Asia tile row by tile
   assert.deepEqual([...S.saved.keys()], ["cloud:2026-12-27T12:20:00+08:00:colour-taiwan"]);
 });
 
+test("/api/clouds?look=colour: two pictures asked for at once are read one after the other, so that the memory in use stays small", async (t) => {
+  const S = setup(t, "12:35", null);
+  S.noaa = bucket({ times: [S.at("12:20")], light: GREY });
+  const both = await Promise.all([S.see("taiwan", "12:20"), S.see("asia", "12:20")]);
+  assert.ok(both.every((d) => d.nx) && S.most <= 6, `${S.most} files at a time`);
+});
+
 test("/api/clouds?look=colour: at night it says so without asking NOAA; a missing scan is told apart from that and asked for again", async (t) => {
   const S = setup(t, "23:35", null);
   S.noaa = bucket({ times: [S.at("12:20")], partial: [S.at("12:30")], light: GREY });
