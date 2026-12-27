@@ -2059,20 +2059,22 @@ test("true colour: only a tap shows it, of the same time; its colours are those 
   p.close();
 });
 
-test("true colour: at night it stays chosen, and a line tells what grey and red are; the arrows lead to the day and back", async () => {
+test("true colour: at night it stays chosen, and what red means stands behind the info button only; the arrows lead to the day and back", async () => {
   // From 17:30 on infrared, of which a part is marked, but not at 17:40; at 17:50 it could not be
   const night = (clock) => (lat, lon) => (clock !== "17:40" && lon > 121.5 ? [60, 53 + 128, 89 + 128] : [20, 64 + 128, 64]);
   const evening = () => tpe("2026-12-24T18:40"), p = await openClouds(inColour((clock, area, time) => (clock >= "17:30" ? truePicture(area, time, clock === "17:50" ? () => [20, 64 + 128, 64] : night(clock), clock !== "17:50") : null), () => tpe("2026-12-24T18:20")), { now: evening });
   await p.until(() => /觀測/.test(cloudCap(p)));
   cloudPress(p, "全臺"); cloudPress(p, "真實色");
-  await p.until(() => cloudCap(p) === "18:20 觀測 約 20 分鐘前 / 全臺。夜間紅外光，紅色可能是低雲或霧。");
+  await p.until(() => cloudCap(p) === "18:20 觀測 約 20 分鐘前 / 全臺");
+  assert.match(p.$("tip-cloud").textContent, /晚上沒有陽光，改畫 10\.4 微米紅外線.*夜間的紅色可能是低雲或霧/s);
+  assert.match(p.$("tip-src").textContent, /白天用頻道 1 到 4，夜間用 7 和 13/);
   assert.deepEqual([cloudOn(p), cloudSource(p), p.$("cloudMap").className, p.$("cloudLeg").textContent], [["全臺", "真實色"], "來源：NOAA、日本氣象廳", "", ""]);
   // The highest bits do not change the colours: grey in the west, red in the east
   const at = cloudColour(p, 270);
   assert.deepEqual([at(-100, 0), at(200, 0).map((v) => Math.round(v / 10))], [[39, 39, 39, 255], [20, 9, 8, 26]]);
   await p.settle();
   assert.deepEqual([cloudOn(p), cloudLines(p)[0]], [["全臺", "真實色"], "18:20 觀測 約 20 分鐘前"], "neither the look nor the time changes by itself");
-  for (const [clock, note] of [["17:50", "夜間紅外光，這次無法標出低雲或霧。"], ["17:40", "夜間紅外光。"], ["17:20", ""]]) {
+  for (const [clock, note] of [["17:50", "這次無法標出低雲或霧。"], ["17:40", ""], ["17:20", ""]]) {
     while (!cloudCap(p).startsWith(clock)) { const before = cloudCap(p); p.$("cloudPrev").click(); await p.until(() => cloudCap(p) !== before && !/正在載入/.test(cloudCap(p))); }
     assert.equal(cloudCap(p), `${clock} 觀測 最新是 18:20 / 全臺${note && `。${note}`}`);
   }
@@ -2083,16 +2085,16 @@ test("true colour: at night it stays chosen, and a line tells what grey and red 
   p.close();
 });
 
-test("true colour: with the sun down in a part of the picture, only a view that shows it speaks of the night", async () => {
+test("true colour: with the sun down in a part of the picture, only a view that shows it tells that low cloud could not be marked", async () => {
   // Night east of 121.5 E: 蘇澳 lies there, 中壢 does not
-  const p = await openClouds(inColour((clock, area, time) => truePicture(area, time, (lat, lon) => (lon > 121.5 ? [20, 64 + 128, 64] : [90, 64, 64]))));
+  const p = await openClouds(inColour((clock, area, time) => truePicture(area, time, (lat, lon) => (lon > 121.5 ? [20, 64 + 128, 64] : [90, 64, 64]), false)));
   await p.until(() => /觀測/.test(cloudCap(p)));
   await allCounties(p);
   cloudPress(p, "真實色");
-  await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 東亞。夜間紅外光。");
+  await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 東亞。這次無法標出低雲或霧。");
   cloudPress(p, "蘇澳");
-  await p.until(() => /夜間/.test(cloudCap(p)) && /蘇澳/.test(cloudCap(p)));
-  assert.match(cloudCap(p), /^11:20 觀測 約 50 分鐘前 \/ 蘇澳鎮 \d+×\d+ 公里。夜間紅外光。$/);
+  await p.until(() => /蘇澳鎮/.test(cloudCap(p)) && !/載入/.test(cloudCap(p)));
+  assert.match(cloudCap(p), /^11:20 觀測 約 50 分鐘前 \/ 蘇澳鎮 \d+×\d+ 公里。這次無法標出低雲或霧。$/);
   cloudPress(p, "中壢");
   assert.match(cloudCap(p), /^11:20 觀測 約 50 分鐘前 \/ 中壢區 \d+×\d+ 公里$/);
   assert.deepEqual(p.errors, []);
