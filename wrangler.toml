@@ -13,7 +13,7 @@ preview_urls = false
 name = "ARCHIVE"
 class_name = "ObservationArchive"
 
-# Forecast rain amounts per township, radar echoes and the cloud picture (src/rain.js): a second Durable Object, which keeps the latest results.
+# Forecast rain amounts per township and radar echoes (src/rain.js): a second Durable Object, which keeps the latest results. Others of the same class read and keep the cloud pictures (src/pictures.js).
 [[durable_objects.bindings]]
 name = "RAIN"
 class_name = "RainForecast"
@@ -28,8 +28,9 @@ new_sqlite_classes = ["RainForecast"]
 
 # The reading taken on the hour appears some 5 to 25 minutes later, so look for it every 5 minutes until minute 40.
 # The same runs have the rain forecast object look for a new run of the numerical models.
+# Every minute: read new cloud pictures before anyone asks for them (src/index.js tells the two apart by their text).
 [triggers]
-crons = ["5-40/5 * * * *"]
+crons = ["5-40/5 * * * *", "* * * * *"]
 
 # Weather page (files in public/). /api/* and /mcp/* have no matching file and fall through to src/index.js.
 [assets]
@@ -57,8 +58,10 @@ command = "npm test"
 # Not needed when the page and API share an origin (including a custom domain bound to the Worker).
 ALLOWED_ORIGINS = "https://mjay-atm.github.io"
 # Where the cloud picture on the research page comes from first: "noaa" (some 15 minutes after the scan) or "cwa" (some 50).
-# The other one is asked only while the first is late (src/clouds.js).
+# The other one is asked only while the first is late (src/pictures.js).
 CLOUD_FIRST = "noaa"
+# "on": the cloud pictures of the last day are read before anyone asks for them, as long as someone looked in the last two days (src/pictures.js); anything else: only when asked for.
+CLOUD_AHEAD = "on"
 # Max API requests per IP per minute
 RATE_LIMIT_PER_MIN = "60"
 
