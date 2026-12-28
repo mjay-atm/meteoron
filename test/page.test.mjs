@@ -1391,6 +1391,35 @@ test("research page: rain takes each period from the first source that has it, a
   p.close();
 });
 
+test("research page: every section with charts over time has the row of dates, on the time axis of its charts", async () => {
+  let clock = LAB_NOW;
+  const p = await openLab({ now: () => clock }), sections = () => [...p.$("labBox").querySelectorAll("section")];
+  /** For each section, what stands before the first township: h for the heading, d for the dates */
+  const order = () => sections().map((s) => [...s.children].slice(0, [...s.children].findIndex((x) => x.matches(".lr,table"))).map((x) => (x.matches(".lh") ? "h" : x.matches(".days") ? "d" : "")).join(""));
+  const dates = () => [...p.$("labBox").querySelectorAll(".days svg")].map((s) => [...s.querySelectorAll("text")].map((t) => t.textContent).join(" "));
+  const WEEK = "今天 12/24 明天 12/25 後天 12/26 週日 12/27 週一 12/28 週二 12/29 週三 12/30";
+  assert.deepEqual(order(), ["dh", "hd", "hd"], "above the first heading as before, and below the others");
+  assert.deepEqual(dates(), [WEEK, WEEK, WEEK]);
+  for (const s of sections()) {
+    const box = (svg) => svg.getAttribute("viewBox").split(" ")[2], [row, ...charts] = [...s.querySelectorAll(".days svg, .lr svg")];
+    assert.ok(charts.length === 2 && charts.every((c) => box(c) === box(row)), "as wide as the charts, so that the days stand over their hours");
+  }
+  assert.ok([...p.$("labBox").querySelectorAll(".days")].every((x) => x.getAttribute("aria-hidden") === "true"), "not read out");
+  showRain(p, "hour");
+  assert.deepEqual(order(), ["dh", "h", "hd"], "the next hour has no days");
+  showRain(p, "pop");
+  assert.deepEqual([order(), dates()], [["dh", "hd", "hd"], [WEEK, WEEK, WEEK]]);
+  // A day with too little left for its name loses it in every row
+  clock = tpe("2026-12-24T18:10");
+  p.$("labAgain").click();
+  await labReady(p);
+  assert.deepEqual(dates(), Array(3).fill(WEEK.replace("今天 12/24 ", "")));
+  p.$("labTags").querySelector("button").click();
+  assert.deepEqual([order(), dates().length], [["dh", "hd", "hd"], 3], "also with a single township");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
 test("research page: the next hour is a bar per township, in proportion to the largest in the list", async () => {
   let mm = { 中壢區: [2, 2, 1, 1], 桃園區: [.5, .5, .1, .1], 蘇澳鎮: null };
   const towns = { "桃園市": { 中壢區: labWeek(10), 桃園區: labWeek(10) }, "宜蘭縣": { 蘇澳鎮: labWeek(14) } };

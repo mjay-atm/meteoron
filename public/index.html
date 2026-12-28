@@ -293,15 +293,20 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #cloudLeg p{margin:0 0 3px;font-size:13px}
 #cloudCap .late{color:var(--sun)}
 #cloudLeg b{color:var(--ink)}
-/* The time axis stays in view while the charts scroll under it */
-#labBar{position:sticky;top:0;z-index:2;margin:4px -16px 0;padding:4px 16px 0;background:var(--bg);border-bottom:1px solid var(--line)}
+/* The marked period and its buttons stay in view while the charts scroll under them. Below them stays the row of dates of the section in view:
+   the next section pushes it away, so the same dates never stand twice at the top. --bar: height of #labBar. */
+#labBar{position:sticky;top:0;z-index:3;margin:4px -16px 0;padding:4px 16px 0;background:var(--bg)}
 #labBar .mhd{margin:0;min-height:44px}
 #labBar .cap{line-height:1.4}
 #labBar .cap b{color:var(--ink);font-size:15px}
 #labBar .cap span{white-space:nowrap}
-#labBar svg{display:block;width:100%;height:34px}
-#labBar text{fill:var(--soft);font-size:11px}
-#labBar text.d{fill:var(--ink);font-size:13px;font-weight:700}
+.days{position:sticky;top:calc(var(--bar,48px) - 1px);z-index:2;margin:0 -16px;padding:0 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+.days:not(:first-child){margin-top:4px}
+/* The edge of the bar where no row of dates covers it */
+#labBox::before{content:"";display:block;position:sticky;top:var(--bar,48px);z-index:1;height:1px;margin:0 -16px -1px;background:var(--line)}
+.days svg{display:block;width:100%;height:34px}
+.days text{fill:var(--soft);font-size:11px}
+.days text.d{fill:var(--ink);font-size:13px;font-weight:700}
 .lh{display:flex;align-items:center;gap:8px;min-height:36px;margin:10px 0 2px}
 .lh .chips button{padding:0 9px}
 #labBox h2 small{font-size:13px}
@@ -500,7 +505,7 @@ footer p{margin:0 0 6px}
     <div id="labCharts" hidden>
       <div id="labBar"><div class="mhd"><p class="cap" id="labCap" aria-live="polite"></p>
         <button class="btn" id="labPrev" type="button" aria-label="上一個時段">‹</button>
-        <button class="btn" id="labNext" type="button" aria-label="下一個時段">›</button></div><svg id="labAxis" aria-hidden="true"></svg></div>
+        <button class="btn" id="labNext" type="button" aria-label="下一個時段">›</button></div></div>
       <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#16222e"/><path d="M0 0V6" stroke="#33485b" stroke-width="2"/></pattern></defs></svg>
       <div id="labBox"></div>
     </div>
@@ -2204,10 +2209,11 @@ function drawLab(){
   const nights = days.flatMap(d => [[d, d + 6*36e5], [d + 18*36e5, d + 864e5]]).filter(([a, b]) => b > t0 && a < t1).map(([a, b]) => `<rect class="night" x="${X(a).toFixed(1)}" width="${(X(b) - X(a)).toFixed(1)}" height="100%"/>`).join('');
   /* The first name may reach into the space of the scale on the left */
   const names = days.filter((d, i) => X(d + 864e5) - X(d) > (i ? 30 : 20)).map(d => { const iso = new Date(d).toISOString(), x = ((X(d) + X(d + 864e5)) / 2).toFixed(1); return `<text class="d" x="${x}" y="13" text-anchor="middle">${dayName(iso)}</text><text x="${x}" y="28" text-anchor="middle">${md(iso)}</text>`; }).join('');
-  $('labAxis').setAttribute('viewBox', `0 0 ${W} 34`); $('labAxis').innerHTML = names;
+  /* The dates stand above the first heading and below the others. Not read out, as every chart names its period. */
+  const dates = `<div class="days" aria-hidden="true"><svg viewBox="0 0 ${W} 34">${names}</svg></div>`;
 
   const charts = labCharts();
-  $('labBox').innerHTML = charts.map((C, i) => `<section>${labHead(C, rows)}` + (C.list ? C.list(rows) : rows.map((r, j) => {
+  $('labBox').innerHTML = charts.map((C, i) => `<section>${i ? '' : dates}${labHead(C, rows)}${i && !C.list ? dates : ''}` + (C.list ? C.list(rows) : rows.map((r, j) => {
     const above = rows[j-1], h = C.h(r, above), { c, n } = labName([r.c, r.n]);
     return `<div class="lr" data-c="${i}" data-r="${j}"><b aria-hidden="true">${c ? `<small>${esc(c)}</small>` : ''}${esc(n)}</b>`
       + (r.P.length ? `<svg viewBox="0 0 ${W} ${h}" height="${h}" role="img">${nights}<rect class="lsel" height="100%"/>${C.draw(r, scales(!j), above)}<g class="vals"></g></svg>`
@@ -2285,6 +2291,7 @@ $('labBox').addEventListener('pointermove', e => {
 });
 $('labBox').addEventListener('pointerup', e => { if (e.pointerType !== 'mouse' && labTap !== null) markLab(labTap = null); });
 $('labBox').addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && labHeld === null) markLab(null); });
+new ResizeObserver(() => $('labCharts').style.setProperty('--bar', $('labBar').offsetHeight + 'px')).observe($('labBar'));
 let labW = 0;
 window.addEventListener('resize', () => { const w = $('labBox').clientWidth; if (st.view === 'lab' && w && w !== labW) { labW = w; drawLab(); drawEcho(); drawClouds(); } });
 
