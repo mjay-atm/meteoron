@@ -2558,7 +2558,7 @@ function paintPlaces({ c, u, S, X, Y, plain, inFile, line, write, font, ruler, n
    Himawari-9's channel 13 as brightness temperatures, which are not those of the air; see src/clouds.js. The third look is the true colour picture, which is infrared
    where it is night, with possible low cloud in red; see src/truecolour.js. Only a tap changes the look. There are two files, East Asia and Taiwan. The views
    other than East Asia have the same areas as on the radar map; they are cut out of the second file on this device, so my position is not sent. A file is loaded when
-   it is needed for the first time, and nothing before the section comes into view. The time written is always that of the picture. The arrows move through time as on
+   it is needed for the first time, and nothing before the section is within a screen of the view. The time written is always that of the picture. The arrows move through time as on
    the radar map, but each map has its own time. */
 /* Colours of the infrared looks by whole °C, from warm to cold: they change evenly between two of these, and at once where the two are 1 °C apart.
    cwa: 色調強化, read off CWA's own enhanced picture with the temperatures of the same scan, 2026-12-26 23:40; its steps are right to about 0.5 °C.
@@ -2584,7 +2584,7 @@ const cloudSteps = new Set();      // the kinds of which a picture is being load
 let cloudGoal = 0, cloudLost = 0;      // times in ms: the one asked for with the arrows (0: the latest) and the last one that failed
 let cloudView = 'asia', cloudLook = 'cwa';      // what the map shows: asia, all, me, or a picked township as "county|name"; how: cwa, cold or true, the true colour one; not remembered
 let cloudNote = '';          // why the map does not show my position
-let cloudNear = false, cloudEye = null;      // the section has come into view; what waits for that
+let cloudNear = false, cloudEye = null;      // the section is in view or at most a screen below; what waits for that
 let cloudPic = { key: '' };  // the last picture drawn, see cloudPixels(), and what it is of
 let coast = null, coastErr = false, coastBusy = false;      // coastlines: { p, asia, taiwan }, as paths
 
@@ -2607,7 +2607,7 @@ function openClouds(){
   if (!('IntersectionObserver' in window)) { cloudNear = true; return loadClouds(); }
   drawClouds();
   if (cloudEye) return;      // waiting since the page was opened before
-  cloudEye = new IntersectionObserver(list => { if (list.some(x => x.isIntersecting)) { cloudEye.disconnect(); cloudNear = true; loadClouds(); } });
+  cloudEye = new IntersectionObserver(list => { if (list.some(x => x.isIntersecting)) { cloudEye.disconnect(); cloudNear = true; loadClouds(); } }, { rootMargin: '0px 0px 100%' });
   cloudEye.observe($('labCloud'));
 }
 const cloudFile = () => cloudView === 'asia' ? 'asia' : 'taiwan';
@@ -2615,6 +2615,8 @@ const cloudFile = () => cloudView === 'asia' ? 'asia' : 'taiwan';
 const cloudKind = () => (cloudLook === 'true' ? 'true ' : '') + cloudFile();
 const cloudMs = d => Date.parse(d.time);
 const cloudNewest = () => Math.max(0, ...[...CLOUD.values()].map(r => r.d ? cloudMs(r.d) : 0));
+/* The time of the latest picture of a file in this look, 0 while it is not known. The latest true colour picture is that of the latest infrared one, of the other file while this one's is still on its way. */
+const cloudLast = r => r && r.d ? cloudMs(r.d) : cloudLook === 'true' ? cloudNewest() : 0;
 function keepCloud(kind, d){
   CLOUD_PAST.set(`${kind}|${cloudMs(d)}`, d);
   const size = x => x.v ? x.v.length : 0; let all = 0;
@@ -2646,12 +2648,12 @@ function loadClouds(again = false){
   }
   seekClouds();
 }
-/* Shows the time asked for once it is here; until then the last picture of this file and look stays, with its own time. The latest true colour picture is that of the latest infrared one. */
+/* Shows the time asked for once it is here; until then the last picture of this file and look stays, with its own time. */
 function seekClouds(){
   const file = cloudFile(), kind = cloudKind(), r = CLOUD.get(file);
-  if (r && r.d) {
+  if (r && cloudLast(r)) {
     if (cloudGoal >= cloudNewest() || cloudGoal < Date.now() - ECHO_BACK) cloudGoal = 0;
-    const t = cloudGoal || cloudMs(r.d), d = kind === file && t === cloudMs(r.d) ? r.d : CLOUD_PAST.get(`${kind}|${t}`);
+    const t = cloudGoal || cloudLast(r), d = kind === file && t === cloudMs(r.d) ? r.d : CLOUD_PAST.get(`${kind}|${t}`);
     if (d) r[kind === file ? 'shown' : 'colour'] = d; else if (t !== cloudLost) loadCloudAt(kind, t);
   }
   drawClouds();
@@ -2664,13 +2666,13 @@ function loadCloudAt(kind, t){
   api(`/api/clouds?area=${file}${colour ? '&look=colour' : ''}&time=${twTime(t)}`, true).then(b => { keepCloud(kind, readCloud(b)); return true; })
     .catch(() => {
       const r = CLOUD.get(file), d = colour ? r.colour : r.shown;
-      if (kind === cloudKind() && t === (cloudGoal || cloudMs(r.d))) { cloudLost = t; if (d) cloudGoal = cloudMs(d); }
+      if (kind === cloudKind() && t === (cloudGoal || cloudLast(r))) { cloudLost = t; if (d) cloudGoal = cloudMs(d); }
     })
     .then(ok => { cloudSteps.delete(kind); seekClouds(); if (ok) cloudAhead(); });
 }
-/* The time before the one shown, for the next tap; but not of East Asia in true colour, which takes the server 144 MB */
-const cloudAhead = () => { const kind = cloudKind(); if (kind !== 'true asia' && CLOUD_PAST.has(`${kind}|${cloudGoal}`)) loadCloudAt(kind, cloudGoal - ECHO_STEP); };
-const stepClouds = d => { cloudGoal = (cloudGoal || cloudMs(CLOUD.get(cloudFile()).d)) + d * ECHO_STEP; cloudLost = 0; seekClouds(); cloudAhead(); };
+/* The time before the one shown, for the next tap */
+const cloudAhead = () => { const kind = cloudKind(); if (CLOUD_PAST.has(`${kind}|${cloudGoal}`)) loadCloudAt(kind, cloudGoal - ECHO_STEP); };
+const stepClouds = d => { cloudGoal = (cloudGoal || cloudLast(CLOUD.get(cloudFile()))) + d * ECHO_STEP; cloudLost = 0; seekClouds(); cloudAhead(); };
 $('cloudPrev').addEventListener('click', () => stepClouds(-1));
 $('cloudNext').addEventListener('click', () => stepClouds(1));
 /* Another view instead of where I am, unless one was picked meanwhile */
@@ -2736,9 +2738,9 @@ function drawClouds(){
     if (cloudPic.key !== key) cloudPic = { key, ...cloudPixels(d, cloudLook, map, area) };
     if (own && cloudView === 'me' && (colour || d.min != null) && !cloudPic.low) return offMeClouds('asia', '你的位置不在臺灣附近，先顯示東亞。');
   }
-  const last = d && d.time === r.d.time, newest = r && r.d && cloudMs(r.d), goal = cloudGoal || newest, lost = cloudLost === goal;
+  const newest = cloudLast(r), last = d && cloudMs(d) === newest, goal = cloudGoal || newest, lost = cloudLost === goal;
   /* Without a true colour picture, the map says why */
-  const some = !!d && !!d.v, words = !colour || some || !newest ? '' : d ? 'NOAA 沒有這個時間的資料' : lost ? '真實色雲圖暫時抓不到' : '載入中…';
+  const some = !!d && !!d.v, words = !colour || some || !newest || !area ? '' : d ? 'NOAA 沒有這個時間的資料' : lost ? '真實色雲圖暫時抓不到' : '載入中…';
   if (d || words) paintClouds(map, own, file, some, words);
   /* East Asia is the whole file, which has its lowest value with it; the other views have that of the points on the map */
   const least = d && !colour && (file === 'asia' ? d.min : cloudPic.low ? cloudPic.low - CLOUD_ZERO : null), ms = d && Date.parse(d.time), name = own ? areaName(cloudView, own) : CLOUD_NAMES[file === 'asia' ? 'asia' : 'all'];

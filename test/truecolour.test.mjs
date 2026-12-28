@@ -1,5 +1,6 @@
 // True colour cloud picture: the places and the sun, unpacking NOAA's tiles while they arrive, the colours of day and night, and handing the picture out through /api/clouds?look=colour
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import { mock, test } from "node:test";
 import { gunzipSync } from "node:zlib";
@@ -214,36 +215,37 @@ test("true colour: lines kept in the storage come back as they were, and the pic
   }
 });
 
-/** The Durable Object behind /api/clouds with NOAA's bucket, at a Taiwan time of 2026-12-26. asked: "list 0" to 3 and "tile 7" etc. by band or tile */
+/** The Durable Objects behind /api/clouds with NOAA's bucket, at a Taiwan time of 2026-12-26. asked: "list" and the numbers of the tiles; most: files open at a time in one object; objects(): those asked since the last time, with their regions */
 function setup(t, now, noaa) {
   const at = (clock) => Date.parse(`2026-12-26T${clock}:00+08:00`), asked = [], saved = new Map(), self = { noaa };
   mock.timers.enable({ apis: ["Date"], now: at(now) });
   t.after(() => mock.timers.reset());
-  let open = 0;
+  const open = {}, where = new AsyncLocalStorage(); // the object that a request comes from
   globalThis.fetch = async (u) => {
     const url = new URL(u), list = url.searchParams.has("prefix");
     assert.equal(url.host, "noaa-himawari9.s3.amazonaws.com", "CWA has no such picture");
     asked.push(list ? "list" : +/-T(\d+)_/.exec(url.pathname)[1]);
-    self.most = Math.max(self.most || 0, ++open);
+    const me = where.getStore();
+    self.most = Math.max(self.most || 0, open[me] = (open[me] || 0) + 1);
     await new Promise((r) => setImmediate(r));
-    const body = await self.noaa(url); open--;
+    const body = await self.noaa(url); open[me]--;
     return new Response(body, { status: body == null ? 404 : 200 });
   };
   const storage = {
     get: async (k) => saved.get(k), put: async (k, v) => { saved.set(k, structuredClone(v)); }, delete: async (keys) => { for (const k of keys) saved.delete(k); },
     list: async ({ start, end, limit }) => new Map([...saved].filter(([k]) => k >= start && k < end).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, limit)),
   };
-  let steps = 0;
-  const make = () => new RainForecast({ storage }, env), env = { RAIN: { idFromName: (n) => n, get: () => ({ fetch: (u) => { steps++; return rain.fetch(new Request(u)); } }) } };
+  let used = [];
+  const make = () => new RainForecast({ storage }, env), env = { RAIN: { idFromName: (n) => n, get: (n, { locationHint }) => ({ fetch: (u) => { used.push(`${n} ${locationHint}`); return where.run(n, () => rain.fetch(new Request(u))); } }) } };
   let rain = make();
   const ask = (query) => { _resetForTests(); return worker.fetch(new Request(`https://w.example/api/clouds?${query}`, { headers: { "Sec-Fetch-Site": "same-origin", "CF-Connecting-IP": "8.8.4.4" } }), env, { waitUntil() {} }); };
   const get = (area, clock) => ask(`area=${area}&look=colour&time=${encodeURIComponent(`2026-12-26T${clock}:00+08:00`)}`);
-  return Object.assign(self, { at, asked, saved, ask, get, see: async (area, clock) => { const res = await get(area, clock); assert.equal(res.status, 200); return unpack(await res.arrayBuffer()); }, restart: () => { rain = make(); }, steps: () => { const n = steps; steps = 0; return n; } });
+  return Object.assign(self, { at, asked, saved, ask, get, see: async (area, clock) => { const res = await get(area, clock); assert.equal(res.status, 200); return unpack(await res.arrayBuffer()); }, restart: () => { rain = make(); }, objects: () => { const list = used; used = []; return list; } });
 }
 const GREY = Object.assign(() => 0.2, { same: true });
 const quiet = async (run) => { const real = console.error, log = []; console.error = (x) => log.push(JSON.stringify(x)); try { return { value: await run(), log: log.join("\n") }; } finally { console.error = real; } };
 
-test("/api/clouds?look=colour: Taiwan in one step and East Asia tile row by tile row, each read once and kept", async (t) => {
+test("/api/clouds?look=colour: read by objects near NOAA's bucket, two rows of tiles at a time; each picture is read once and kept near the visitors", async (t) => {
   const S = setup(t, "12:35", null);
   S.noaa = bucket({ times: [S.at("12:20")], light: GREY });
   const res = await S.get("taiwan", "12:20");
@@ -251,16 +253,17 @@ test("/api/clouds?look=colour: Taiwan in one step and East Asia tile row by tile
   const d = unpack(await res.arrayBuffer());
   assert.deepEqual([d.time, d.source, d.at, d.r, d.every, d.fine], ["2026-12-26T12:20:00+08:00", "noaa", [24.1, 120.35], 290, 0.25, 2]);
   assert.ok(d.light.every((v) => v > 0));
-  assert.deepEqual([S.steps(), S.asked.filter((a) => a === "list").length, S.asked.filter((a) => a !== "list").sort()], [1, 4, [17, 17, 17, 17, 18, 18, 18, 18]]);
+  assert.deepEqual([S.objects(), S.asked.filter((a) => a === "list").length, S.asked.filter((a) => a !== "list").sort()], [["clouds apac", "noaa-0 enam"], 4, [17, 17, 17, 17, 18, 18, 18, 18]]);
   S.asked.length = 0; S.restart();
   assert.deepEqual([(await S.see("taiwan", "12:20")).time, S.asked], [d.time, []], "kept in the storage");
-  S.steps();
+  S.objects();
   // Two visitors at once: each tile is read once
   const [a, b] = await Promise.all([S.see("asia", "12:20"), S.see("asia", "12:20")]);
   assert.ok(a.light.every((v) => v > 0) && a.light.length === b.light.length);
   assert.deepEqual([S.asked.filter((x) => x === "list").length, S.asked.filter((x) => x !== "list").length], [16, 64]);
+  assert.deepEqual(S.objects().sort(), ["clouds apac", "noaa-0 enam", "noaa-0 enam", "noaa-1 enam", "noaa-1 enam"]);
   assert.ok(S.most <= 6, "as many as Cloudflare lets one request have open");
-  assert.deepEqual([...S.saved.keys()].map((k) => k.slice(32)).sort(), ["colour-asia", "colour-taiwan"], "the lines are deleted once the picture is whole");
+  assert.deepEqual([...S.saved.keys()].map((k) => k.slice(32)).sort(), ["colour-asia", "colour-taiwan"], "the finished pictures alone");
   assert.ok([...S.saved.values()].every((f) => f.area.length < 2e6), "each fits the storage's 2 MB per entry");
   // Older than 25 hours: deleted when the next one is kept
   mock.timers.setTime(S.at("12:35") + 25 * 3600e3);
@@ -280,14 +283,14 @@ test("/api/clouds?look=colour: at night it is made of the infrared alone, and al
   const S = setup(t, "23:35", null), warm = { value: () => 2, drops: () => -2 };
   S.noaa = bucket({ times: [S.at("22:20"), S.at("16:50")], partial: [S.at("22:30")], light: GREY, ...warm });
   const night = await S.see("asia", "22:20");
-  assert.deepEqual([S.asked.filter((x) => x === "list").length, S.asked.filter((x) => x !== "list").length, S.steps(), night.marks], [8, 32, 4, undefined]);
+  assert.deepEqual([S.asked.filter((x) => x === "list").length, S.asked.filter((x) => x !== "list").length, S.objects().length, night.marks], [8, 32, 5, undefined]);
   assert.ok(night.light.every(Boolean) && night.blue.every((v) => v > 127) && night.red.every((v) => v > 127), "all of it night, and marked");
   // At dusk all six bands are read
   S.asked.length = 0;
   const dusk = await S.see("taiwan", "16:50");
   assert.deepEqual([S.asked.filter((x) => x === "list").length, S.asked.filter((x) => x !== "list").length], [6, 12]);
   assert.ok(dusk.light.every(Boolean) && dusk.blue.some((v) => v > 127) && dusk.blue.some((v) => v < 128));
-  for (const again of [1, 2]) { S.asked.length = 0; assert.deepEqual([await S.see("asia", "22:40"), S.asked], [{ time: "2026-12-26T22:40:00+08:00", ...pick(TRUE_AREAS.asia), size: 0 }, ["list", "list"]], `${again}`); }
+  for (const again of [1, 2]) { S.asked.length = 0; assert.deepEqual([await S.see("asia", "22:40"), S.asked], [{ time: "2026-12-26T22:40:00+08:00", ...pick(TRUE_AREAS.asia), size: 0 }, Array(4).fill("list")], `${again}`); }
   assert.equal((await S.see("asia", "22:30")).nx, undefined, "not whole: the third row lacks a tile");
   assert.ok((await S.see("taiwan", "22:30")).nx, "which Taiwan does not need");
   S.noaa = bucket({ times: [S.at("22:10")], light: GREY, value: warm.value });
@@ -298,7 +301,7 @@ test("/api/clouds?look=colour: at night it is made of the infrared alone, and al
 });
 const pick = ({ at, r, every }) => ({ at, r, every });
 
-test("/api/clouds?look=colour: a failure is told and not kept, and the next try goes on where it broke off", async (t) => {
+test("/api/clouds?look=colour: a failure in one row is told and nothing of that picture is kept, so the next try reads all of it", async (t) => {
   const S = setup(t, "12:35", null), good = bucket({ times: [S.at("12:20")], light: GREY });
   S.noaa = (url) => (/T027/.test(url.pathname) ? null : good(url));
   const { value: res, log } = await quiet(() => S.get("asia", "12:20"));
@@ -306,7 +309,7 @@ test("/api/clouds?look=colour: a failure is told and not kept, and the next try 
   assert.match(log, /rain:clouds:colour.*HTTP 404/);
   S.noaa = good; S.asked.length = 0;
   assert.ok((await S.see("asia", "12:20")).nx);
-  assert.deepEqual([...new Set(S.asked.filter((a) => a !== "list"))].sort((a, b) => a - b), [26, 27, 28, 29, 36, 37, 38, 39], "the first two rows are kept");
+  assert.deepEqual([...new Set(S.asked.filter((a) => a !== "list"))].sort((a, b) => a - b), [7, 8, 9, 10, 16, 17, 18, 19, 26, 27, 28, 29, 36, 37, 38, 39]);
 });
 
 test("/api/clouds?look=colour: only with a time of the last day; other looks are refused", async (t) => {

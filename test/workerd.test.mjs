@@ -183,7 +183,7 @@ test("workerd: /api/clouds reads NOAA's tiles, or CWA's satellite file while the
   }
 });
 
-test("workerd: /api/clouds?look=colour unpacks NOAA's files while they arrive, and East Asia in several requests", { skip: miniflare ? false : "miniflare is not available" }, async () => {
+test("workerd: /api/clouds?look=colour unpacks NOAA's files while they arrive, and East Asia in a request for each row of tiles", { skip: miniflare ? false : "miniflare is not available" }, async () => {
   const dusk = lastDusk(), noaa = bucket({ times: [dusk], light: Object.assign((band, c, r) => ((c * 7 + r * 3) % 40) / 80, { same: true }), value: () => 2, drops: () => -2 }), asked = [];
   const mf = start((url, Response) => { asked.push(url.pathname.replace(/.*-T(\d+)_.*/, "$1")); const body = noaa(url); return new Response(body, { status: body === null ? 404 : 200 }); });
   try {
@@ -196,6 +196,23 @@ test("workerd: /api/clouds?look=colour unpacks NOAA's files while they arrive, a
       const i = b.indexOf(10), d = JSON.parse(b.subarray(0, i));
       assert.deepEqual([d.time, d.source, b.length - i - 1, asked.length], [tw(dusk), "noaa", d.nx * d.ny * (1 + 2 / d.fine ** 2), files], area);
     }
+  } finally {
+    await mf.dispose();
+  }
+});
+
+test("workerd: after a visitor's look, and with the cron trigger every minute, the true colour pictures are there before anyone asks for them", { skip: miniflare ? false : "miniflare is not available" }, async () => {
+  const scan = Math.floor((Date.now() - 13 * 60e3) / 600e3) * 600e3, noaa = bucket({ times: [scan], light: Object.assign(() => 0.2, { same: true }), value: () => 2, drops: () => -2 }), asked = [];
+  const mf = start((url, Response) => { asked.push(url.pathname); const body = noaa(url); return new Response(body, { status: body === null ? 404 : 200 }); }, { bindings: { CWA_API_KEY: "FAKE", CLOUD_AHEAD: "on" } });
+  try {
+    const get = async (query) => { const res = await mf.dispatchFetch(`http://localhost/api/clouds?${query}`, { headers: { "Sec-Fetch-Site": "same-origin" } }); assert.equal(res.status, 200, query); await res.arrayBuffer(); };
+    const worker = await mf.getWorker(), run = () => worker.scheduled({ cron: "* * * * *" });
+    assert.deepEqual([(await run()).outcome, asked.length], ["ok", 0], "nobody has looked yet");
+    await get("area=asia");
+    assert.equal((await run()).outcome, "ok"); // ends with the reading ahead that the look has started
+    asked.length = 0;
+    for (const area of ["taiwan", "asia"]) await get(`area=${area}&look=colour&time=${encodeURIComponent(tw(scan))}`);
+    assert.deepEqual(asked, []);
   } finally {
     await mf.dispose();
   }
