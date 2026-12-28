@@ -191,7 +191,7 @@ node scripts/build-rain-points.mjs node_modules/taiwan-atlas/towns-10t.json
 
 NOAA 的檔案放在美國東岸。從東亞讀一張要 3 到 15 秒，八成以上在等網路，所以把工作分給幾個 Durable Object（`src/pictures.js`）：
 
-- **就近讀取**：靠近 NOAA 的幾個負責下載和解壓，只把做好的圖（最多約 1 MB）送回來。東亞的真實色有 4 列檔案，每列由一個處理，同時進行，每次請求也不會超過免費方案的 50 個檔案。檔案一邊下載一邊解壓，只留下每一格的總和，所以用的記憶體很少。
+- **就近讀取**：靠近 NOAA 的幾個負責下載和解壓，只把做好的圖（最多約 1 MB）送回來。東亞的真實色有 4 列檔案，每列一次請求，同時處理兩列，所以不會超過免費方案每次請求的 50 個檔案。檔案一邊下載一邊解壓，只留下每一格的總和，一次也只做一張圖，所以用的記憶體很少。
 - **就近保存**：靠近訪客的一個保存最近 25 小時做好的圖，看過或預先讀好的都直接給。
 - **預先讀好**：排程每分鐘看有沒有新的觀測，有就先做好三種圖，再從新到舊補齊最近一天缺的，每次最多 9 張。連續兩天沒有人看就停止，下次有人看時再開始。`wrangler.toml` 的 `CLOUD_AHEAD` 改成 `off` 就只在有人看時才讀。
 - **白天的東亞真實色**：一張要下載約 140 MB，所以只在有人看過雲圖的一小時內預先讀，而且只補最近兩小時；其他時間有人選了才讀。
@@ -470,7 +470,7 @@ Both sources hold the same scan by Himawari-9, in public files that need no key:
 
 NOAA's files are on the east coast of the United States. Read from East Asia, one picture took 3 to 15 seconds, and over 80 % of that was waiting for the network. So several Durable Objects share the work (`src/pictures.js`):
 
-- **Read near the files**: some of them, near NOAA's bucket, download and unpack, and send back only the finished picture, about 1 MB at most. East Asia in true colour has 4 rows of files, each done by an object of its own at the same time, so no request goes over the 50 files that the free plan allows. The files are unpacked while they arrive, and only the sum of each cell is kept, which takes little memory.
+- **Read near the files**: some of them, near NOAA's bucket, download and unpack, and send back only the finished picture, about 1 MB at most. East Asia in true colour has 4 rows of files. Each row takes one request, two rows at a time, so no request goes over the 50 files that the free plan allows. The files are unpacked while they arrive, only the sum of each cell is kept, and one picture is made at a time, which takes little memory.
 - **Kept near the visitors**: one object keeps the finished pictures of the last 25 hours and hands them out at once, whether someone has looked at them or they were read ahead.
 - **Read ahead**: a cron trigger looks for a new scan every minute. When there is one, all three pictures are made; then those missing from the last day, the newest first, at most 9 in each run. It stops when nobody has looked for two days, and starts again with the next look. With `CLOUD_AHEAD` in `wrangler.toml` set to `off`, pictures are read only when someone looks.
 - **East Asia in true colour by day**: about 140 MB for one picture, so it is read ahead only within an hour of someone looking at the cloud picture, and only for the last two hours; otherwise when someone chooses it.

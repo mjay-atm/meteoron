@@ -21,6 +21,7 @@ const SCAN_BACK_MS = 2 * HOUR_MS; // how far back NOAA is asked for the newest o
 const LATE_MS = { noaa: 40 * 60000, cwa: 75 * 60000 }; // a source whose newest picture is older than this is late; CWA takes some 50 minutes
 const TRUE_MS = 60000; // the longest wait for a file of a true colour picture, which has up to 6 MB and is read while others are
 const TRUE_FILES = 6; // how many of these are read at a time, as many as Cloudflare lets one request have open
+const TRUE_ROWS = 2; // how many rows of tiles are read at a time, each by an object of its own; the runtime may put these together in the 128 MB of one
 const CLOUD_FORMAT = 3; // of the stored infrared pictures; raise it when they change, so that they are made again
 const TRUE_FORMAT = 1; // the same for the true colour ones
 
@@ -60,7 +61,10 @@ async function packAreas({ time, value }, source) {
 async function readScan(times) {
   const tiles = await Promise.all(times.map(async (t) => scanFiles(await list(scanPath(t))))), i = tiles.findIndex(Boolean);
   if (i < 0) return null;
-  const scan = await readNoaa(await Promise.all(tiles[i].map((name) => noaa(name, async (res) => new Uint8Array(await res.arrayBuffer())))));
+  // All of them are on their way at once, and each is let go once it is unpacked
+  const files = tiles[i].map((name) => noaa(name, async (res) => new Uint8Array(await res.arrayBuffer())));
+  for (const f of files) f.catch(() => {}); // one that fails while another is unpacked is told below
+  const scan = await readNoaa((async function* () { while (files.length) yield await files.shift(); })());
   if (scan.time !== times[i]) throw new Error("the satellite scan is from another time");
   return { time: scan.time, areas: await packAreas(scan, "noaa") };
 }
@@ -107,8 +111,7 @@ export class CloudPictures {
     this.latest = null; // the newest infrared picture: { format, source, time, areas: { name: bytes }, etag: of CWA's file last read }
     this.nextLook = 0;
     this.looking = null;
-    this.lastPast = Promise.resolve(); // the last look for a past infrared picture
-    this.lastTrue = Promise.resolve(); // the last look for a true colour picture
+    this.last = Promise.resolve(); // the last turn, see turn()
     this.seen = 0; // when a visitor last looked (ms), see SEEN_MS
     this.running = null; // the run of ahead() that is going on
   }
@@ -136,6 +139,13 @@ export class CloudPictures {
     const got = await call(this.env, `noaa/${what}`, async (res) => (res.status === 204 ? null : res.ok ? read(res) : { error: await res.text() }), { name: `noaa-${name}`, region: "enam" });
     if (got && got.error) throw new Error(got.error);
     return got;
+  }
+
+  /** Runs a job once all those before it are done, whoever asked for them: NOAA's files are read for one picture at a time, so that they take little memory. The job before may have been for the same picture. */
+  turn(job) {
+    const done = this.last.then(job);
+    this.last = done.catch(() => {});
+    return done;
   }
 
   /** readScan() there */
@@ -197,7 +207,7 @@ export class CloudPictures {
   newestNoaa(old, now = Date.now()) {
     const times = [], from = Math.max(now - SCAN_BACK_MS, old ? Date.parse(old.time) + 1 : 0);
     for (let t = Math.floor((now - SCAN_READY_MS) / PAST_STEP_MS) * PAST_STEP_MS; t >= from; t -= PAST_STEP_MS) times.push(t);
-    return times.length ? this.scan(times) : null;
+    return times.length ? this.turn(() => this.scan(times)) : null;
   }
 
   // --------------------- Pictures of the last day ---------------------
@@ -219,32 +229,35 @@ export class CloudPictures {
   async past(time, name) {
     const kept = () => this.kept(time, name, CLOUD_FORMAT), area = await kept();
     if (area) return area;
-    // One after the other, whoever asked: the one before may have been the same scan
-    const job = this.lastPast.then(async () => {
+    return this.turn(async () => {
       const again = await kept(), got = again ? null : await this.scan([time]);
       if (got) await this.keepAreas(time, got.areas);
       return again || got && got.areas[name];
     });
-    this.lastPast = job.catch(() => {});
-    return job;
   }
 
-  /** One area of the true colour picture of a time (ms), likewise. Each row of tiles is read by an object of its own, all at the same time: East Asia has 4 rows with up to 24 files each, and Cloudflare's free plan allows 50 requests to other sites for each request to an object. */
+  /** One area of the true colour picture of a time (ms), likewise. Each row of tiles takes a request of its own: East Asia has 4 rows with up to 24 files each, and Cloudflare's free plan allows 50 requests to other sites for each request to an object. */
   async colour(time, name) {
     const whole = `colour-${name}`, kept = () => this.kept(time, whole, TRUE_FORMAT), picture = await kept();
     if (picture) return picture;
-    const job = this.lastTrue.then(async () => {
+    return this.turn(async () => {
       const again = await kept();
       if (again) return again;
-      const rows = tileRows(name), lines = await Promise.all(rows.map((_, i) => this.near(i, `lines?area=${name}&time=${time}&row=${i}`, async (res) => new Uint8Array(await res.arrayBuffer()))));
-      if (!lines.every(Boolean)) return null;
+      const rows = tileRows(name), lines = [], left = [...rows.keys()];
+      await Promise.all(Array.from({ length: TRUE_ROWS }, async (_, k) => {
+        try {
+          for (let i; (i = left.shift()) !== undefined;) {
+            lines[i] = await this.near(k, `lines?area=${name}&time=${time}&row=${i}`, async (res) => new Uint8Array(await res.arrayBuffer()));
+            if (!lines[i]) left.length = 0; // no whole scan, so the other rows are not needed
+          }
+        } catch (e) { left.length = 0; throw e; }
+      }));
+      if (rows.some((_, i) => !lines[i])) return null;
       const out = await packTrue(iso(time), name, await Promise.all(lines.map((bytes, i) => keptLines(bytes, name, rows[i]))));
       await this.keep(time, whole, TRUE_FORMAT, out);
       await this.drop();
       return out;
     });
-    this.lastTrue = job.catch(() => {});
-    return job;
   }
 
   // --------------------- Reading ahead ---------------------

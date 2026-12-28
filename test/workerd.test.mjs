@@ -183,7 +183,7 @@ test("workerd: /api/clouds reads NOAA's tiles, or CWA's satellite file while the
   }
 });
 
-test("workerd: /api/clouds?look=colour unpacks NOAA's files while they arrive, and East Asia in an object for each row of tiles", { skip: miniflare ? false : "miniflare is not available" }, async () => {
+test("workerd: /api/clouds?look=colour unpacks NOAA's files while they arrive, and East Asia in a request for each row of tiles", { skip: miniflare ? false : "miniflare is not available" }, async () => {
   const dusk = lastDusk(), noaa = bucket({ times: [dusk], light: Object.assign((band, c, r) => ((c * 7 + r * 3) % 40) / 80, { same: true }), value: () => 2, drops: () => -2 }), asked = [];
   const mf = start((url, Response) => { asked.push(url.pathname.replace(/.*-T(\d+)_.*/, "$1")); const body = noaa(url); return new Response(body, { status: body === null ? 404 : 200 }); });
   try {

@@ -245,7 +245,7 @@ function setup(t, now, noaa) {
 const GREY = Object.assign(() => 0.2, { same: true });
 const quiet = async (run) => { const real = console.error, log = []; console.error = (x) => log.push(JSON.stringify(x)); try { return { value: await run(), log: log.join("\n") }; } finally { console.error = real; } };
 
-test("/api/clouds?look=colour: read by objects near NOAA's bucket, one for each row of tiles; each picture is read once and kept near the visitors", async (t) => {
+test("/api/clouds?look=colour: read by objects near NOAA's bucket, two rows of tiles at a time; each picture is read once and kept near the visitors", async (t) => {
   const S = setup(t, "12:35", null);
   S.noaa = bucket({ times: [S.at("12:20")], light: GREY });
   const res = await S.get("taiwan", "12:20");
@@ -261,7 +261,7 @@ test("/api/clouds?look=colour: read by objects near NOAA's bucket, one for each 
   const [a, b] = await Promise.all([S.see("asia", "12:20"), S.see("asia", "12:20")]);
   assert.ok(a.light.every((v) => v > 0) && a.light.length === b.light.length);
   assert.deepEqual([S.asked.filter((x) => x === "list").length, S.asked.filter((x) => x !== "list").length], [16, 64]);
-  assert.deepEqual(S.objects(), ["clouds apac", "noaa-0 enam", "noaa-1 enam", "noaa-2 enam", "noaa-3 enam"]);
+  assert.deepEqual(S.objects().sort(), ["clouds apac", "noaa-0 enam", "noaa-0 enam", "noaa-1 enam", "noaa-1 enam"]);
   assert.ok(S.most <= 6, "as many as Cloudflare lets one request have open");
   assert.deepEqual([...S.saved.keys()].map((k) => k.slice(32)).sort(), ["colour-asia", "colour-taiwan"], "the finished pictures alone");
   assert.ok([...S.saved.values()].every((f) => f.area.length < 2e6), "each fits the storage's 2 MB per entry");
@@ -290,7 +290,7 @@ test("/api/clouds?look=colour: at night it is made of the infrared alone, and al
   const dusk = await S.see("taiwan", "16:50");
   assert.deepEqual([S.asked.filter((x) => x === "list").length, S.asked.filter((x) => x !== "list").length], [6, 12]);
   assert.ok(dusk.light.every(Boolean) && dusk.blue.some((v) => v > 127) && dusk.blue.some((v) => v < 128));
-  for (const again of [1, 2]) { S.asked.length = 0; assert.deepEqual([await S.see("asia", "22:40"), S.asked], [{ time: "2026-12-26T22:40:00+08:00", ...pick(TRUE_AREAS.asia), size: 0 }, Array(8).fill("list")], `${again}`); }
+  for (const again of [1, 2]) { S.asked.length = 0; assert.deepEqual([await S.see("asia", "22:40"), S.asked], [{ time: "2026-12-26T22:40:00+08:00", ...pick(TRUE_AREAS.asia), size: 0 }, Array(4).fill("list")], `${again}`); }
   assert.equal((await S.see("asia", "22:30")).nx, undefined, "not whole: the third row lacks a tile");
   assert.ok((await S.see("taiwan", "22:30")).nx, "which Taiwan does not need");
   S.noaa = bucket({ times: [S.at("22:10")], light: GREY, value: warm.value });

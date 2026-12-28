@@ -51,8 +51,8 @@ test("reading ahead: once a visitor has looked, every minute the newest pictures
   // A visitor gets the latest picture. The others of that time and of the two before are read meanwhile.
   await S.look();
   assert.deepEqual(S.pictures(), ["05:00", "05:10", "05:20"].flatMap(four));
-  assert.deepEqual([...new Set(S.used)].sort(), ["clouds apac /clouds", "clouds apac /clouds/ahead", ...[0, 1, 2, 3].map((i) => `noaa-${i} enam /noaa/lines`), "noaa-scan enam /noaa/scan"]);
-  assert.deepEqual([...S.objects].filter(([n]) => n !== "clouds").map(([, o]) => o.saved.size), [0, 0, 0, 0, 0], "the objects near the bucket keep nothing");
+  assert.deepEqual([...new Set(S.used)].sort(), ["clouds apac /clouds", "clouds apac /clouds/ahead", ...[0, 1].map((i) => `noaa-${i} enam /noaa/lines`), "noaa-scan enam /noaa/scan"]);
+  assert.deepEqual([...S.objects].filter(([n]) => n !== "clouds").map(([, o]) => o.saved.size), [0, 0, 0], "the objects near the bucket keep nothing");
   assert.deepEqual(await S.during(async () => { for (const q of ["area=taiwan", ...["05:20", "05:00"].flatMap((c) => ["asia", "taiwan"].flatMap((a) => ["", "&look=colour"].map((look) => `area=${a}${look}&time=2026-12-26T${c}:00%2B08:00`)))]) assert.equal((await S.get(q)).status, 200, q); }), [], "all of them are there");
   // The next minutes go on with the older ones; each is read once
   mock.timers.setTime(S.at("05:36"));
