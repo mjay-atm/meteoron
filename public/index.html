@@ -3,25 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0f1a24">
+<meta name="theme-color" content="#0a1522">
 <title>metéōron</title>
 <meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或按定位，入口有預報、觀測與研究三張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和各鄉鎮市區的地圖預報，觀測頁有測站地圖、測站讀數與歷史曲線，以及全台測站格子；研究頁（/lab）有附近、全臺和自選行政區的雷達回波圖，以及範圍相同、另可看臺灣和東亞的紅外線衛星雲圖，並比較多個行政區未來一週的風勢、降雨與溫度。像手機天氣 App 的單頁。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--bg:#0f1a24;--card:#172532;--card2:#1d2e3d;--line:#263848;--ink:#e6eef5;--soft:#8fa3b5;--acc:#5aaee8;--acc2:#2f6f9f;--sun:#f2b33d;--rain:#6fb7ef;--warm:#f0a35a;--cool:#6fb7ef}
+:root{color-scheme:dark;--bg:#0a1522;--card:#152433;--ink:#eef4f9;--soft:#bccddb;--acc:#5aaee8;--link:#9ad2f8;--sun:#f2b33d;--rain:#9ad2f8;--warm:#f0a35a;--cool:#6fb7ef;
+/* Panes and heading bands let the light behind the page through; --well: tracks of bars; --ctl: buttons and menus; --on: the chosen one; --frost: what content scrolls under.
+   --card: ground of the lists that menus open. Small letters are at least 4.5:1 where the light is brightest, so accents used as text have a lighter shade (--link). */
+--glass:linear-gradient(180deg,rgba(200,226,255,.15),rgba(180,212,246,.07) 26%,rgba(180,212,246,.06) 78%,rgba(200,226,255,.1));--band:linear-gradient(180deg,rgba(158,200,244,.27),rgba(120,168,220,.13));
+--edge:rgba(200,225,250,.13);--shine:rgba(222,238,255,.4);--line:rgba(200,225,250,.2);--grid:rgba(157,192,224,.3);--well:rgba(4,12,23,.4);--ctl:rgba(200,226,255,.08);--ctl-line:rgba(200,225,250,.34);--on:rgba(90,174,232,.32);--frost:rgba(13,29,47,.78)}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip}
-a{color:var(--acc)}
+html{background:var(--bg)}
+body{margin:0;color:var(--ink);font:16px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip}
+/* The light behind the panes: a layer of its own that stays where it is, so nothing is painted again while scrolling and it never ends. background-attachment:fixed would repaint, and iOS handles it badly. */
+body::before{content:"";position:fixed;top:0;left:0;z-index:-1;width:100%;height:100vh;height:100lvh;background:linear-gradient(118deg,#0a1624,#10263b 16%,#1a3a56 30%,#12283e 44%,#0b1828 58%,#142e47 74%,#1b3c59 86%,#0f2236)}
+a{color:var(--link)}
 /* The notice at the top of every page. Turquoise, because yellow, orange and red stand for warnings and strong wind here. */
 .notice{margin:0;padding:4px 8px;background:#2ee6c8;color:#06251f;font-size:min(15px,4.6vw);font-weight:700;line-height:1.5;text-align:center}
-.wrap{max-width:760px;margin:0 auto;padding:16px 16px 40px}
+.wrap{max-width:760px;margin:0 auto;padding:12px 16px 40px}
 button,select{font:inherit;color:var(--ink)}
+select option{color:var(--ink);background:var(--card)}
+/* A pane: light along its upper edge */
+.card,.pane,.sum,.mapbox,.tile,.note,.tipX,.lr,#labMore{border:1px solid var(--edge);border-top-color:var(--shine);background:var(--glass)}
+/* Panes reach further out than text and buttons, as do the warnings */
+.card,.pane,.sum,.mapbox,.warn,.tipX,#labMore{margin:0 -8px 8px;border-radius:12px}
+/* Heading of a section: a band from edge to edge */
+.lh,#vDetail h2{min-height:40px;margin:18px -16px 8px;padding:0 16px;border-top:1px solid rgba(214,234,255,.42);border-bottom:1px solid rgba(214,234,255,.1);background:var(--band)}
 .bar{--pl:12px;--pr:22px;display:flex;gap:8px;align-items:center;margin-bottom:10px}
-.bar select,.bar .btn{height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px}
+.bar select,.bar .btn{height:44px;border-radius:12px;border:1px solid var(--ctl-line);background:var(--ctl);padding:0 12px;font-size:16px}
 /* appearance:none because iOS Safari sets its own min-height and padding on natively drawn selects. Below 16px text it would zoom in on focus. */
-.bar select,#labMore select,.areas select{-webkit-appearance:none;appearance:none;max-width:200px;padding:0 var(--pr) 0 var(--pl);background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 14' fill='none' stroke='%238fa3b5' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.2 4.8 4.5 1.5l3.3 3.3M1.2 9.2l3.3 3.3 3.3-3.3'/%3E%3C/svg%3E") no-repeat right 9px center/9px 14px}
+.bar select,#labMore select,.areas select{-webkit-appearance:none;appearance:none;max-width:200px;padding:0 var(--pr) 0 var(--pl);background:var(--ctl) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 14' fill='none' stroke='%23bccddb' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.2 4.8 4.5 1.5l3.3 3.3M1.2 9.2l3.3 3.3 3.3-3.3'/%3E%3C/svg%3E") no-repeat right 9px center/9px 14px}
 /* Room for the longest names: 3 characters for a county, 4 for a township */
 #cty{flex:1 1 calc(3em + var(--pl) + var(--pr) + 2px)}
 #town{flex:1 1 calc(4em + var(--pl) + var(--pr) + 2px)}
@@ -35,11 +49,11 @@ button,select{font:inherit;color:var(--ink)}
 @media(max-width:374px){.bar{--pr:16px;gap:4px}#here{padding:0 6px}}
 @media(max-width:359px){.bar{--pl:5px;--pr:15px}#here{width:38px}#here span{display:none}.bar .ico{width:38px}}
 .status{color:var(--soft);font-size:13px;margin:0 0 12px}
-.note{background:var(--card);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--soft);margin:0 0 10px}
+.note{border-radius:12px;padding:10px 12px;font-size:13px;color:var(--soft);margin:0 0 10px}
 h1{font-size:26px;font-weight:900;margin:0 0 2px;line-height:1.2}
 .sub{color:var(--soft);font-size:14px;margin:0 0 16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px}
-button.card,a.card{display:block;width:100%;text-align:left;cursor:pointer;color:inherit;text-decoration:none}
+.card{padding:13px 14px}
+button.card,a.card{display:block;width:calc(100% + 16px);text-align:left;cursor:pointer;color:inherit;text-decoration:none}
 button.card:focus-visible,a.card:focus-visible,.btn:focus-visible,.warnT:focus-visible,select:focus-visible,.seg button:focus-visible,#mZoom button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .card .hd{display:flex;justify-content:space-between;align-items:center}
 .card .hd b{font-size:24px;font-weight:900}
@@ -50,9 +64,9 @@ button.card:focus-visible,a.card:focus-visible,.btn:focus-visible,.warnT:focus-v
 .big .m{font-size:13px;color:var(--soft)}
 .card .ft{font-size:13px;color:var(--soft)}
 .card.off{opacity:.6}
-.warn{background:#3a3012;border:1px solid #6b5716;border-radius:14px;font-size:14px;margin-bottom:8px}
-.warn:last-child{margin-bottom:14px}
-.warnT{display:flex;gap:10px;align-items:flex-start;width:100%;min-height:44px;padding:11px 12px;margin:0;border:0;border-radius:14px;background:none;color:inherit;font:inherit;text-align:left}
+.warn{background:#3a3012;border:1px solid #6b5716;font-size:14px}
+.warn:last-child{margin-bottom:12px}
+.warnT{display:flex;gap:10px;align-items:flex-start;width:100%;min-height:44px;padding:11px 12px;margin:0;border:0;border-radius:12px;background:none;color:inherit;font:inherit;text-align:left}
 button.warnT{cursor:pointer}
 .warnT>span{flex:1;min-width:0}
 .warnT span span{white-space:nowrap}
@@ -61,22 +75,22 @@ button.warnT{cursor:pointer}
 .warnT i.orange{--lamp:#ff8420}
 .warnT i.red{--lamp:#ff4b40}
 .warnT svg{width:22px;height:22px;flex:none;color:var(--soft)}
-.warnT[aria-expanded=true] svg{color:var(--acc)}
+.warnT[aria-expanded=true] svg{color:var(--link)}
 .warnX{padding:0 12px 12px 32px}
 .warnX p{margin:0}
 .warnX p+p{margin-top:8px;color:var(--soft);font-size:13px}
-.seg{display:grid;grid-template-columns:auto 1fr 1fr;gap:6px;background:var(--card);border-radius:14px;padding:5px;margin-bottom:10px}
-.seg button{border:0;background:none;border-radius:10px;min-height:40px;padding:0 12px;cursor:pointer;color:var(--soft)}
-.seg button.on{background:var(--acc);color:#0b1520;font-weight:700}
-.seg .back{border:1px solid var(--line);color:var(--ink)}
-.now{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;align-items:center;margin:6px 0 8px}
+.seg{display:grid;grid-template-columns:auto 1fr 1fr;gap:6px;border:1px solid var(--line);background:var(--ctl);border-radius:14px;padding:4px;margin-bottom:10px}
+.seg button{border:1px solid transparent;background:none;border-radius:10px;min-height:40px;padding:0 12px;cursor:pointer;color:var(--soft)}
+.seg button.on{border-color:var(--acc);background:var(--on);color:#f0f8ff;font-weight:700}
+.seg .back{border-color:var(--ctl-line);background:var(--ctl);color:var(--ink)}
+.now{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;align-items:center;margin:4px 0 6px}
 .now .ic{text-align:center;font-size:20px;font-weight:700}
 .now .ic svg{width:64px;height:64px;display:block}
 .now .t{font-size:64px;font-weight:300;line-height:1}
 .now .t small{font-size:.4em;vertical-align:top}
 .now .m{font-size:13px;color:var(--soft)}
 .toggle{display:flex;justify-content:center;margin:6px 0 14px}
-.toggle button{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--line);background:var(--card);border-radius:999px;min-height:36px;padding:0 16px;color:var(--acc);font-size:14px;cursor:pointer}
+.toggle button{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--ctl-line);background:var(--ctl);border-radius:999px;min-height:36px;padding:0 16px;color:#b8e0fb;font-size:14px;cursor:pointer}
 /* One arrow for both states, turned over when open. It is centred in its box, so turning does not move it.
    The characters sit about half a pixel below the button's middle, so the arrow does too. */
 .toggle svg{width:12px;height:12px;flex:none;position:relative;top:.5px}
@@ -90,11 +104,13 @@ button.warnT{cursor:pointer}
 .fold>.kv{transition:opacity .3s ease;opacity:0}
 .fold.open>.kv{opacity:1}
 @media(prefers-reduced-motion:reduce){.fold,.fold>.kv{transition:none}}
-h2{font-size:20px;font-weight:900;margin:22px 0 10px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
-h2 small{font-size:15px;color:var(--soft);font-weight:500}
+h2{font-size:20px;font-weight:900;margin:0;display:flex;justify-content:space-between;align-items:center;gap:10px}
+h2 small{font-size:13px;color:#d0dde9;font-weight:500}
+.pane{padding:8px 7px 4px}
+.pane>.now,.pane>.legend,.pane .kv{margin-left:8px;margin-right:8px}
 #chart{width:100%;height:270px;display:block;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:crosshair}
 #chart text{font-size:11px;fill:var(--soft)}
-.tbl{margin-top:8px;overflow:hidden}
+.tbl{margin-top:4px;overflow:hidden}
 .tbl.anim{transition:height .45s cubic-bezier(.65,0,.35,1)}
 .tbl table{border-collapse:collapse;width:100%;table-layout:fixed;text-align:center}
 .tbl col.dc{width:48px}
@@ -103,13 +119,13 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .tbl thead tr:last-child th{border-bottom:1px solid var(--line);padding-bottom:6px}
 .tbl th.d{text-align:left;color:var(--ink);font-size:15px;font-weight:700;padding:0}
 .tbl th.d span{display:block;font-size:11px;color:var(--soft);font-weight:400;letter-spacing:0}
-.tbl td{padding:8px 0 6px;color:var(--acc);font-size:12px;font-weight:500}
+.tbl td{padding:8px 0 6px;color:var(--link);font-size:12px;font-weight:500}
 .tbl tbody tr{border-bottom:1px solid var(--line)}
 .tbl tbody tr:last-child{border-bottom:0}
 .tbl td svg{width:24px;height:24px;display:block;margin:0 auto 3px}
 .tbl td.past{opacity:.42}
 .tbl td.na{color:var(--soft);opacity:.5}
-.tbl td.cur{background:var(--card2);border-radius:10px;color:var(--ink)}
+.tbl td.cur{background:rgba(200,226,255,.17);border-radius:10px;color:var(--ink)}
 .tbl td[data-s]{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .tbl td.sel{box-shadow:inset 0 0 0 2px var(--acc);border-radius:10px;opacity:1}
 #chart .pick{transform-box:fill-box;transform-origin:center;animation:pop .28s ease-out}
@@ -119,23 +135,26 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 @media(prefers-reduced-motion:reduce){.tbl.anim{transition:none}#chart .pick,#chart .jump{animation:none}}
 .tbl .noon{border-left:1px solid var(--line)}
 .q{font-size:44px;font-weight:700;fill:var(--soft)}
-.toggle.wide{position:relative;margin:10px 0 14px}
-.toggle.wide::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px solid var(--line)}
-.toggle.wide button{position:relative;background:var(--bg)}
-.sum{background:var(--card);border-radius:14px;padding:12px 14px;font-size:15px}
+.toggle.wide{align-items:center;margin:6px 0 4px}
+.toggle.wide::before,.toggle.wide::after{content:"";flex:1;border-top:1px solid var(--line)}
+.sum{padding:11px 14px;font-size:15px}
 .ov{display:grid;grid-template-columns:88px 34px minmax(0,1fr) 44px;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
-.ov:last-child{border-bottom:0}
+.ov:first-child{padding-top:2px}
+.ov:last-child{border-bottom:0;padding-bottom:2px}
 .ov .w b{display:block;font-size:15px}
 .ov .w span{font-size:12px;color:var(--soft)}
 .ov svg{width:32px;height:32px}
 .ov .desc{font-size:14px}
 .ov .rng{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--soft);margin-top:4px}
 .ov .rng span{flex:none;min-width:24px;font-variant-numeric:tabular-nums}
-.ov .rng i{position:relative;flex:1;height:6px;border-radius:3px;background:var(--card2);max-width:160px}
+.ov .rng i{position:relative;flex:1;height:6px;border-radius:3px;background:var(--well);max-width:160px}
 /* --a and --b: ends of the bar on the track, 0 to 1. The 6px keeps a visible dot when both are equal. */
 .ov .rng i b{position:absolute;top:0;bottom:0;left:calc((100% - 6px)*var(--a));right:calc((100% - 6px)*(1 - var(--b)));border-radius:3px}
 .ov .p{text-align:right;color:var(--rain);font-weight:700;font-size:16px}
 .ov .p span{display:block;font-size:11px;color:var(--soft);font-weight:400}
+/* The figure to notice first: dark on a light plate */
+.key{display:inline-block;padding:0 6px;border-radius:5px;background:#eef4f9;color:#0b1520;line-height:1.3}
+.ov .p .key{margin-right:-6px}
 .rn{display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
 .rn:first-child{padding-top:0}
 .rn:last-child{border-bottom:0;padding-bottom:0}
@@ -143,65 +162,68 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .rn .w span,.rn .v span{display:block;font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums}
 .rh{margin:14px 0 2px;font-size:13px;color:var(--soft)}
 .rh:first-child{margin-top:0}
-.rn i{height:10px;border-radius:5px;background:var(--card2);overflow:hidden}
+.rn i{height:10px;border-radius:5px;background:var(--well);overflow:hidden}
 .rn i b{display:block;height:100%;border-radius:5px}
 .rn .v{text-align:right;min-width:92px;font-size:13px;color:var(--soft)}
 .rn .v b{font-size:18px;color:var(--ink);font-variant-numeric:tabular-nums}
+.rn .v .key{margin:1px 0;color:#0b1520}
 #rBox.stale{opacity:.45}
-#rCap{margin:-4px 2px 0}
+#rCap{margin:0 8px}
 .ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
-.ctl select{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 10px;font-size:16px;flex:1 1 140px}
-.ctl .btn{min-height:40px;width:40px;border-radius:50%;border:1px solid var(--line);background:var(--card)}
+.ctl select{min-height:44px;border-radius:12px;border:1px solid var(--ctl-line);background-color:var(--ctl);padding:0 10px;font-size:16px;flex:1 1 140px}
 .cap{font-size:13px;color:var(--soft);margin:0 0 10px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:6px}
-.tile{border:1px solid var(--line);background:var(--acc2);color:#fff;border-radius:10px;padding:6px 4px;text-align:center;cursor:pointer;min-height:64px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:6px;margin:0 -8px}
+.tile{border-radius:10px;padding:6px 4px;text-align:center;cursor:pointer;min-height:64px}
 .tile svg{width:24px;height:24px;display:block;margin:2px auto}
 .tile b{display:block;font-size:13px;font-weight:500}
 .tile span{font-size:13px;font-weight:700}
-.tile.on{background:var(--acc);color:#0b1520;outline:2px solid #fff}
+.tile.on{border-color:var(--acc);background:var(--on);color:#f0f8ff}
 .ctl.two select{flex:1 1 0;min-width:0}
 .ctl select:disabled{opacity:1;color:var(--soft)}
 .mhd{display:flex;align-items:center;gap:8px;margin:2px 0 8px}
 .mhd .cap{flex:1;margin:0}
-.mhd .btn{min-height:40px;width:40px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:18px}
+.mhd .btn{min-height:40px;width:40px;border-radius:50%;border:1px solid var(--ctl-line);background:var(--ctl);font-size:18px}
 .mhd .btn:disabled{opacity:.35}
 #mCap span{white-space:nowrap}
 .stale #chart,.stale #wLeg,.stale .tbl,.stale .sum{opacity:.45;transition:opacity .15s}
 #tmap.wait{opacity:.45}
-.mapbox{border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.015);padding:10px;position:relative}
+/* Maps stand on an opaque ground, so that the light changes none of their colours */
+.mapbox{padding:8px;position:relative}
+.mapbox .legend{margin-left:2px;margin-right:2px}
+#tmap,#omap{border-radius:7px;background:#121d27}
 #tmap{display:block;width:100%;height:auto;max-height:72vh;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 #tmap>path{stroke:#0e1a26;stroke-width:1.6;stroke-linejoin:round;cursor:pointer;vector-effect:non-scaling-stroke;transition:fill .2s}
 #tmap>path.edge,#tmap>path.far,#tmap>path.rim{fill:none;pointer-events:none}
 #tmap>path.edge{stroke:var(--acc);stroke-width:7}
 #tmap>path.in{stroke-width:1.2}
-#tmap>path.far{stroke:var(--line)}
+#tmap>path.far{stroke:#263848}
 #tmap>path.rim{stroke-width:5}
 #tmap>path.wide{stroke-width:7}
 #tmap>path.line{fill:none;pointer-events:none;stroke:rgba(10,20,30,.8);stroke-width:1.2}
 #tmap .fld{pointer-events:none}
 #tmap>path.on{stroke:#fff;stroke-width:2.4}
-#tmap .frame{fill:none;stroke:var(--line);stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
+#tmap .frame{fill:none;stroke:#263848;stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
 #tmap text{fill:#fff;font-weight:600;pointer-events:none;paint-order:stroke;stroke:rgba(10,20,30,.75);stroke-linejoin:round}
 #tmap .lab{pointer-events:none}
 #tmap .ink text{fill:#0b1520;stroke:rgba(255,255,255,.85)}
 #mZoom{display:flex;flex-wrap:wrap;gap:8px}
 #mZoom:not(:empty){margin-bottom:8px}
-#mZoom button{display:flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border:1px solid var(--acc);border-radius:20px;background:var(--card);font-size:14px;cursor:pointer}
+#mZoom button{display:flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border:1px solid var(--acc);border-radius:20px;background:var(--ctl);font-size:14px;cursor:pointer}
 #mZoom svg{width:16px;height:16px;flex:none}
 #mMsg{margin:6px 2px 0}
 #omap{display:block;width:100%;height:auto;max-height:72vh;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;cursor:pointer}
 #omap.wait{opacity:.45}
 #omap>path{stroke:#0e1a26;stroke-width:1.4;stroke-linejoin:round;vector-effect:non-scaling-stroke;transition:fill .2s}
 #omap>path.on{stroke:#cfe3f3;stroke-width:1.6}
-#omap .frame{fill:none;stroke:var(--line);stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
+#omap .frame{fill:none;stroke:#263848;stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
 #omap .lab{pointer-events:none}
 #omap text{fill:var(--ink);font-weight:500;paint-order:stroke;stroke:rgba(10,20,30,.8);stroke-linejoin:round}
 #omap text.on{fill:#fff;font-weight:700}
-#omap text.na{fill:var(--soft)}
-#omap text.tn{fill:var(--soft);stroke:none;opacity:.75}
+#omap text.na{fill:#8fa3b5}
+#omap text.tn{fill:#8fa3b5;stroke:none;opacity:.75}
 .off{font-size:13px;color:var(--soft);margin:8px 2px 0}
-.off button{border:1px solid var(--line);background:var(--card);border-radius:999px;min-height:36px;padding:0 12px;margin:0 6px 6px 0;font-size:13px;cursor:pointer}
-#oCard{margin-top:14px}
+.off button{border:1px solid var(--ctl-line);background:var(--ctl);border-radius:999px;min-height:36px;padding:0 12px;margin:0 6px 6px 0;font-size:13px;cursor:pointer}
+#oCard{margin-top:8px}
 #oCard .now{margin:4px 0 8px}
 #oCard .now .t{font-size:46px}
 #oCard .now .ic svg{width:48px;height:48px;margin:0 auto}
@@ -213,9 +235,12 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .hh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
 .hh b{font-size:16px;font-weight:900;white-space:nowrap}
 .chips{display:flex;gap:5px}
-.chips button{flex:1 1 auto;border:1px solid var(--line);background:none;border-radius:999px;min-height:36px;padding:0 7px;font-size:13px;color:var(--soft);white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.chips button{flex:1 1 auto;border:1px solid var(--ctl-line);background:var(--ctl);border-radius:999px;min-height:36px;padding:0 7px;font-size:13px;color:#d0dde9;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .hh .chips button{padding:0 9px}
-.chips button.on{border-color:var(--acc);color:var(--acc);background:rgba(90,174,232,.14);font-weight:700}
+.chips button.on{border-color:var(--acc);color:#f0f8ff;background:var(--on);font-weight:700}
+/* Buttons lower than 44px take taps around them too */
+.chips button,.toggle button,.off button,.tags button{position:relative}
+.chips button::before,.toggle button::before,.off button::before,.tags button::before{content:"";position:absolute;inset:-5px -3px}
 .chips button:disabled{opacity:.35;cursor:default}
 .chips button:focus-visible,#hist:focus-visible,.off button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .hst{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 8px;font-size:12px;color:var(--soft)}
@@ -227,8 +252,8 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #hist{outline:none;width:100%;height:224px;display:block;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:crosshair}
 #hist text{font-size:11px;fill:var(--soft);font-variant-numeric:tabular-nums}
 #hist text.hi{fill:var(--ink)}
-#hist .gr{stroke:#263848}
-#hist .day{stroke:#3a5066}
+#hist .gr,#chart .gr{stroke:var(--grid)}
+#hist .day,#chart .day{stroke:rgba(157,192,224,.5)}
 #hist .cross{stroke:var(--acc);stroke-opacity:.6;stroke-width:1.5}
 #hist .band{fill:rgba(255,255,255,.08)}
 #hBox{transition:opacity .15s}
@@ -251,34 +276,35 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 /* Research page (/lab) */
 .lhd{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .lhd h1{flex:1;margin:0;font-size:22px;white-space:nowrap}
-.lhd .btn{display:flex;align-items:center;justify-content:center;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.lhd .btn{display:flex;align-items:center;justify-content:center;height:44px;padding:0 12px;border:1px solid var(--ctl-line);border-radius:12px;background:var(--ctl)}
 .lhd .ico{width:44px;padding:0}
 .lhd .ico svg{width:20px;height:20px}
 .tags{display:flex;flex-wrap:wrap;gap:6px}
-.tags button{display:flex;align-items:center;gap:4px;min-height:36px;padding:0 9px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:14px;cursor:pointer}
+.tags button{display:flex;align-items:center;gap:4px;min-height:36px;padding:0 9px;border:1px solid var(--ctl-line);border-radius:999px;background:var(--ctl);font-size:14px;cursor:pointer}
 .tags small{font-size:11px;color:var(--soft)}
 .tags svg{width:10px;height:10px;flex:none;color:var(--soft)}
-#labAdd{gap:6px;border-color:var(--acc);color:var(--acc);font-size:14px;white-space:nowrap}
+#labAdd{gap:6px;border-color:var(--acc);color:var(--link);font-size:14px;white-space:nowrap}
 #labAdd svg{width:12px;height:12px;flex:none}
 #labAdd[aria-expanded=true] svg{transform:rotate(180deg)}
-#labMore{padding:12px;border:1px solid var(--line);border-radius:18px;background:var(--card)}
-#labMore select{--pl:12px;--pr:26px;display:block;width:100%;max-width:none;height:44px;margin:0 0 8px;border:1px solid var(--line);border-radius:12px;font-size:16px}
+#labMore{padding:12px}
+#labMore select{--pl:12px;--pr:26px;display:block;width:100%;max-width:none;height:44px;margin:0 0 8px;border:1px solid var(--ctl-line);border-radius:12px;font-size:16px}
 #labTowns{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px}
 #labTowns button{min-height:40px;font-size:14px}
 #labTags{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 #labDone{width:100%;height:44px;margin-top:12px;border:0;border-radius:12px;background:var(--acc);color:#0b1520;font-weight:700}
 #labStat{margin:10px 0 0}
 /* Radar echoes: a square map, so its height is known before the data arrives */
-#labEcho h2,#labCloud h2,#labBox h2{align-items:center;gap:8px;margin:0;white-space:nowrap}
-.areas{gap:6px;margin:6px 0 8px}
-.areas button{flex:none;min-height:40px;padding:0 13px;font-size:16px}
-.areas select{--pl:14px;--pr:26px;flex:1 1 0;min-width:0;max-width:320px;height:40px;border:1px solid var(--line);border-radius:999px;font-size:16px;color:var(--soft)}
-.areas select.on{border-color:var(--acc);color:var(--acc);font-weight:700}
+.lh h2{gap:8px;white-space:nowrap}
+.areas{gap:6px;margin:8px 0}
+.areas button{flex:none;min-height:34px;padding:0 12px;font-size:15px}
+/* 34px high like the buttons beside it, with a clear border that makes the area to tap 44px */
+.areas select{--pl:14px;--pr:26px;flex:1 1 0;min-width:0;max-width:320px;height:44px;margin:-5px 0;border:solid transparent;border-width:5px 0;border-radius:17px/22px;background-clip:padding-box;box-shadow:inset 0 0 0 1px var(--ctl-line);font-size:16px;color:#d0dde9}
+.areas select.on{background-color:var(--on);box-shadow:inset 0 0 0 1px var(--acc);color:#f0f8ff;font-weight:700}
 .areas select[hidden]{display:none}
-.areas option{color:var(--ink);background:var(--card)}
 #labEcho .mhd{margin:0 0 6px;min-height:42px}
-#echoCap b,#cloudCap b{color:var(--ink)}
+#echoCap b:not(.key),#cloudCap b{color:var(--ink)}
 #echoCap b:first-child,#cloudCap b:first-child{font-size:15px}
+#echoCap .key{font-size:15px}
 #echoCap span,#cloudCap span{white-space:nowrap}
 #echoMap,#cloudMap{display:block;width:min(100%,72vh);aspect-ratio:1;margin:0 auto;border-radius:14px;background:#0a121a}
 #echoMap.wait,#cloudMap.wait{opacity:.4}
@@ -295,69 +321,81 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 #cloudLeg b{color:var(--ink)}
 /* The marked period and its buttons stay in view while the charts scroll under them. Below them stays the row of dates of the section in view:
    the next section pushes it away, so the same dates never stand twice at the top. --bar: height of #labBar. */
-#labBar{position:sticky;top:0;z-index:3;margin:4px -16px 0;padding:4px 16px 0;background:var(--bg)}
+#labBar{position:sticky;top:0;z-index:3;margin:4px -16px 0;padding:4px 16px 0}
+/* Frosted glass over what scrolls under it. The only blur on the page, because it is worked out again for every step. */
+#labBar,.days{background:var(--frost);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4)}
 #labBar .mhd{margin:0;min-height:44px}
 #labBar .cap{line-height:1.4}
 #labBar .cap b{color:var(--ink);font-size:15px}
 #labBar .cap span{white-space:nowrap}
-.days{position:sticky;top:calc(var(--bar,48px) - 1px);z-index:2;margin:0 -16px;padding:0 16px;background:var(--bg);border-bottom:1px solid var(--line)}
-.days:not(:first-child){margin-top:4px}
+.days{position:sticky;top:calc(var(--bar,48px) - 1px);z-index:2;margin:3px -16px 0;padding:0 16px;border-bottom:1px solid var(--line)}
 /* The edge of the bar where no row of dates covers it */
 #labBox::before{content:"";display:block;position:sticky;top:var(--bar,48px);z-index:1;height:1px;margin:0 -16px -1px;background:var(--line)}
 .days svg{display:block;width:100%;height:34px}
 .days text{fill:var(--soft);font-size:11px}
-.days text.d{fill:var(--ink);font-size:13px;font-weight:700}
-.lh{display:flex;align-items:center;gap:8px;min-height:36px;margin:10px 0 2px}
-.lh .chips button{padding:0 9px}
-#labBox h2 small{font-size:13px}
+.days text.d{fill:#d9e4ee;font-size:13px;font-weight:500}
+.days text.now{fill:#fff;font-weight:700}
+.lh{display:flex;align-items:center;gap:8px;margin:10px -16px 0}
+.lh .chips button{min-height:28px;padding:0 9px}
+.lh .chips button::before{inset:-9px -3px}
 /* Info button: the icon alone, with a larger area to press; its panel opens below */
 .tip{flex:none;display:flex;width:44px;height:44px;margin:-8px -11px -8px auto;padding:11px;border:0;background:none;color:var(--soft);cursor:pointer}
 .tip svg{width:22px;height:22px}
-.tip[aria-expanded=true]{color:var(--acc)}
+.tip[aria-expanded=true]{color:var(--link)}
 .tip:focus-visible{outline:2px solid var(--acc);outline-offset:-6px;border-radius:14px}
-.tipX{margin:4px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card);font-size:13px;color:var(--soft)}
+.tipX{margin-top:8px;padding:10px 14px;font-size:13px;color:var(--soft)}
 .tipX p{margin:0 0 6px}
+.tipX>:last-child{margin-bottom:0}
 .tipX b{color:var(--ink)}
 .tipX .legend{margin:0}
-#labBox .cap{margin:0 0 4px}
-.lr{position:relative;margin:0 0 8px}
+#labBox .cap{margin:6px 0}
+#labBox section:first-child .lh{margin-top:0}
+.lr{position:relative;margin:0 -8px 4px;padding:0 7px;border-radius:8px;overflow:hidden}
+.days+.lr{margin-top:4px}
 /* The name stands at the left of the chart and reads downwards, with the county in small letters above it where two names are equal */
-.lr>b{position:absolute;left:0;top:0;bottom:0;width:16px;display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;font-size:15px;line-height:16px;white-space:nowrap}
+.lr>b{position:absolute;left:7px;top:0;bottom:0;width:16px;display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;font-size:15px;line-height:16px;white-space:nowrap}
 .lr>b small{margin-bottom:3px;font-size:10px;font-weight:400;color:var(--soft)}
 .lr .cap{padding-left:24px}
 .lr svg{display:block;width:100%;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:crosshair}
 .lr text{font-size:10px;fill:var(--soft);font-variant-numeric:tabular-nums}
-.lr text.v{font-size:12px;fill:var(--ink);font-weight:500;paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
+.lr text.v{font-size:13px;fill:#fff;font-weight:700;paint-order:stroke;stroke:#12263a;stroke-width:3px;stroke-linejoin:round}
+.lr text.key{fill:#0b1520;stroke:none}
+.lr .plate{fill:#eef4f9}
 /* The next hour: one bar per township */
 .hb{width:100%;border-collapse:collapse;font-size:14px}
 .hb th,.hb td{height:30px;padding:0}
 .hb th{padding-right:10px;text-align:left;font-size:15px;white-space:nowrap}
 .hb small{margin-right:3px;font-size:11px;font-weight:400;color:var(--soft)}
 .hb .run{width:100%}
-.hb .run i{display:block;height:12px;border-radius:3px;background:#0a121a;overflow:hidden}
+.hb .run i{display:block;height:12px;border-radius:3px;background:var(--well);overflow:hidden}
 .hb .run i i{min-width:2px}
 .hb td:last-child{padding-left:10px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 @media(max-width:340px){.lh .chips button{padding:0 6px}}
-.lr .night{fill:#0a121a}
-.lr .gr{stroke:#263848;stroke-dasharray:2 3}
-.lr .cut{stroke:var(--soft);stroke-opacity:.6}
+.lr .night{fill:#040c17;fill-opacity:.17}
+.lr .gr{stroke:var(--grid);stroke-dasharray:2 3}
+.lr .cut{stroke:var(--soft);stroke-opacity:.7}
 .lr .none{fill:url(#hatch)}
-.lr .lsel{fill:#5aaee8;opacity:.22}
-/* Temperatures by day: the rows stand close, parted by a line; .tl joins the days, .t is a figure at a capsule */
-.lr.byday{margin:0;border-top:1px solid var(--line)}
-.days+.lr.byday{border-top:0}
+.lr .lsel{fill:var(--acc);fill-opacity:.27;stroke:#7cc6f7;stroke-width:1.4}
+/* Temperatures by day: .tl joins the days, .t is a figure at a capsule */
 .byday .tl{fill:none;stroke:var(--soft);stroke-width:1.5;stroke-opacity:.7;stroke-linejoin:round}
-.lr text.t{font-size:13px;font-weight:600;fill:var(--ink)}
-.lr text.t.on{font-weight:700;fill:#fff}
+.lr text.t{font-size:13px;font-weight:700;fill:#fff}
 #srcBar{display:flex;align-items:center}
-.pick{font-size:14px;margin-top:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pick{font-size:14px;margin:8px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .pick svg{width:22px;height:22px}
 .pick b{margin-right:6px}
-footer{margin-top:26px;border-top:1px solid var(--line);padding-top:14px;color:var(--soft);font-size:13px}
+footer{margin-top:22px;border-top:1px solid var(--line);padding-top:14px;color:var(--soft);font-size:13px}
 footer p{margin:0 0 6px}
 .err{background:#3a1d1d;border:1px solid #7a3232;border-radius:12px;padding:10px 12px;font-size:14px;margin:0 0 10px}
 [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+/* Solid grounds instead of glass: where the browser cannot blur, only under what scrolls; where less transparency or more contrast is asked for, everywhere */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:root{--frost:#0f2034}}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
+:root{--glass:#152433;--band:#22374d;--ctl:#1d3044;--on:#235379;--frost:#0a1522;--edge:#36506a;--shine:#5b7a98;--line:#36506a;--well:#0a121a}
+body::before{display:none}
+#labBar,.days{-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+@media(prefers-contrast:more){:root{--soft:#dfe8f0;--edge:#8fa9c2;--shine:#8fa9c2;--line:#8fa9c2;--grid:#7f98b0;--ctl-line:#bccddb}}
 </style>
 </head>
 <body>
@@ -403,16 +441,16 @@ footer p{margin:0 0 6px}
 
   <div id="vDetail" hidden>
     <div id="pFc">
-      <div class="now"><div class="ic"><svg id="nIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><span id="nWx"></span></div><div><div class="t" id="nT"></div><div class="m" id="nM"></div></div></div>
+      <div class="pane"><div class="now"><div class="ic"><svg id="nIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><span id="nWx"></span></div><div><div class="t" id="nT"></div><div class="m" id="nM"></div></div></div>
       <div class="fold" id="nWrap"><div class="kv" id="nKv"></div></div>
-      <div class="toggle wide"><button type="button" id="nTog" aria-expanded="false" aria-controls="nWrap"><span>展開</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4 6 8l4-4"/></svg></button></div>
+      <div class="toggle wide"><button type="button" id="nTog" aria-expanded="false" aria-controls="nWrap"><span>展開</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4 6 8l4-4"/></svg></button></div></div>
 
       <div id="threeH">
         <h2>未來每三小時 <small id="thPlace"></small></h2>
-        <svg id="chart" role="img" aria-label="未來三天的溫度曲線、每三小時降雨機率與風勢"></svg>
+        <div class="pane"><svg id="chart" role="img" aria-label="未來三天的溫度曲線、每三小時降雨機率與風勢"></svg>
         <div class="legend marks" id="wLeg"></div>
         <div class="tbl"><table id="grid3"></table></div>
-        <div class="toggle wide"><button type="button" id="gTog" aria-expanded="false"><span>展開</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4 6 8l4-4"/></svg></button></div>
+        <div class="toggle wide"><button type="button" id="gTog" aria-expanded="false"><span>展開</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4 6 8l4-4"/></svg></button></div></div>
         <div class="sum" id="sumTxt"></div>
       </div>
       <p class="cap" id="noThree" hidden>選一個鄉鎮市區就能看每三小時預報。這裡顯示縣市預報。</p>
@@ -991,14 +1029,17 @@ function drawRain(){
   $('rPlace').textContent = st.town || `全${st.c.slice(-1)}最大`;
   $('rBox').classList.toggle('stale', wait);
   if (wait && $('rList').querySelector('.rn')) return;          // keep the previous list, dimmed, so the layout holds
+  /* Without a township: the wettest one of the county */
+  const own = p => st.town ? [st.town, p.v[st.town]] : Object.entries(p.v).reduce((a, x) => (x[1] && (!a[1] || x[1][0] > a[1][0] || (x[1][0] === a[1][0] && x[1][2] > a[1][2])) ? x : a), ['', null]);
+  /* The most rain of the list stands on a light plate, by class and from 10 mm on */
+  const most = Math.max(...P.map(p => { const v = own(p)[1]; return v && v[0] >= 10 ? rainStep(v) : 0; }));
   const rows = P.map(p => {
-    /* Without a township: the wettest one of the county */
-    const [n, v] = st.town ? [st.town, p.v[st.town]] : Object.entries(p.v).reduce((a, x) => (x[1] && (!a[1] || x[1][0] > a[1][0] || (x[1][0] === a[1][0] && x[1][2] > a[1][2])) ? x : a), ['', null]);
+    const [n, v] = own(p);
     const k = v ? rainStep(v) : 0;
     const more = !v ? '沒有資料' : st.town ? (isWet(v) ? `平均 ${avgTxt(v)}` : '') : (v[0] > 0 ? n : '');
     /* With 6-hour and 12-hour periods in one list, each group gets a heading */
     const head = p.k !== 'radar' && P.some(x => x.k === 'typhoon') && P.find(x => x.k === p.k) === p ? `<p class="rh">${p.k === 'typhoon' ? '每 6 小時（颱風警報期間）' : '每 12 小時'}</p>` : '';
-    return `${head}<div class="rn"><div class="w"><b>${rainName(p)}</b><span>${periodTime(p)}</span></div><i>${k ? `<b style="width:${(k / RSTEPS.length * 100).toFixed(1)}%;background:${RSTEPS[k-1][1]}"></b>` : ''}</i><div class="v"><b>${esc(rainTxt(v))}</b>${v ? ' mm' : ''}<span>${esc(more)}</span></div></div>`;
+    return `${head}<div class="rn"><div class="w"><b>${rainName(p)}</b><span>${periodTime(p)}</span></div><i>${k ? `<b style="width:${(k / RSTEPS.length * 100).toFixed(1)}%;background:${RSTEPS[k-1][1]}"></b>` : ''}</i><div class="v"><b${k && k === most ? ' class="key"' : ''}>${esc(rainTxt(v))}</b>${v ? ' mm' : ''}<span>${esc(more)}</span></div></div>`;
   });
   $('rList').innerHTML = rows.join('') || `<p class="cap" style="margin:0">${esc(wait ? '雨量預報載入中…' : r.err || '目前沒有讀得到的雨量預報。')}</p>`;
   const at = k => P.find(p => p.k === k), day = at('map'), hour = at('radar'), six = at('typhoon');
@@ -1571,10 +1612,10 @@ function drawHistory(){
       if (!prev && !next && p !== newest) g += dotAt(p, 2, 'fill="#5aaee8"');
     });
     g += `<path d="${d}" fill="none" stroke="#5aaee8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-    g += dotAt(newest, 4, 'fill="#5aaee8" stroke="#172532" stroke-width="2"');
+    g += dotAt(newest, 4, 'fill="#5aaee8" stroke="#12263a" stroke-width="2"');
     if (max.v > min.v) {
-      g += dotAt(max, 4, 'fill="#172532" stroke="#f0a35a" stroke-width="2"') + label(max, short(max.v));
-      if (!E.zero) g += dotAt(min, 4, 'fill="#172532" stroke="#6fb7ef" stroke-width="2"') + label(min, short(min.v), true);
+      g += dotAt(max, 4, 'fill="#12263a" stroke="#f0a35a" stroke-width="2"') + label(max, short(max.v));
+      if (!E.zero) g += dotAt(min, 4, 'fill="#12263a" stroke="#6fb7ef" stroke-width="2"') + label(min, short(min.v), true);
     }
     if (sel && sel.v != null) g += dotAt(sel, 5.5, 'fill="#0f1a24" stroke="#e6eef5" stroke-width="2.5"');
   }
@@ -1766,8 +1807,8 @@ function render(){
     const los = list.map(p => p.lo).filter(v => v != null), his = list.map(p => p.hi).filter(v => v != null);
     rows.push({ a: `週${wk(f.s)} ${md(f.s)}`, b: d && n ? '白天／晚上' : d ? '白天' : '晚上', wx: f.wx, lo: los.length ? Math.min(...los) : null, hi: his.length ? Math.max(...his) : null, night: !d, pop: null, nwx: d && n ? n.wx : '' });
   });
-  const temps = rows.flatMap(r => [r.lo, r.hi]).filter(v => v != null), tMin = Math.min(...temps), tMax = Math.max(...temps);
-  $('ovList').innerHTML = rows.map(r=>`<div class="ov"><div class="w"><b>${r.a}</b><span>${r.b}</span></div><svg viewBox="0 0 64 64" aria-hidden="true">${icon(r.wx,r.night)}</svg><div><div class="desc">${esc(r.wx || '—')}${r.nwx ? ' · 晚上' + esc(r.nwx) : ''}</div><div class="rng"><span>${nv(r.lo)}°</span>${tempBar(r.lo, r.hi, tMin, tMax)}<span>${nv(r.hi)}°</span></div></div><div class="p">${r.pop != null ? `${r.pop}%<span>降雨</span>` : ''}</div></div>`).join('') || '<p class="cap">目前沒有預報資料。</p>';
+  const temps = rows.flatMap(r => [r.lo, r.hi]).filter(v => v != null), tMin = Math.min(...temps), tMax = Math.max(...temps), pMax = Math.max(50, ...rows.map(r => r.pop ?? 0));      // pMax: the highest chance of rain, on a light plate from 50% on
+  $('ovList').innerHTML = rows.map(r=>`<div class="ov"><div class="w"><b>${r.a}</b><span>${r.b}</span></div><svg viewBox="0 0 64 64" aria-hidden="true">${icon(r.wx,r.night)}</svg><div><div class="desc">${esc(r.wx || '—')}${r.nwx ? ' · 晚上' + esc(r.nwx) : ''}</div><div class="rng"><span>${nv(r.lo)}°</span>${tempBar(r.lo, r.hi, tMin, tMax)}<span>${nv(r.hi)}°</span></div></div><div class="p">${r.pop != null ? `<b${r.pop === pMax ? ' class="key"' : ''}>${r.pop}%</b><span>降雨</span>` : ''}</div></div>`).join('') || '<p class="cap">目前沒有預報資料。</p>';
 
   /* Township map */
   if (st.tab === 'fc' && st.view !== 'home') {
@@ -1921,9 +1962,9 @@ function drawChart(t, prog = 0, picked = false){
   let g = `<defs><clipPath id="cv"><rect x="0" y="0" width="${right + 4}" height="${H}"/></clipPath></defs>`;
   /* Day separators */
   g += `<text x="${x(0)}" y="12" text-anchor="middle">${dayName(P[0].iso)}</text>`;
-  P.forEach((p,i) => { if (i && hr(p.iso) === 0 && vis(i)) g += `<line x1="${x(i)}" x2="${x(i)}" y1="18" y2="${bBot}" stroke="#4a6077" stroke-dasharray="3 3"/><text x="${x(i)}" y="12" text-anchor="middle">${dayName(p.iso)}</text>`; });
+  P.forEach((p,i) => { if (i && hr(p.iso) === 0 && vis(i)) g += `<line x1="${x(i)}" x2="${x(i)}" y1="18" y2="${bBot}" class="day" stroke-dasharray="3 3"/><text x="${x(i)}" y="12" text-anchor="middle">${dayName(p.iso)}</text>`; });
   /* Rain-chance scale */
-  [[100,bTop],[50,(bTop+bBot)/2],[0,bBot]].forEach(([v,yy]) => { g += `<line x1="${L-6}" x2="${Wd-R+6}" y1="${yy}" y2="${yy}" stroke="#263848" stroke-dasharray="2 3"/><text x="${L-10}" y="${yy+4}" text-anchor="end" style="font-size:10px">${v}%</text>`; });
+  [[100,bTop],[50,(bTop+bBot)/2],[0,bBot]].forEach(([v,yy]) => { g += `<line x1="${L-6}" x2="${Wd-R+6}" y1="${yy}" y2="${yy}" class="gr" stroke-dasharray="2 3"/><text x="${L-10}" y="${yy+4}" text-anchor="end" style="font-size:10px">${v}%</text>`; });
   /* Selected slot: vertical line */
   if (sel >= 0) g += `<line x1="${x(sel)}" x2="${x(sel)}" y1="${y(P[sel].v)+8}" y2="${bBot}" stroke="#5aaee8" stroke-opacity=".55" stroke-width="1.5"/>`;
   /* Temperature */
@@ -1940,7 +1981,7 @@ function drawChart(t, prog = 0, picked = false){
     else g += `<circle cx="${x(i)}" cy="${y(p.v)}" r="3.5" fill="#5aaee8"/>`;
     if (!tLabels.has(i)) return;
     const below = i === iMin && i !== iMax && i !== sel;
-    g += `<text${i===sel && picked ? ' class="jump"' : ''} x="${x(i)}" y="${below ? y(p.v)+18 : y(p.v)-(i===sel?13:9)}" text-anchor="middle" style="fill:#e6eef5;font-weight:${i===sel?700:500}">${p.v}°</text>`;
+    g += `<text${i===sel && picked ? ' class="jump"' : ''} x="${x(i)}" y="${below ? y(p.v)+20 : y(p.v)-(i===sel?13:10)}" text-anchor="middle" style="fill:#fff;font-size:13px;font-weight:700">${p.v}°</text>`;
   });
   /* Rain chance: show the value only for the selected slot */
   const bw = Math.max(4, Math.min(14, step*.5));
@@ -1948,7 +1989,7 @@ function drawChart(t, prog = 0, picked = false){
   P.forEach((p,i) => {
     if (!vis(i)) return;
     const hgt = Math.max(2, (bBot-bTop)*p.pop/100);
-    g += `<rect x="${x(i)-bw/2}" y="${bTop}" width="${bw}" height="${bBot-bTop}" fill="#1d2e3d" rx="2"/><rect x="${x(i)-bw/2}" y="${bBot-hgt}" width="${bw}" height="${hgt}" fill="${i===sel?'#e6eef5':'#6fb7ef'}" opacity="${i===sel||p.pop>=50?1:.65}" rx="2"/>`;
+    g += `<rect x="${x(i)-bw/2}" y="${bTop}" width="${bw}" height="${bBot-bTop}" fill="#040c17" fill-opacity=".34" rx="2"/><rect x="${x(i)-bw/2}" y="${bBot-hgt}" width="${bw}" height="${hgt}" fill="${i===sel?'#e6eef5':'#6fb7ef'}" opacity="${i===sel||p.pop>=50?1:.65}" rx="2"/>`;
   });
   /* Wind: one mark per slot, in words for the selected slot. Marks shrink together when the slots are close, so that neighbours stay apart. */
   const wf = Math.min(1, step*1.1/24);
@@ -2057,6 +2098,8 @@ const amountAt = (r, p) => r.A.find(a => 2 * (Math.min(a.e, p.e) - Math.max(a.s,
 const amountTxt = a => !a ? '—' : a.v[0] < .5 ? '<0.5 mm' : `${a.src.model ? '約 ' : ''}${rainTxt(a.v)} mm`;
 const top = (list, by) => list.reduce((best, x) => (by(x) != null && (best == null || by(x) > by(best)) ? x : best), null);
 const speed = p => { const v = parseFloat(String(p.ws).replace(/^[<>=]+/, '')); return isNaN(v) ? null : v; };
+/* By level, then by speed within it */
+const blow = p => bfNum(p.bf) * 100 + (speed(p) ?? 0), strongest = r => top(r.P.filter(p => speed(p) != null), blow);
 /* Why a township has no amount */
 const whyNone = r => r.d.rain ? '沒有資料' : r.d.left ? '載入中…' : '暫時抓不到';
 const wettest = r => top(r.A, a => rainStep(a.v) * 1000 + a.v[0]);      // by class, then by amount within it
@@ -2064,10 +2107,11 @@ const wettest = r => top(r.A, a => rainStep(a.v) * 1000 + a.v[0]);      // by cl
 const partsOf = A => A.reduce((L, a) => { const last = L.at(-1); if (last && last.src === a.src) last.e = a.e; else L.push({ src: a.src, s: a.s, e: a.e }); return L; }, []);
 /* The names of the sources stand under the first row, and again only where a row differs from the one above it */
 const named = (r, above) => { const key = r => partsOf(r.A).map(p => p.src.k + p.s + p.e).join(); return !above || key(above) !== key(r); };
-/* The time charts of a township. h(row, the row above): height; say(row, period): its values in words, without a period those of the week, for screen readers;
-   draw(row, scales, the row above): the chart; vals(row, period, scales): the figures at its marks, those of the marked period or else the extremes of the week */
-const WIND = { k: 'ws', n: '風勢', sub: '平均風 m/s', h: () => 60,
-  say: (r, p) => { if (p) return windTxt(p); const m = top(r.P, p => bfNum(p.bf)); return m ? `最強 ${sign(m.bf)} 級` : '—'; },
+/* The time charts of a township. unit: stands beside the dates; h(row, the row above): height; say(row, period): its values in words, without a period those of the week, for screen readers;
+   draw(row, scales, the row above): the chart; vals(row, period, scales): the figures at its marks, those of the marked period or else the extremes of the week;
+   rank(row, period): how high that figure is, or -1 below level 6, 10 mm in 12 hours or 50%. The highest of the list stands on a light plate, so in a calm week none does. */
+const WIND = { k: 'ws', n: '風勢', sub: '平均風', unit: 'm/s', h: () => 60,
+  say: (r, p) => { if (p) return windTxt(p); const m = strongest(r); return m ? `最強 ${sign(m.bf)} 級` : '—'; },
   y: v => 48 - v / 12 * 40,
   draw(r, { mid, half, grid, gaps }){
     const y = this.y, f = Math.min(1, half / 22);      // marks shrink when 12 hours are narrower than they are
@@ -2082,21 +2126,23 @@ const WIND = { k: 'ws', n: '風勢', sub: '平均風 m/s', h: () => 60,
     return g + Q.map((p, i) => `<g transform="translate(${at[i][0]} ${at[i][1].toFixed(1)})">${windMark(bfNum(p.bf), windTo(p.wd), f)}</g>`).join('');
   },
   /* Above or below its mark, wherever it covers fewer of the marks beside it */
-  vals(r, p, { mid, fit }){
-    const Q = r.P.filter(p => speed(p) != null), m = p ? Q.find(q => q === p) : top(Q, p => bfNum(p.bf)); if (!m) return '';
-    const y = this.y(speed(m)), txt = [m.bf && `${sign(m.bf)} 級`, p && `${sign(p.ws)} m/s`].filter(Boolean).join(' '), [x0, x1] = fit(+mid(m), txt);
-    const hit = at => Q.filter(q => q !== m && +mid(q) > x0 - 9 && +mid(q) < x1 + 9 && Math.abs(this.y(speed(q)) - at + 4) < 14).length;
-    const at = [y - 14, y + 23].filter(v => v >= 9 && v <= 58).sort((a, b) => hit(a) - hit(b))[0];
-    return val(x0, x1, at, txt);
+  rank: (r, p) => { const m = p || strongest(r); return m && bfNum(m.bf) >= 6 ? blow(m) : -1; },
+  vals(r, p, { mid, best }){
+    const Q = r.P.filter(p => speed(p) != null), m = p ? Q.find(q => q === p) : strongest(r); if (!m) return '';
+    const y = this.y(speed(m)), txt = [m.bf && `${sign(m.bf)} 級`, p && `${sign(p.ws)} m/s`].filter(Boolean).join(' '), [x0, x1] = figureBox(+mid(m), txt);
+    /* How much of the marks beside it a figure with its foot at `at` covers. A plate is 17px high, from 12.6px above the foot. */
+    const hit = at => Q.filter(q => q !== m && +mid(q) > x0 - 5 && +mid(q) < x1 + 5).reduce((n, q) => n + Math.max(0, 15.4 - Math.abs(this.y(speed(q)) - at + 4.4)), 0);
+    const off = at => Math.abs(at - 4.4 - y), at = [y - 14, y + 29, 12.6, 55.5].filter(v => v >= 12.4 && v <= 56 && off(v) >= 17).sort((a, b) => hit(a) - hit(b) || off(a) - off(b))[0];
+    return figure(+mid(m), at, txt, best);
   } };
 /* The week's rain, amounts or chances. foot and high: the foot of the bars and the height of a full one */
-const AMOUNTS = { k: 'rain', n: '降雨', foot: 50, high: 34, h: (r, above) => r.A.length && named(r, above) ? 69 : 56,
+const AMOUNTS = { k: 'rain', n: '降雨', unit: 'mm', foot: 50, high: 34, h: (r, above) => r.A.length && named(r, above) ? 69 : 56,
   say: (r, p) => p ? `雨量 ${amountTxt(amountAt(r, p))}` : `雨量最多 ${amountTxt(wettest(r))}`,
   /* An amount under 0.5 mm is a line */
   bar(a, steps){ return rainStep(a.v) / steps * this.high || 2; },
-  draw(r, { X, L, cell, grid, gaps, steps }, above){
+  draw(r, { X, cell, grid, gaps, steps }, above){
     const { foot, high } = this, A = r.A;
-    let g = grid(foot, 0) + `<text x="${L - 6}" y="${foot - high + 8}" text-anchor="end">mm</text>`;
+    let g = grid(foot, 0);
     /* Filled for the classes read from CWA's map, outlined for the models. A thin white line: forecast, but below 0.5 mm */
     for (const a of A) {
       const k = rainStep(a.v), h = this.bar(a, steps), c = k ? RSTEPS[k-1][1] : DRY, i = a.src.model && k ? .75 : 0;
@@ -2110,11 +2156,12 @@ const AMOUNTS = { k: 'rain', n: '降雨', foot: 50, high: 34, h: (r, above) => r
     });
     return g + gaps(A, foot - high, high, whyNone(r));
   },
+  rank: (r, p) => { const a = p ? amountAt(r, p) : wettest(r); return a && a.v[0] >= 10 ? rainStep(a.v) : -1; },      // by class: a class of the map and a model's own value have no other order
   vals(r, p, { over, steps }){
     const a = p ? amountAt(r, p) : wettest(r);
-    return a && (p || rainStep(a.v)) ? over(a, this.foot - this.bar(a, steps) - 4, a.v[0] < .5 ? '<0.5' : rainTxt(a.v)) : '';
+    return a && (p || rainStep(a.v)) ? over(a, Math.max(12.8, this.foot - this.bar(a, steps) - 6), a.v[0] < .5 ? '<0.5' : rainTxt(a.v)) : '';
   } };
-const CHANCES = { k: 'rain', n: '降雨', foot: 50, high: 34, h: () => 56,
+const CHANCES = { k: 'rain', n: '降雨', unit: '%', foot: 50, high: 34, h: () => 56,
   say: (r, p) => { if (p) return `機率 ${nv(p.pop, '%')}`; const m = top(r.P, p => p.pop); return `機率最高 ${m ? m.pop + '%' : '—'}`; },
   bar(p){ return Math.max(2, p.pop / 100 * this.high); },
   draw(r, { cell, grid, gaps }){
@@ -2122,30 +2169,31 @@ const CHANCES = { k: 'rain', n: '降雨', foot: 50, high: 34, h: () => 56,
     return [100, 50, 0].map(v => grid(foot - v / 100 * high, v ? v + '%' : 0)).join('')
       + Q.map(p => `<rect ${cell(p, 3)} y="${foot - this.bar(p)}" height="${this.bar(p)}" fill="#6fb7ef" opacity="${p.pop >= 50 ? 1 : .65}" rx="2"/>`).join('') + gaps(Q, foot - high, high);
   },
+  rank: (r, p) => { const m = p || top(r.P, p => p.pop || null); return m && m.pop >= 50 ? m.pop : -1; },
   vals(r, p, { over }){
     const m = p || top(r.P, p => p.pop || null);
-    return m && m.pop != null ? over(m, this.foot - this.bar(m) - 3, `${m.pop}%`) : '';
+    return m && m.pop != null ? over(m, Math.max(12.8, this.foot - this.bar(m) - 6), `${m.pop}%`) : '';
   } };
 /* The next hour is one period, so it is a bar per township and not a chart over time. The largest amount in the list fills its bar and the others are in proportion to it. */
 const HOUR = { k: 'rain', n: '降雨',
   list(rows){
     const most = Math.max(...rows.map(({ r1 }) => r1 && r1.v ? r1.v[1] : 0)), hours = [...new Set(rows.filter(r => r.r1).map(({ r1 }) => `${hm(r1.iso)}–${hm(new Date(r1.e).toISOString())}`))];
-    return `${hours.length ? `<p class="cap">${hours.join('、')}</p>` : ''}<table class="hb">${rows.map(r => {
+    return `${hours.length ? `<p class="cap">${hours.join('、')}</p>` : ''}<div class="pane"><table class="hb">${rows.map(r => {
       const { c, n } = labName([r.c, r.n]), v = r.r1 && r.r1.v, k = v ? rainStep(v) : 0;
       return `<tr><th scope="row">${c ? `<small>${esc(c)}</small>` : ''}${esc(n)}</th><td class="run"><i>${v && v[1] ? `<i style="width:${+(v[1] / most * 100).toFixed(1)}%;background:${k ? RSTEPS[k-1][1] : DRY}"></i>` : ''}</i></td><td>${v ? `${esc(rainTxt(v))} mm` : `<small>${whyNone(r)}</small>`}</td></tr>`;
-    }).join('')}</table>`;
+    }).join('')}</table></div>`;
   } };
 const RAINS = { hour: ['未來1小時', HOUR], week: ['未來一週', AMOUNTS], pop: ['機率', CHANCES] };
-/* Temperatures go by day: charted by 12 hours, day and night in turn make the same zigzag everywhere. A day is the date on which its periods start, so its night counts until 06:00 the next morning. */
-const dayOf = p => dkey(p.iso);
+/* Temperatures go by day: charted by 12 hours, day and night in turn make the same zigzag everywhere. A day runs from 06:00 to 06:00, so its night counts with it, also when only the hours after midnight are left of it. */
+const dayOf = p => dkey(new Date(p.s - 6*36e5).toISOString());
 /* The highest and the lowest of a township's day; null where CWA gives none */
 const dayTemps = (r, k) => {
   const Q = r.P.filter(p => dayOf(p) === k), hi = top(Q, p => p.hi), lo = top(Q, p => p.lo == null ? null : -p.lo);
   return { hi: hi && hi.hi, lo: lo && lo.lo };
 };
-/* The columns and the scale that all temperature charts share. The columns are equally wide: on the time axis little would be left of today by the evening.
+/* The columns of the days, which all charts share, and the scale of the temperatures. The columns are equally wide and whole, so that a day stands in the same place all week.
    PAD_T and PAD_B: room for the figures above and below. The scale covers 10 degrees or more; rows grow taller once a degree would get less than 2.4 px. */
-const PAD_T = 15, PAD_B = 14;
+const PAD_T = 15, PAD_B = 16;
 function dayScale(rows, x0, x1){
   const K = rows.flatMap(r => r.P.map(dayOf)).sort(), d0 = Date.parse(K[0]), n = Math.round((Date.parse(K.at(-1)) - d0) / 864e5) + 1, w = (x1 - x0) / n;
   const cols = Array.from({ length: n }, (_, i) => ({ k: new Date(d0 + i*864e5).toISOString().slice(0, 10), x: x0 + i*w, m: x0 + (i + .5)*w, w }));
@@ -2156,16 +2204,16 @@ function dayScale(rows, x0, x1){
 /* Colours of the capsules: violet near freezing, blue below 17, yellow from 20, red from 30; lighter than on the map because the marks are thin */
 const CSTOPS = [[-5,[168,112,236]],[5,[104,112,242]],[10,[74,146,250]],[14,[76,184,246]],[17,[130,212,236]],[20,[244,232,176]],[23,[255,210,104]],[27,[255,160,76]],[32,[244,98,82]],[38,[196,54,108]]];
 /* A capsule per day, from its lowest to its highest temperature; one line joins the highest, one the lowest, and both stop where a day is missing. */
-const TEMPS = { k: 't', n: '溫度', sub: '每天的最低到最高 °C', byDay: true, h: (r, above, { days }) => days.h,
+const TEMPS = { k: 't', n: '溫度', sub: '每天的最低到最高', unit: '°C', byDay: true, h: (r, above, { days }) => days.h,
   /* Each day of the week, or only that of the period p */
   say(r, p, { days }){
     const L = days.cols.filter(c => !p || c.k === dayOf(p)).map(c => ({ ...c, ...dayTemps(r, c.k) })).filter(d => d.hi != null || d.lo != null);
     return L.map(({ k, hi, lo }) => `${dayName(noon(k))} ${hi == null ? `最低 ${lo}` : lo == null ? `最高 ${hi}` : hi === lo ? hi : `${lo}–${hi}`}°C`).join('、') || '—';
   },
-  /* Its own row of dates, above its columns, with the colours for all rows: they share the scale */
-  dates({ days: { cols, a, b, y } }){
+  /* The colours of the capsules by height, once for all rows: they share the scale */
+  defs({ a, b, y }){
     const S = [b, ...CSTOPS.map(s => s[0]).filter(t => t > a && t < b).reverse(), a];
-    return datesRow(cols.map(c => [c.m, noon(c.k)]), `<linearGradient id="caps" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${y(b)}" y2="${y(a)}">${S.map(v => `<stop offset="${((b - v) / (b - a)).toFixed(4)}" stop-color="${rgb(ramp(CSTOPS, v))}"/>`).join('')}</linearGradient>`);
+    return `<linearGradient id="caps" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${y(b)}" y2="${y(a)}">${S.map(v => `<stop offset="${((b - v) / (b - a)).toFixed(4)}" stop-color="${rgb(ramp(CSTOPS, v))}"/>`).join('')}</linearGradient>`;
   },
   draw(r, { days: { cols, a, b, y, h }, grid, hatch }){
     const V = cols.map(c => ({ ...c, ...dayTemps(r, c.k) })), some = d => d.hi != null || d.lo != null;
@@ -2187,16 +2235,22 @@ const TEMPS = { k: 't', n: '溫度', sub: '每天的最低到最高 °C', byDay:
       const d = top(one || V, d => d[k] == null ? null : sign * d[k]); if (!d) return '';
       /* Clear of the line, which may rise or fall beside the capsule */
       const i = V.findIndex(q => q.k === d.k), Y = [i - 1, i, i + 1].map(j => V[j] && V[j][k] != null ? y(d[k]) + (y(V[j][k]) - y(d[k])) * 7 / d.w : y(d[k]));
-      return `<text class="t${p ? ' on' : ''}" x="${d.m.toFixed(1)}" y="${(sign > 0 ? Math.min(...Y) - 4.5 : Math.max(...Y) + 13.5).toFixed(1)}" text-anchor="middle">${d[k]}</text>`;
+      return `<text class="t" x="${d.m.toFixed(1)}" y="${(sign > 0 ? Math.min(...Y) - 4.5 : Math.max(...Y) + 14).toFixed(1)}" text-anchor="middle">${d[k]}</text>`;
     };
     return at('hi', 1) + at('lo', -1);
   } };
 const labCharts = () => [WIND, RAINS[labRain][1], TEMPS];
 const noon = k => new Date(k + 'T12:00:00+08:00').toISOString();
-/* A row of dates: list is [[x, a time of that day]]. Not read out, as every chart names its period. */
-const datesRow = (list, defs = '') => `<div class="days" aria-hidden="true"><svg viewBox="0 0 ${$('labBox').clientWidth || 358} 34">${defs && `<defs>${defs}</defs>`}${list.map(([x, iso]) => `<text class="d" x="${x.toFixed(1)}" y="13" text-anchor="middle">${dayName(iso)}</text><text x="${x.toFixed(1)}" y="28" text-anchor="middle">${md(iso)}</text>`).join('')}</svg></div>`;
-/* A figure between x0 and x1 on the chart */
-const val = (x0, x1, y, txt) => `<text class="v" x="${((x0 + x1) / 2).toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle">${esc(txt)}</text>`;
+/* The row of dates above the charts of a section, with their unit on the left. Not read out, as every chart names its period.
+   In narrow columns the month stands only where it begins. */
+const datesRow = (cols, unit, defs = '') => `<div class="days" aria-hidden="true"><svg viewBox="0 0 ${$('labBox').clientWidth || 358} 34">${defs && `<defs>${defs}</defs>`}<text x="44" y="28" text-anchor="end">${unit}</text>${cols.map(({ m, k, w }, i) => `<text class="d${dayDiff(noon(k)) ? '' : ' now'}" x="${m.toFixed(1)}" y="13" text-anchor="middle">${dayName(noon(k))}</text><text x="${m.toFixed(1)}" y="28" text-anchor="middle">${i && w < 33 && +k.slice(8) > 1 ? +k.slice(8) : md(noon(k))}</text>`).join('')}</svg></div>`;
+/* A figure at x on a chart, kept inside it: where its box starts and ends, and the figure itself, on a light plate if it is the one to notice first */
+const figureBox = (x, txt) => { const w = textW(txt, 13) + 9, x0 = Math.max(48, Math.min(x - w / 2, ($('labBox').clientWidth || 358) - w)); return [x0, x0 + w]; };
+const figure = (x, y, txt, best) => {
+  const [x0, x1] = figureBox(x, txt);
+  return (best ? `<rect class="plate" x="${x0.toFixed(1)}" y="${(y - 12.6).toFixed(1)}" width="${(x1 - x0).toFixed(1)}" height="16.4" rx="4.5"/>` : '')
+    + `<text class="v${best ? ' key' : ''}" x="${((x0 + x1) / 2).toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle">${esc(txt)}</text>`;
+};
 let labNote = '';      // beside the buttons while no period is marked
 function drawLab(){
   drawPicker();
@@ -2220,44 +2274,40 @@ function drawLab(){
   $('labCharts').hidden = !T.length;
   if (!T.length) { labGeo = null; return; }
 
-  /* One time axis and one scale per chart for all townships, so rows can be compared */
-  const W = $('labBox').clientWidth || 358, L = 50, R = 4, t0 = T[0].s, t1 = Math.max(...T.map(p => p.e));
-  for (const r of rows) r.A = r.A.filter(a => a.s < t1 && a.e > t0);
+  /* One time axis for all charts, made of whole days, and one scale per chart for all townships, so rows can be compared. from and to: the hours that have periods */
+  const W = $('labBox').clientWidth || 358, L = 50, R = 4, days = dayScale(rows, L, W - R), { cols } = days;
+  const t0 = Date.parse(cols[0].k + 'T06:00:00+08:00'), t1 = t0 + cols.length * 864e5, from = T[0].s, to = Math.max(...T.map(p => p.e));
+  /* An amount of which less than 6 hours are left belongs to no period any more */
+  for (const r of rows) r.A = r.A.filter(a => Math.min(a.e, to) - Math.max(a.s, from) >= 6*36e5);
   const X = t => L + (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0) * (W - L - R);
   const cell = (p, gap) => `x="${(X(p.s) + gap / 2).toFixed(1)}" width="${Math.max(X(p.e) - X(p.s) - gap, 1).toFixed(1)}"`;
-  /* Where a figure at x starts and ends, kept inside the chart */
-  const fit = (x, txt) => { const w = textW(txt, 12), x0 = Math.max(L, Math.min(x - w / 2, W - w)); return [x0, x0 + w]; };
   /* Hatching where there is no forecast, named in the first row where there is room */
   const hatchFor = first => (x, w, y, h, txt = first ? '沒有預報' : '') => `<rect class="none" x="${(x + .5).toFixed(1)}" width="${Math.max(w - 1, 1).toFixed(1)}" y="${y}" height="${h}" rx="3"/>`
     + (txt && w > 64 ? `<text x="${(x + w/2).toFixed(1)}" y="${y + h/2 + 4}" text-anchor="middle" style="font-size:11px">${txt}</text>` : '');
-  const days = dayScale(rows, L, W - R);
-  const scales = first => ({
-    X, cell, L, days, hatch: hatchFor(first),
-    fit, over: (p, y, txt) => val(...fit((X(p.s) + X(p.e)) / 2, txt), y, txt),
+  const scales = (first, best) => ({      // best: the row whose figure stands on a plate
+    X, cell, days, hatch: hatchFor(first),
+    best, over: (p, y, txt) => figure((X(p.s) + X(p.e)) / 2, y, txt, best),
     half: 12*36e5 / (t1 - t0) * (W - L - R),      // half: 12 hours in pixels
     mid: p => X((p.s + p.e) / 2).toFixed(1),
     grid: (y, txt) => `<line class="gr" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/><text x="${L - 6}" y="${y + 3.5}" text-anchor="end">${txt}</text>`,
     /* Hatching over the hours that no period with a value covers. Under 3 hours is only the shift between the 06 and 08 o'clock periods. */
     gaps: (list, y, h, txt) => {
-      const out = []; let at = t0;
-      for (const p of [...list, { s: t1, e: t1 }]) { if (p.s - at > 3*36e5) out.push([at, p.s]); at = Math.max(at, p.e); }
+      const out = []; let at = from;
+      for (const p of [...list, { s: to, e: to }]) { if (p.s - at > 3*36e5) out.push([at, p.s]); at = Math.max(at, p.e); }
       return out.map(([a, b]) => hatchFor(first)(X(a), X(b) - X(a), y, h, txt)).join('');
     },
     steps: Math.max(8, ...rows.flatMap(r => r.A).map(a => rainStep(a.v))),
   });
   labGeo = { rows, T, X, days, scales };
 
-  /* Midnight before the first period, then the nights and the names of the days */
-  const midnights = []; for (let d = Date.parse(dkey(T[0].iso) + 'T00:00:00+08:00'); d < t1; d += 864e5) midnights.push(d);
-  const nights = midnights.flatMap(d => [[d, d + 6*36e5], [d + 18*36e5, d + 864e5]]).filter(([a, b]) => b > t0 && a < t1).map(([a, b]) => `<rect class="night" x="${X(a).toFixed(1)}" width="${(X(b) - X(a)).toFixed(1)}" height="100%"/>`).join('');
-  /* The dates stand above the first heading and below the others. The first name may reach into the space of the scale on the left. */
-  const dates = datesRow(midnights.filter((d, i) => X(d + 864e5) - X(d) > (i ? 30 : 20)).map(d => [(X(d) + X(d + 864e5)) / 2, new Date(d).toISOString()]));
+  /* The second half of a day is its night; the last one reaches to the edge */
+  const nights = cols.map((c, i) => `<rect class="night" x="${c.m.toFixed(1)}" width="${(c.w / 2 + (i === cols.length - 1 ? R : 0)).toFixed(1)}" height="100%"/>`).join('');
 
   const charts = labCharts();
-  $('labBox').innerHTML = charts.map((C, i) => `<section>${i ? '' : dates}${labHead(C, rows)}${!i || C.list ? '' : C.byDay ? C.dates(scales()) : dates}` + (C.list ? C.list(rows) : rows.map((r, j) => {
+  $('labBox').innerHTML = charts.map((C, i) => `<section>${labHead(C, rows)}${C.list ? '' : datesRow(cols, C.unit, C.defs ? C.defs(days) : '')}` + (C.list ? C.list(rows) : rows.map((r, j) => {
     const above = rows[j-1], h = C.h(r, above, scales()), { c, n } = labName([r.c, r.n]);
     return `<div class="lr${C.byDay ? ' byday' : ''}" data-c="${i}" data-r="${j}"><b aria-hidden="true">${c ? `<small>${esc(c)}</small>` : ''}${esc(n)}</b>`
-      + (r.P.length ? `<svg viewBox="0 0 ${W} ${h}" height="${h}" role="img">${C.byDay ? '' : nights}<rect class="lsel" height="100%"/>${C.draw(r, scales(!j), above)}<g class="vals"></g></svg>`
+      + (r.P.length ? `<svg viewBox="0 0 ${W} ${h}" height="${h}" role="img">${C.byDay ? '' : nights}<rect class="lsel" y="-2" height="110%"/>${C.draw(r, scales(!j), above)}<g class="vals"></g></svg>`
         : `<div class="cap" style="height:${h}px">${r.d.left ? '載入中…' : `沒有${esc(r.n)}的預報資料。`}</div>`) + '</div>';
   }).join('')) + '</section>').join('');
   markLab(labSel);
@@ -2300,12 +2350,15 @@ function markLab(v){
   if (!labGeo) return;
   const { rows, T, X, days, scales } = labGeo, i = T.findIndex(p => p.s === v), p = T[i] || null, day = p && days.cols.find(c => c.k === dayOf(p));
   labSel = p ? v : null;
-  const charts = labCharts();
+  const charts = labCharts(), at = r => p && r.P.find(q => q.s === v);
+  /* The highest figure of each chart that is worth a plate, 0 without one */
+  const most = charts.map(C => C.rank ? Math.max(0, ...rows.map(r => p && !at(r) ? 0 : C.rank(r, at(r)))) : 0);
   $('labCap').innerHTML = p ? `<b>${md(p.iso)}（${wk(p.iso)}）${dayPart(p.iso)}</b> <span>${hm(p.iso)}–${hm(new Date(p.e).toISOString())}</span>` : labNote;
   $('labPrev').disabled = i <= 0; $('labNext').disabled = i === T.length - 1;
   for (const el of $('labBox').querySelectorAll('.lr')) {
-    const r = rows[el.dataset.r], C = charts[el.dataset.c], own = p && (C.byDay ? p : r.P.find(q => q.s === v)), svg = el.querySelector('svg'), sc = scales(el.dataset.r === '0'); if (!svg) continue;
-    const [x, w] = !p ? [0, 0] : C.byDay ? [day.x + 2, day.w - 4] : [X(p.s), X(p.e) - X(p.s)], box = svg.querySelector('.lsel');
+    const r = rows[el.dataset.r], C = charts[el.dataset.c], own = p && (C.byDay ? p : at(r)), svg = el.querySelector('svg'); if (!svg) continue;
+    const sc = scales(el.dataset.r === '0', !!C.rank && !(p && !own) && C.rank(r, own) === most[el.dataset.c]);
+    const [x, w] = !p ? [0, 0] : C.byDay ? [day.x, day.w] : [X(p.s), X(p.e) - X(p.s)], box = svg.querySelector('.lsel');
     box.setAttribute('x', x.toFixed(1)); box.setAttribute('width', w.toFixed(1));
     svg.querySelector('.vals').innerHTML = p && !own ? '' : C.vals(r, own, sc);
     svg.setAttribute('aria-label', `${r.c}${r.n}${C.n}：${p && !own ? '—' : C.say(r, own, sc)}`);
@@ -2523,7 +2576,7 @@ function drawEcho(){
   const shown = echo && echoMs(echo), newest = echo && echoMs(echoNew), goal = echoGoal || newest;
   const when = echo ? `${clock(shown)} 觀測` : '';
   const state = !echo ? '' : goal !== shown ? `正在載入 ${clock(goal, shown)}…` : echoLost ? `${clock(echoLost, shown)} 暫時抓不到，請再按一次` : last ? '最新' : `最新是 ${clock(newest, shown)}`;
-  putHtml('echoCap', (echo ? `<b>${when}</b> <span>${state}</span><br>` : '') + (seen ? `${esc(name)}：<b>${seen}</b>` : echoErr ? '' : '載入中…') + (notes.length ? `${seen ? '。' : ''}${esc(notes.join(''))}` : ''));
+  putHtml('echoCap', (echo ? `<b>${when}</b> <span>${state}</span><br>` : '') + (seen ? `${esc(name)}：<b${got && got.some && got.most >= 40 ? ' class="key"' : ''}>${seen}</b>` : echoErr ? '' : '載入中…') + (notes.length ? `${seen ? '。' : ''}${esc(notes.join(''))}` : ''));
   $('echoPrev').disabled = !echo || goal - ECHO_STEP < Date.now() - ECHO_BACK; $('echoNext').disabled = !echo || goal >= newest;
   $('echoMap').classList.toggle('wait', !echo || !echo.v);
   $('echoMap').setAttribute('aria-label', `雷達回波圖，${name.split(' ')[0]}${seen ? `，${when}，${seen}` : ''}`);
