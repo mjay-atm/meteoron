@@ -373,7 +373,13 @@ h2 small{font-size:13px;color:#d0dde9;font-weight:500}
 @media(max-width:340px){.lh .chips button{padding:0 6px}}
 .lr .night{fill:#040c17;fill-opacity:.17}
 .lr .gr{stroke:var(--grid);stroke-dasharray:2 3}
-.lr .cut{stroke:var(--soft);stroke-opacity:.7}
+.lr .cut{stroke:var(--soft);stroke-opacity:.6}
+.lr .wet{fill:url(#wet)}
+.lr .dry{fill:var(--soft);fill-opacity:.55}
+/* Where the amounts come from: a bracket over the columns that a source fills, with its name in the middle */
+.from{display:block;width:100%;height:16px;margin:4px 0 2px}
+.from path,.days path{fill:none;stroke:var(--soft);stroke-opacity:.6}
+.from text{font-size:11px;fill:#d0dde9}
 .lr .none{fill:url(#hatch)}
 .lr .lsel{fill:var(--acc);fill-opacity:.27;stroke:#7cc6f7;stroke-width:1.4}
 /* Temperatures by day: .tl joins the days, .t is a figure at a capsule */
@@ -1158,14 +1164,17 @@ function windMark(n, to, f, on){
   const line = n < 6 ? (on ? '#fff' : '#b5c6d4') : n < 8 ? fill : '#ffc9c2', lw = n < 6 ? 1.3 : .8;   // the light edge keeps the deep reds visible
   return to == null ? `<circle r="${(d*.3).toFixed(1)}" fill="${fill}" stroke="${line}" stroke-width="${lw}"/>` : dart(to, (d/16).toFixed(3), fill, line, (lw*16/d).toFixed(2));
 }
+const windKey = (txt, mark) => `<span><svg viewBox="-12 -12 24 24" aria-hidden="true">${mark}</svg>${esc(txt)}</span>`;
+/* The marks for what the forecast leaves out, only where it does */
+const windGaps = P => (P.some(p => p.n != null && p.to == null) ? windKey('沒有風向', windMark(0, null, 1)) : '') + (P.some(p => p.n == null) ? windKey('沒有風級', windMark(null, null, 1)) : '');
 /* Key of the marks on the chart: 平均風 first, as the levels are average wind and not gusts, then only the levels and gaps it shows */
 function windLegend(P){
   const by = new Map(), add = (k, txt, mark) => { if (!by.has(k)) by.set(k, { mark, txt: new Set() }); by.get(k).txt.add(txt); };
   for (const p of [...P].sort((a, b) => a.n - b.n)) if (p.n != null) add(p.n < 6 ? 5 : Math.min(p.n, 12), p.n < 6 ? '5 級以下' : sign(p.bf), windMark(p.n, 0, 1));
-  if (P.some(p => p.n != null && p.to == null)) add('dir', '沒有風向', windMark(0, null, 1));
-  if (P.some(p => p.n == null)) add('lv', '沒有風級', windMark(null, null, 1));
-  return '<span>平均風</span>' + [...by].map(([k, x]) => `<span><svg viewBox="-12 -12 24 24" aria-hidden="true">${x.mark}</svg>${esc([...x.txt].join('、'))}${k > 5 ? ' 級' : ''}</span>`).join('') + '<span>箭頭指向風吹去的方向</span>';
+  return '<span>平均風</span>' + [...by].map(([k, x]) => windKey([...x.txt].join('、') + (k > 5 ? ' 級' : ''), x.mark)).join('') + windGaps(P) + '<span>箭頭指向風吹去的方向</span>';
 }
+/* Key for every group of levels, also those that a forecast does not reach. From 8 up the shades go from light to deep red; the second one stands for all. */
+const windGroups = P => [[5, '5 級以下'], [6, '6 級'], [7, '7 級'], [9, '8 級以上']].map(([n, txt]) => windKey(txt, windMark(n, 0, 1))).join('') + windGaps(P);
 const BASE = '#3d5f85', BASE_ON = '#6fa8dc';
 
 /* Key of the rain colours: the lower bound of each class under its colour */
@@ -2014,9 +2023,9 @@ const savedLab = () => { try { return JSON.parse(localStorage.getItem('wxLab')).
 let labList = savedLab() || [];      // [county, township], in the order they were picked
 let labMore = false, labC = '', labShown = '';      // picker: open, its county, the county whose townships it lists
 let labSel = null, labHeld = null;   // start of the marked period (ms); the one a mouse click holds while the pointer moves
-let labGeo = null;                   // what is drawn: { rows, T: its periods, X: ms -> px, scales }
+let labGeo = null;                   // what is drawn: { rows, T: its periods, X: period -> left edge of its column in px, days, scales }
 let labRain = 'week';                // what the rain section shows: hour, week or pop; not remembered
-const labTips = new Set();           // open info panels: echo, cloud, ws, rain, src; not remembered
+const labTips = new Set();           // open info panels: echo, cloud, ws, rain, t, src; not remembered
 const LAB = new Map();               // county -> { fc: /api/towns, rain: /api/rain with the week, fcErr, rainErr, at: when asked for, left: answers to come }
 let labOpened = false;
 function openLab(){
@@ -2090,10 +2099,10 @@ function drawPicker(){
 
 /* Where the 12-hour amounts come from, the first choice first. A source only fills the hours that those before it leave open.
    The next hour (radar) is left out here: one hour cannot be compared with 12, so it is shown on its own. */
-const SOURCES = [{ k: 'map', n: '定量降水', full: '定量降水預報' }, { k: 'region', n: '區域模式', s: '區域', full: '3 公里區域模式', model: true }, { k: 'globe', n: '全球模式', s: '全球', full: '約 25 公里全球模式', model: true }];
+const SOURCES = [{ k: 'map', n: '定量降水', s: '定量', full: '定量降水預報' }, { k: 'region', n: '區域模式', s: '區域', full: '3 公里區域模式', model: true }, { k: 'globe', n: '全球模式', s: '全球', full: '約 25 公里全球模式', model: true }];
 const amountsOf = (list, n) => SOURCES.reduce((A, src) => A.concat(list.filter(p => p.k === src.k && p.v[n] && !A.some(a => a.s < p.e && p.s < a.e)).map(p => ({ ...p, src, v: p.v[n] }))), []).sort((a, b) => a.s - b.s);
-/* Rain over the period p: the amount whose own 12 hours (08 to 20, 20 to 08) cover at least half of it */
-const amountAt = (r, p) => r.A.find(a => 2 * (Math.min(a.e, p.e) - Math.max(a.s, p.s)) >= p.e - p.s);
+/* Rain over the period p: the amount in the same half day, though its own 12 hours are 08 to 20 or 20 to 08 */
+const amountAt = (r, p) => r.A.find(a => halfDay(a) === halfDay(p));
 /* 約: a model's own value, not a class of CWA's rain map */
 const amountTxt = a => !a ? '—' : a.v[0] < .5 ? '<0.5 mm' : `${a.src.model ? '約 ' : ''}${rainTxt(a.v)} mm`;
 const top = (list, by) => list.reduce((best, x) => (by(x) != null && (best == null || by(x) > by(best)) ? x : best), null);
@@ -2103,12 +2112,16 @@ const blow = p => bfNum(p.bf) * 100 + (speed(p) ?? 0), strongest = r => top(r.P.
 /* Why a township has no amount */
 const whyNone = r => r.d.rain ? '沒有資料' : r.d.left ? '載入中…' : '暫時抓不到';
 const wettest = r => top(r.A, a => rainStep(a.v) * 1000 + a.v[0]);      // by class, then by amount within it
-/* The stretches of a township's amounts that come from one source: [{ src, s, e }] */
+/* The stretches of a township's amounts that come from one source, as periods of their own: [{ src, s, e }] */
 const partsOf = A => A.reduce((L, a) => { const last = L.at(-1); if (last && last.src === a.src) last.e = a.e; else L.push({ src: a.src, s: a.s, e: a.e }); return L; }, []);
-/* The names of the sources stand under the first row, and again only where a row differs from the one above it */
-const named = (r, above) => { const key = r => partsOf(r.A).map(p => p.src.k + p.s + p.e).join(); return !above || key(above) !== key(r); };
-/* The time charts of a township. unit: stands beside the dates; h(row, the row above): height; say(row, period): its values in words, without a period those of the week, for screen readers;
-   draw(row, scales, the row above): the chart; vals(row, period, scales): the figures at its marks, those of the marked period or else the extremes of the week;
+/* The names of the sources over their columns. A name that has no room is short, and left out where even that has none. */
+const sourceRow = (parts, { span }) => `<svg class="from" viewBox="0 0 ${labWidth()} 16" aria-hidden="true">${parts.map(p => {
+  const [x0, x1] = span(p), w = x1 - x0, name = w >= 56 ? p.src.n : w >= 18 ? p.src.s : '', half = name && textW(name, 11) / 2 + 3, m = (x0 + x1) / 2, line = (a, b, v) => b - a > 1 ? `<path d="${v}"/>` : '';
+  return line(x0 + 1.5, m - half, `M${(x0 + 1.5).toFixed(1)} 14V8H${(m - half).toFixed(1)}`) + line(m + half, x1 - 1.5, `M${(m + half).toFixed(1)} 8H${(x1 - 1.5).toFixed(1)}V14`)
+    + (name ? `<text x="${m.toFixed(1)}" y="12" text-anchor="middle">${name}</text>` : '');
+}).join('')}</svg>`;
+/* The time charts of a township. unit: stands beside the dates; h(scales): height of a row; lead(rows, scales): for each row what stands before it, if anything; say(row, period): its values in words, without a period those of the week, for screen readers;
+   draw(row, scales): the chart; vals(row, period, scales): the figures at its marks, those of the marked period or else the extremes of the week;
    rank(row, period): how high that figure is, or -1 below level 6, 10 mm in 12 hours or 50%. The highest of the list stands on a light plate, so in a calm week none does. */
 const WIND = { k: 'ws', n: '風勢', sub: '平均風', unit: 'm/s', h: () => 60,
   say: (r, p) => { if (p) return windTxt(p); const m = strongest(r); return m ? `最強 ${sign(m.bf)} 級` : '—'; },
@@ -2135,46 +2148,47 @@ const WIND = { k: 'ws', n: '風勢', sub: '平均風', unit: 'm/s', h: () => 60,
     const off = at => Math.abs(at - 4.4 - y), at = [y - 14, y + 29, 12.6, 55.5].filter(v => v >= 12.4 && v <= 56 && off(v) >= 17).sort((a, b) => hit(a) - hit(b) || off(a) - off(b))[0];
     return figure(+mid(m), at, txt, best);
   } };
+/* The week's rain is one blue, lighter with the amount or the chance: the colours from the foot of a full bar to its top, and where the middle one stands */
+const WET = [['#3f8fd8', 0], ['#7cc2f6', 55], ['#d9f2ff', 100]];
 /* The week's rain, amounts or chances. foot and high: the foot of the bars and the height of a full one */
-const AMOUNTS = { k: 'rain', n: '降雨', unit: 'mm', foot: 50, high: 34, h: (r, above) => r.A.length && named(r, above) ? 69 : 56,
+const BARS = { k: 'rain', n: '降雨', foot: 52, high: 34, h: () => 58,
+  defs(){ return `<linearGradient id="wet" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${this.foot}" y2="${this.foot - this.high}">${WET.map(([c, at]) => `<stop offset="${at / 100}" stop-color="${c}"/>`).join('')}</linearGradient>`; } };
+const AMOUNTS = { ...BARS, unit: 'mm',
   say: (r, p) => p ? `雨量 ${amountTxt(amountAt(r, p))}` : `雨量最多 ${amountTxt(wettest(r))}`,
-  /* An amount under 0.5 mm is a line */
+  /* The height goes by class, so that light rain can be seen beside heavy rain. An amount under 0.5 mm is a line. */
   bar(a, steps){ return rainStep(a.v) / steps * this.high || 2; },
-  draw(r, { X, cell, grid, gaps, steps }, above){
-    const { foot, high } = this, A = r.A;
-    let g = grid(foot, 0);
-    /* Filled for the classes read from CWA's map, outlined for the models. A thin white line: forecast, but below 0.5 mm */
-    for (const a of A) {
-      const k = rainStep(a.v), h = this.bar(a, steps), c = k ? RSTEPS[k-1][1] : DRY, i = a.src.model && k ? .75 : 0;
-      g += `<rect ${cell(a, 3 + i)} y="${foot - h + i}" height="${h - 2*i}" fill="${c}" rx="${k ? 2 : 1}"${!k ? ' opacity=".5"' : a.src.model ? ` fill-opacity=".22" stroke="${c}" stroke-width="1.5"` : ''}/>`;
-    }
-    /* A line where the next source takes over */
-    const names = named(r, above);
-    partsOf(A).forEach(({ src, s, e }, i) => {
-      if (i) g += `<line class="cut" x1="${X(s).toFixed(1)}" x2="${X(s).toFixed(1)}" y1="${foot - high}" y2="${this.h(r, above)}"/>`;
-      if (names) g += `<text x="${((X(s) + X(e)) / 2).toFixed(1)}" y="${foot + 14}" text-anchor="middle">${X(e) - X(s) < 42 && src.s || src.n}</text>`;
-    });
-    return g + gaps(A, foot - high, high, whyNone(r));
+  /* The sources are named above the first row, and again where a row has others than the rows above it */
+  lead(rows, S){
+    let last = '';
+    return rows.map(r => { const parts = partsOf(r.A), key = parts.map(p => p.src.k + p.s).join(); if (!key || key === last) return ''; last = key; return sourceRow(parts, S); });
+  },
+  draw(r, { span, cell, grid, gaps, steps }){
+    const { foot, high } = this, mark = steps > 10 ? 50 : 10;      // the line of the scale: 10 mm, or 50 where a full bar is 50 mm and more
+    return grid(foot - this.bar({ v: [mark] }, steps), mark) + grid(foot, 0)
+      + partsOf(r.A).slice(1).map(p => { const x = span(p)[0].toFixed(1); return `<line class="cut" x1="${x}" x2="${x}" y1="0" y2="${this.h()}"/>`; }).join('')
+      + r.A.map(a => { const h = this.bar(a, steps), wet = rainStep(a.v); return `<rect class="${wet ? 'wet' : 'dry'}" ${cell(a, 3)} y="${foot - h}" height="${h}" rx="${wet ? 2 : 1}"/>`; }).join('')
+      + gaps(r.A, foot - high, high, whyNone(r));
   },
   rank: (r, p) => { const a = p ? amountAt(r, p) : wettest(r); return a && a.v[0] >= 10 ? rainStep(a.v) : -1; },      // by class: a class of the map and a model's own value have no other order
-  vals(r, p, { over, steps }){
+  vals(r, p, { above, steps }){
     const a = p ? amountAt(r, p) : wettest(r);
-    return a && (p || rainStep(a.v)) ? over(a, Math.max(12.8, this.foot - this.bar(a, steps) - 6), a.v[0] < .5 ? '<0.5' : rainTxt(a.v)) : '';
+    return a && (p || rainStep(a.v)) ? above(a, r.A, q => this.bar(q, steps), this.foot, a.v[0] < .5 ? '<0.5' : rainTxt(a.v)) : '';
   } };
-const CHANCES = { k: 'rain', n: '降雨', unit: '%', foot: 50, high: 34, h: () => 56,
+const CHANCES = { ...BARS, unit: '%',
   say: (r, p) => { if (p) return `機率 ${nv(p.pop, '%')}`; const m = top(r.P, p => p.pop); return `機率最高 ${m ? m.pop + '%' : '—'}`; },
   bar(p){ return Math.max(2, p.pop / 100 * this.high); },
   draw(r, { cell, grid, gaps }){
     const { foot, high } = this, Q = r.P.filter(p => p.pop != null);
     return [100, 50, 0].map(v => grid(foot - v / 100 * high, v ? v + '%' : 0)).join('')
-      + Q.map(p => `<rect ${cell(p, 3)} y="${foot - this.bar(p)}" height="${this.bar(p)}" fill="#6fb7ef" opacity="${p.pop >= 50 ? 1 : .65}" rx="2"/>`).join('') + gaps(Q, foot - high, high);
+      + Q.map(p => `<rect class="wet" ${cell(p, 3)} y="${foot - this.bar(p)}" height="${this.bar(p)}" rx="2"/>`).join('') + gaps(Q, foot - high, high);
   },
   rank: (r, p) => { const m = p || top(r.P, p => p.pop || null); return m && m.pop >= 50 ? m.pop : -1; },
-  vals(r, p, { over }){
+  vals(r, p, { above }){
     const m = p || top(r.P, p => p.pop || null);
-    return m && m.pop != null ? over(m, Math.max(12.8, this.foot - this.bar(m) - 6), `${m.pop}%`) : '';
+    return m && m.pop != null ? above(m, r.P.filter(q => q.pop != null), q => this.bar(q), this.foot, `${m.pop}%`) : '';
   } };
-/* The next hour is one period, so it is a bar per township and not a chart over time. The largest amount in the list fills its bar and the others are in proportion to it. */
+/* The next hour is one period, so it is a bar per township and not a chart over time. The largest amount in the list fills its bar and the others are in proportion to it.
+   The colour is the class of the amount, as a full bar can be any amount. */
 const HOUR = { k: 'rain', n: '降雨',
   list(rows){
     const most = Math.max(...rows.map(({ r1 }) => r1 && r1.v ? r1.v[1] : 0)), hours = [...new Set(rows.filter(r => r.r1).map(({ r1 }) => `${hm(r1.iso)}–${hm(new Date(r1.e).toISOString())}`))];
@@ -2186,29 +2200,32 @@ const HOUR = { k: 'rain', n: '降雨',
 const RAINS = { hour: ['未來1小時', HOUR], week: ['未來一週', AMOUNTS], pop: ['機率', CHANCES] };
 /* Temperatures go by day: charted by 12 hours, day and night in turn make the same zigzag everywhere. A day runs from 06:00 to 06:00, so its night counts with it, also when only the hours after midnight are left of it. */
 const dayOf = p => dkey(new Date(p.s - 6*36e5).toISOString());
+/* The half day that the middle of a period falls in, counted on: day from 06:00, night from 18:00. So a period cut short, or an amount of 08:00 to 20:00, belongs to one all the same. */
+const halfDay = p => Math.floor(((p.s + p.e) / 2 + 2*36e5) / (12*36e5));
 /* The highest and the lowest of a township's day; null where CWA gives none */
 const dayTemps = (r, k) => {
   const Q = r.P.filter(p => dayOf(p) === k), hi = top(Q, p => p.hi), lo = top(Q, p => p.lo == null ? null : -p.lo);
   return { hi: hi && hi.hi, lo: lo && lo.lo };
 };
 /* The columns of the days, which all charts share, and the scale of the temperatures. The columns are equally wide and whole, so that a day stands in the same place all week.
+   After midnight the night that began yesterday goes on until 06:00: a column of half the width (early) for these hours of today alone, as yesterday's daytime is over.
    PAD_T and PAD_B: room for the figures above and below. The scale covers 10 degrees or more; rows grow taller once a degree would get less than 2.4 px. */
 const PAD_T = 15, PAD_B = 16;
 function dayScale(rows, x0, x1){
-  const K = rows.flatMap(r => r.P.map(dayOf)).sort(), d0 = Date.parse(K[0]), n = Math.round((Date.parse(K.at(-1)) - d0) / 864e5) + 1, w = (x1 - x0) / n;
-  const cols = Array.from({ length: n }, (_, i) => ({ k: new Date(d0 + i*864e5).toISOString().slice(0, 10), x: x0 + i*w, m: x0 + (i + .5)*w, w }));
+  const K = rows.flatMap(r => r.P.map(dayOf)).sort(), d0 = Date.parse(K[0]), n = Math.round((Date.parse(K.at(-1)) - d0) / 864e5) + 1, early = +(dayDiff(noon(K[0])) < 0), half = (x1 - x0) / (2*n - early);
+  const cols = Array.from({ length: n }, (_, i) => { const x = x0 + (i && 2*i - early) * half, w = (i || !early ? 2 : 1) * half; return { k: new Date(d0 + i*864e5).toISOString().slice(0, 10), x, m: x + w/2, w, early: !i && !!early }; });
   const V = rows.flatMap(r => r.P.flatMap(p => [p.lo, p.hi])).filter(v => v != null), [lo, hi] = V.length ? [Math.min(...V), Math.max(...V)] : [0, 0];
-  const half = Math.max(5, (hi - lo) / 2), a = (lo + hi) / 2 - half, b = a + 2 * half, px = Math.max(43, 2.4 * (b - a));
-  return { cols, a, b, y: v => PAD_T + (b - v) / (b - a) * px, h: Math.round(PAD_T + px + PAD_B) };
+  const reach = Math.max(5, (hi - lo) / 2), a = (lo + hi) / 2 - reach, b = a + 2 * reach, px = Math.max(43, 2.4 * (b - a));
+  return { cols, half, a, b, y: v => PAD_T + (b - v) / (b - a) * px, h: Math.round(PAD_T + px + PAD_B) };
 }
 /* Colours of the capsules: violet near freezing, blue below 17, yellow from 20, red from 30; lighter than on the map because the marks are thin */
 const CSTOPS = [[-5,[168,112,236]],[5,[104,112,242]],[10,[74,146,250]],[14,[76,184,246]],[17,[130,212,236]],[20,[244,232,176]],[23,[255,210,104]],[27,[255,160,76]],[32,[244,98,82]],[38,[196,54,108]]];
 /* A capsule per day, from its lowest to its highest temperature; one line joins the highest, one the lowest, and both stop where a day is missing. */
-const TEMPS = { k: 't', n: '溫度', sub: '每天的最低到最高', unit: '°C', byDay: true, h: (r, above, { days }) => days.h,
+const TEMPS = { k: 't', n: '溫度', sub: '每天的最低到最高', unit: '°C', byDay: true, h: ({ days }) => days.h,
   /* Each day of the week, or only that of the period p */
   say(r, p, { days }){
     const L = days.cols.filter(c => !p || c.k === dayOf(p)).map(c => ({ ...c, ...dayTemps(r, c.k) })).filter(d => d.hi != null || d.lo != null);
-    return L.map(({ k, hi, lo }) => `${dayName(noon(k))} ${hi == null ? `最低 ${lo}` : lo == null ? `最高 ${hi}` : hi === lo ? hi : `${lo}–${hi}`}°C`).join('、') || '—';
+    return L.map(({ hi, lo, ...c }) => `${colName(c)} ${hi == null ? `最低 ${lo}` : lo == null ? `最高 ${hi}` : hi === lo ? hi : `${lo}–${hi}`}°C`).join('、') || '—';
   },
   /* The colours of the capsules by height, once for all rows: they share the scale */
   defs({ a, b, y }){
@@ -2234,18 +2251,26 @@ const TEMPS = { k: 't', n: '溫度', sub: '每天的最低到最高', unit: '°C
     const at = (k, sign) => {
       const d = top(one || V, d => d[k] == null ? null : sign * d[k]); if (!d) return '';
       /* Clear of the line, which may rise or fall beside the capsule */
-      const i = V.findIndex(q => q.k === d.k), Y = [i - 1, i, i + 1].map(j => V[j] && V[j][k] != null ? y(d[k]) + (y(V[j][k]) - y(d[k])) * 7 / d.w : y(d[k]));
+      const i = V.findIndex(q => q.k === d.k), Y = [i - 1, i, i + 1].map(j => V[j] && V[j][k] != null ? y(d[k]) + (y(V[j][k]) - y(d[k])) * 7 / Math.abs(V[j].m - d.m || 1) : y(d[k]));
       return `<text class="t" x="${d.m.toFixed(1)}" y="${(sign > 0 ? Math.min(...Y) - 4.5 : Math.max(...Y) + 14).toFixed(1)}" text-anchor="middle">${d[k]}</text>`;
     };
     return at('hi', 1) + at('lo', -1);
   } };
 const labCharts = () => [WIND, RAINS[labRain][1], TEMPS];
 const noon = k => new Date(k + 'T12:00:00+08:00').toISOString();
+const colName = c => c.early ? '凌晨' : dayName(noon(c.k));
+const labWidth = () => $('labBox').clientWidth || 358;
 /* The row of dates above the charts of a section, with their unit on the left. Not read out, as every chart names its period.
-   In narrow columns the month stands only where it begins. */
-const datesRow = (cols, unit, defs = '') => `<div class="days" aria-hidden="true"><svg viewBox="0 0 ${$('labBox').clientWidth || 358} 34">${defs && `<defs>${defs}</defs>`}<text x="44" y="28" text-anchor="end">${unit}</text>${cols.map(({ m, k, w }, i) => `<text class="d${dayDiff(noon(k)) ? '' : ' now'}" x="${m.toFixed(1)}" y="13" text-anchor="middle">${dayName(noon(k))}</text><text x="${m.toFixed(1)}" y="28" text-anchor="middle">${i && w < 33 && +k.slice(8) > 1 ? +k.slice(8) : md(noon(k))}</text>`).join('')}</svg></div>`;
+   In narrow columns the month stands only where it begins. 凌晨 and 今天 share one date, on a bracket below both. */
+const datesRow = (cols, unit, defs = '') => `<div class="days" aria-hidden="true"><svg viewBox="0 0 ${labWidth()} 34">${defs && `<defs>${defs}</defs>`}<text x="44" y="28" text-anchor="end">${unit}</text>${cols.map((c, i) => {
+  const early = i && cols[i-1].early, m = early ? (cols[0].x + c.x + c.w) / 2 : c.m, date = i && !early && c.w < 33 && +c.k.slice(8) > 1 ? +c.k.slice(8) : md(noon(c.k)), half = textW(String(date), 11) / 2 + 3;
+  const x = c.early && cols[i+1] ? Math.min(c.m, cols[i+1].m - 28) : c.m;      // clear of 今天 on the narrowest screens
+  return `<text class="d${dayDiff(noon(c.k)) ? '' : ' now'}" x="${x.toFixed(1)}" y="13" text-anchor="middle">${colName(c)}</text>`
+    + (c.early ? '' : `<text x="${m.toFixed(1)}" y="28" text-anchor="middle">${date}</text>`)
+    + (early ? `<path d="M${(cols[0].x + 3).toFixed(1)} 19V24H${(m - half).toFixed(1)}M${(m + half).toFixed(1)} 24H${(c.x + c.w - 3).toFixed(1)}V19"/>` : '');
+}).join('')}</svg></div>`;
 /* A figure at x on a chart, kept inside it: where its box starts and ends, and the figure itself, on a light plate if it is the one to notice first */
-const figureBox = (x, txt) => { const w = textW(txt, 13) + 9, x0 = Math.max(48, Math.min(x - w / 2, ($('labBox').clientWidth || 358) - w)); return [x0, x0 + w]; };
+const figureBox = (x, txt) => { const w = textW(txt, 13) + 9, x0 = Math.max(45, Math.min(x - w / 2, labWidth() - w)); return [x0, x0 + w]; };
 const figure = (x, y, txt, best) => {
   const [x0, x1] = figureBox(x, txt);
   return (best ? `<rect class="plate" x="${x0.toFixed(1)}" y="${(y - 12.6).toFixed(1)}" width="${(x1 - x0).toFixed(1)}" height="16.4" rx="4.5"/>` : '')
@@ -2259,7 +2284,8 @@ function drawLab(){
     const d = LAB.get(c), t = d.fc && d.fc.towns[n], rain = ((d.rain && d.rain.periods) || []).map(ms).filter(p => p.e > now), hour = rain.find(p => p.k === 'radar');
     return { c, n, d, P: ((t && t.periods) || []).map(ms).filter(p => p.e > now), A: amountsOf(rain, n), r1: hour && { ...hour, v: hour.v[n] } };
   });
-  const D = [...new Set(rows.map(r => r.d))], busy = D.some(d => d.left), T = [...new Map(rows.flatMap(r => r.P).map(p => [p.s, p])).values()].sort((a, b) => a.s - b.s);
+  /* One period for each half day, also where a county's forecast still has the whole night and another's only the rest of it */
+  const D = [...new Set(rows.map(r => r.d))], busy = D.some(d => d.left), T = [...new Map(rows.flatMap(r => r.P).map(p => [halfDay(p), p])).values()].sort((a, b) => a.s - b.s);
   const fetched = D.map(d => d.fc && d.fc.fetched).filter(Boolean).sort()[0];      // the oldest one
   labNote = busy ? '更新中…' : `點圖看各時段${fetched ? ` · ${hm(fetched)} 更新` : ''}`;
   $('labStat').textContent = busy && !T.length ? '資料載入中…' : ''; $('labStat').hidden = !busy || !!T.length;
@@ -2274,61 +2300,73 @@ function drawLab(){
   $('labCharts').hidden = !T.length;
   if (!T.length) { labGeo = null; return; }
 
-  /* One time axis for all charts, made of whole days, and one scale per chart for all townships, so rows can be compared. from and to: the hours that have periods */
-  const W = $('labBox').clientWidth || 358, L = 50, R = 4, days = dayScale(rows, L, W - R), { cols } = days;
-  const t0 = Date.parse(cols[0].k + 'T06:00:00+08:00'), t1 = t0 + cols.length * 864e5, from = T[0].s, to = Math.max(...T.map(p => p.e));
-  /* An amount of which less than 6 hours are left belongs to no period any more */
-  for (const r of rows) r.A = r.A.filter(a => Math.min(a.e, to) - Math.max(a.s, from) >= 6*36e5);
-  const X = t => L + (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0) * (W - L - R);
-  const cell = (p, gap) => `x="${(X(p.s) + gap / 2).toFixed(1)}" width="${Math.max(X(p.e) - X(p.s) - gap, 1).toFixed(1)}"`;
+  /* One time axis for all charts, in columns of half a day, and one scale per chart for all townships, so rows can be compared. A period fills its column, whatever its own hours are. */
+  const W = labWidth(), L = 50, R = 4, days = dayScale(rows, L, W - R), { cols, half } = days, noon0 = Date.parse(noon(cols[0].k)), i0 = halfDay({ s: noon0, e: noon0 }) + (cols[0].early ? 1 : 0);
+  const X = p => L + (halfDay(p) - i0) * half;
+  /* An amount that no column of the forecast stands for: over by now, or after its end */
+  const [h0, h1] = [T[0], T.at(-1)].map(halfDay);
+  for (const r of rows) r.A = r.A.filter(a => halfDay(a) >= h0 && halfDay(a) <= h1);
+  const cell = (p, gap) => `x="${(X(p) + gap / 2).toFixed(1)}" width="${(half - gap).toFixed(1)}"`;
   /* Hatching where there is no forecast, named in the first row where there is room */
   const hatchFor = first => (x, w, y, h, txt = first ? '沒有預報' : '') => `<rect class="none" x="${(x + .5).toFixed(1)}" width="${Math.max(w - 1, 1).toFixed(1)}" y="${y}" height="${h}" rx="3"/>`
     + (txt && w > 64 ? `<text x="${(x + w/2).toFixed(1)}" y="${y + h/2 + 4}" text-anchor="middle" style="font-size:11px">${txt}</text>` : '');
   const scales = (first, best) => ({      // best: the row whose figure stands on a plate
-    X, cell, days, hatch: hatchFor(first),
-    best, over: (p, y, txt) => figure((X(p.s) + X(p.e)) / 2, y, txt, best),
-    half: 12*36e5 / (t1 - t0) * (W - L - R),      // half: 12 hours in pixels
-    mid: p => X((p.s + p.e) / 2).toFixed(1),
+    cell, days, hatch: hatchFor(first), best, half,      // half: 12 hours in pixels
+    span: ({ s, e }) => [X({ s, e: s + 12*36e5 }), X({ s: e - 12*36e5, e }) + half],      // from the first column to the last of a stretch of 12-hour amounts
+    mid: p => (X(p) + half / 2).toFixed(1),
+    /* The figure of the bar p, above every bar of the row that it reaches over. bar(p): the height of one */
+    above(p, bars, bar, foot, txt){
+      const x = X(p) + half / 2, [x0, x1] = figureBox(x, txt);
+      return figure(x, Math.max(12.8, foot - Math.max(...bars.filter(q => X(q) < x1 && X(q) + half > x0).map(bar)) - 6), txt, best);
+    },
     grid: (y, txt) => `<line class="gr" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/><text x="${L - 6}" y="${y + 3.5}" text-anchor="end">${txt}</text>`,
-    /* Hatching over the hours that no period with a value covers. Under 3 hours is only the shift between the 06 and 08 o'clock periods. */
+    /* Hatching over the columns of the forecast that have no value */
     gaps: (list, y, h, txt) => {
-      const out = []; let at = from;
-      for (const p of [...list, { s: to, e: to }]) { if (p.s - at > 3*36e5) out.push([at, p.s]); at = Math.max(at, p.e); }
-      return out.map(([a, b]) => hatchFor(first)(X(a), X(b) - X(a), y, h, txt)).join('');
+      const have = new Set(list.map(halfDay)), out = [];
+      for (let i = h0; i <= h1; i++) if (!have.has(i)) { if (out.length && out.at(-1)[1] === i) out.at(-1)[1]++; else out.push([i, i + 1]); }
+      return out.map(([a, b]) => hatchFor(first)(L + (a - i0) * half, (b - a) * half, y, h, txt)).join('');
     },
     steps: Math.max(8, ...rows.flatMap(r => r.A).map(a => rainStep(a.v))),
   });
   labGeo = { rows, T, X, days, scales };
 
-  /* The second half of a day is its night; the last one reaches to the edge */
-  const nights = cols.map((c, i) => `<rect class="night" x="${c.m.toFixed(1)}" width="${(c.w / 2 + (i === cols.length - 1 ? R : 0)).toFixed(1)}" height="100%"/>`).join('');
+  /* The second half of a day is its night */
+  const nights = cols.map(c => `<rect class="night" x="${(c.x + c.w - half).toFixed(1)}" width="${half.toFixed(1)}" height="100%"/>`).join('');
 
   const charts = labCharts();
-  $('labBox').innerHTML = charts.map((C, i) => `<section>${labHead(C, rows)}${C.list ? '' : datesRow(cols, C.unit, C.defs ? C.defs(days) : '')}` + (C.list ? C.list(rows) : rows.map((r, j) => {
-    const above = rows[j-1], h = C.h(r, above, scales()), { c, n } = labName([r.c, r.n]);
-    return `<div class="lr${C.byDay ? ' byday' : ''}" data-c="${i}" data-r="${j}"><b aria-hidden="true">${c ? `<small>${esc(c)}</small>` : ''}${esc(n)}</b>`
-      + (r.P.length ? `<svg viewBox="0 0 ${W} ${h}" height="${h}" role="img">${C.byDay ? '' : nights}<rect class="lsel" y="-2" height="110%"/>${C.draw(r, scales(!j), above)}<g class="vals"></g></svg>`
+  $('labBox').innerHTML = charts.map((C, i) => `<section>${labHead(C, rows, days)}${C.list ? '' : datesRow(cols, C.unit, C.defs ? C.defs(days) : '')}` + (C.list ? C.list(rows) : rows.map((r, j) => {
+    const h = C.h(scales()), { c, n } = labName([r.c, r.n]);
+    return (C.lead ? C.lead(rows, scales())[j] : '') + `<div class="lr${C.byDay ? ' byday' : ''}" data-c="${i}" data-r="${j}"><b aria-hidden="true">${c ? `<small>${esc(c)}</small>` : ''}${esc(n)}</b>`
+      + (r.P.length ? `<svg viewBox="0 0 ${W} ${h}" height="${h}" role="img">${C.byDay ? '' : nights}<rect class="lsel" y="-2" height="110%"/>${C.draw(r, scales(!j))}<g class="vals"></g></svg>`
         : `<div class="cap" style="height:${h}px">${r.d.left ? '載入中…' : `沒有${esc(r.n)}的預報資料。`}</div>`) + '</div>';
   }).join('')) + '</section>').join('');
   markLab(labSel);
 }
 /* Heading of a chart, with an info button for what its marks mean, how far CWA's rain forecasts reach and where the amounts come from. Beside 降雨 stand the buttons for what it shows. */
-function labHead(C, rows){
+function labHead(C, rows, { cols }){
   let tip = '', note = '';
-  if (C.k === 'ws') tip = `<div class="legend marks">${windLegend(rows.flatMap(r => r.P).map(p => ({ n: bfNum(p.bf), bf: p.bf, to: windTo(p.wd) })))}</div>`;
-  if (C === HOUR) tip = '<p><b>未來 1 小時</b> 是 QPESUMS 的區內最大雨量，清單中最大的一區是滿條。12 小時雨量也涵蓋這段時間，不要相加。</p>';
+  /* The hours of CWA's township forecast. Those of the rain are others, so each panel gives its own. */
+  const early = cols[0].early, hours = '每 12 小時一筆：白天 06:00–18:00，晚上 18:00–06:00' + (early ? '，凌晨剩下 00:00–06:00' : '');
+  if (C === TEMPS) tip = `<p><b>溫度</b> ${hours}。所以一天的最低和最高從 06:00 算到隔天 06:00。</p>`;
+  if (C.k === 'ws') {
+    const P = rows.flatMap(r => r.P).map(p => ({ n: bfNum(p.bf), bf: p.bf, to: windTo(p.wd) }));
+    tip = `<p><b>平均風</b> ${hours}。箭頭指向風吹去的方向。</p><div class="legend marks">${windGroups(P)}</div>`
+      + (P.some(p => p.n > 6) ? '' : '<p>一週預報最高只寫「≥6 級」，圖上用 6 級的顏色。</p>');
+  }
+  if (C === HOUR) tip = '<p><b>未來 1 小時</b> 是 QPESUMS 的區內最大雨量，1 小時一筆。清單中最大的一區是滿條，顏色依雨量分級（mm）。12 小時雨量也涵蓋這段時間，不要相加。</p>' + `<div class="legend mm">${RKEY}</div>`;
   if (C === CHANCES) {
     const pops = rows.flatMap(r => r.P).filter(p => p.pop != null);
-    if (pops.length) tip = `<p><b>機率</b> 只到 ${stamp(new Date(Math.max(...pops.map(p => p.e))).toISOString())}，斜線是氣象署沒有預報。</p>`;
+    if (pops.length) tip = `<p><b>機率</b> ${hours}。只到 ${stamp(new Date(Math.max(...pops.map(p => p.e))).toISOString())}，斜線是氣象署沒有預報。</p>`;
   }
   if (C === AMOUNTS) {
     const A = rows.flatMap(r => r.A), used = SOURCES.map(src => ({ ...src, a: A.filter(a => a.src === src).at(-1) })), models = used.filter(x => x.model && x.a), missing = used.filter(x => !x.a);
-    if (A.length) tip = `<p><b>雨量</b> 是區內最大值，每 12 小時一段（08:00–20:00、20:00–08:00）${used[0].a ? '，實心是定量降水預報' : ''}${models.length ? '，空心是模式結果，不是鄉鎮預報' : ''}。</p>`;
-    if (models.length) tip += `<p><b>模式</b> ${models.map(x => `${x.full}（${md(x.a.issued)} ${hm(x.a.issued)} 起算）`).join('、')}。</p>`;
+    if (A.length) tip = `<p><b>雨量</b> 是區內最大值，每 12 小時一段：白天 08:00–20:00，晚上 20:00–08:00${early ? '，凌晨那格從昨晚 20:00 算到今天 08:00' : ''}。</p>`
+      + '<p><b>時間解析度</b> 各產品不同：<br>區域、全球模式：6 小時一筆，合成 12 小時<br>定量降水：12 小時一張圖<br>風勢、溫度、機率：12 小時一筆，同一格比雨量早 2 小時</p>'
+      + '<p><b>長條</b> 高度依雨量分級，不是等比例；灰線是不到 0.5 mm。</p>';
+    if (models.length) tip += `<p><b>模式</b> ${models.map(x => `${x.full}（${md(x.a.issued)} ${hm(x.a.issued)} 起算）`).join('、')}，是計算結果，不是鄉鎮預報。</p>`;
     /* A source that is missing is not left for the panel */
     if (missing.length && rows.every(r => r.d.rain)) note = `<p class="cap">目前讀不到${missing.map(x => x.full).join('、')}。</p>`;
   }
-  if (tip && (C === HOUR || C === AMOUNTS)) tip += `<div class="legend mm">${RKEY}</div>`;
   const open = labTips.has(C.k);
   const pick = C.k === 'rain' ? `<div class="chips" role="group" aria-label="降雨圖顯示">${Object.entries(RAINS).map(([k, [name]]) => `<button type="button" data-rain="${k}" class="${k === labRain ? 'on' : ''}" aria-pressed="${k === labRain}">${name}</button>`).join('')}</div>` : '';
   return `<div class="lh"><h2>${C.n}${C.sub ? ` <small>${C.sub}</small>` : ''}</h2>${pick}${tip ? `<button class="tip" type="button" data-tip="${C.k}" aria-label="${C.n}圖的說明" aria-expanded="${open}" aria-controls="tip-${C.k}">${INFO_ICON}</button>` : ''}</div>`
@@ -2350,15 +2388,17 @@ function markLab(v){
   if (!labGeo) return;
   const { rows, T, X, days, scales } = labGeo, i = T.findIndex(p => p.s === v), p = T[i] || null, day = p && days.cols.find(c => c.k === dayOf(p));
   labSel = p ? v : null;
-  const charts = labCharts(), at = r => p && r.P.find(q => q.s === v);
+  const charts = labCharts(), at = r => p && r.P.find(q => halfDay(q) === halfDay(p));
   /* The highest figure of each chart that is worth a plate, 0 without one */
   const most = charts.map(C => C.rank ? Math.max(0, ...rows.map(r => p && !at(r) ? 0 : C.rank(r, at(r)))) : 0);
-  $('labCap').innerHTML = p ? `<b>${md(p.iso)}（${wk(p.iso)}）${dayPart(p.iso)}</b> <span>${hm(p.iso)}–${hm(new Date(p.e).toISOString())}</span>` : labNote;
+  /* Without hours, as those of the rain are others. Of the night that began yesterday only the hours of today are left. */
+  const iso = p && (day.early ? new Date(p.e - 1).toISOString() : p.iso);
+  $('labCap').innerHTML = p ? `<b>${md(iso)}（${wk(iso)}）${dayPart(iso)}</b>` : labNote;
   $('labPrev').disabled = i <= 0; $('labNext').disabled = i === T.length - 1;
   for (const el of $('labBox').querySelectorAll('.lr')) {
     const r = rows[el.dataset.r], C = charts[el.dataset.c], own = p && (C.byDay ? p : at(r)), svg = el.querySelector('svg'); if (!svg) continue;
     const sc = scales(el.dataset.r === '0', !!C.rank && !(p && !own) && C.rank(r, own) === most[el.dataset.c]);
-    const [x, w] = !p ? [0, 0] : C.byDay ? [day.x, day.w] : [X(p.s), X(p.e) - X(p.s)], box = svg.querySelector('.lsel');
+    const [x, w] = !p ? [0, 0] : C.byDay ? [day.x, day.w] : [X(p), days.half], box = svg.querySelector('.lsel');
     box.setAttribute('x', x.toFixed(1)); box.setAttribute('width', w.toFixed(1));
     svg.querySelector('.vals').innerHTML = p && !own ? '' : C.vals(r, own, sc);
     svg.setAttribute('aria-label', `${r.c}${r.n}${C.n}：${p && !own ? '—' : C.say(r, own, sc)}`);
@@ -2372,7 +2412,7 @@ let labTap = null;      // the period marked before this touch, while the finger
 const labAt = e => {
   const s = e.target.closest('.lr svg'); if (!s || !labGeo) return undefined;
   const x = e.clientX - s.getBoundingClientRect().left, { T, X, days } = labGeo;
-  if (!labCharts()[s.parentNode.dataset.c].byDay) return (T.find(p => x < X(p.e)) || T.at(-1)).s;
+  if (!labCharts()[s.parentNode.dataset.c].byDay) return (T.find(p => x < X(p) + days.half) || T.at(-1)).s;
   /* A day stands for its first period, or for the marked one if that is in it */
   const c = days.cols.find(c => x < c.x + c.w) || days.cols.at(-1), Q = T.filter(p => dayOf(p) === c.k), p = Q.find(p => p.s === labSel) || Q[0];
   return p && p.s;
