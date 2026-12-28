@@ -1164,14 +1164,17 @@ function windMark(n, to, f, on){
   const line = n < 6 ? (on ? '#fff' : '#b5c6d4') : n < 8 ? fill : '#ffc9c2', lw = n < 6 ? 1.3 : .8;   // the light edge keeps the deep reds visible
   return to == null ? `<circle r="${(d*.3).toFixed(1)}" fill="${fill}" stroke="${line}" stroke-width="${lw}"/>` : dart(to, (d/16).toFixed(3), fill, line, (lw*16/d).toFixed(2));
 }
+const windKey = (txt, mark) => `<span><svg viewBox="-12 -12 24 24" aria-hidden="true">${mark}</svg>${esc(txt)}</span>`;
+/* The marks for what the forecast leaves out, only where it does */
+const windGaps = P => (P.some(p => p.n != null && p.to == null) ? windKey('沒有風向', windMark(0, null, 1)) : '') + (P.some(p => p.n == null) ? windKey('沒有風級', windMark(null, null, 1)) : '');
 /* Key of the marks on the chart: 平均風 first, as the levels are average wind and not gusts, then only the levels and gaps it shows */
 function windLegend(P){
   const by = new Map(), add = (k, txt, mark) => { if (!by.has(k)) by.set(k, { mark, txt: new Set() }); by.get(k).txt.add(txt); };
   for (const p of [...P].sort((a, b) => a.n - b.n)) if (p.n != null) add(p.n < 6 ? 5 : Math.min(p.n, 12), p.n < 6 ? '5 級以下' : sign(p.bf), windMark(p.n, 0, 1));
-  if (P.some(p => p.n != null && p.to == null)) add('dir', '沒有風向', windMark(0, null, 1));
-  if (P.some(p => p.n == null)) add('lv', '沒有風級', windMark(null, null, 1));
-  return '<span>平均風</span>' + [...by].map(([k, x]) => `<span><svg viewBox="-12 -12 24 24" aria-hidden="true">${x.mark}</svg>${esc([...x.txt].join('、'))}${k > 5 ? ' 級' : ''}</span>`).join('') + '<span>箭頭指向風吹去的方向</span>';
+  return '<span>平均風</span>' + [...by].map(([k, x]) => windKey([...x.txt].join('、') + (k > 5 ? ' 級' : ''), x.mark)).join('') + windGaps(P) + '<span>箭頭指向風吹去的方向</span>';
 }
+/* Key for every group of levels, also those that a forecast does not reach. From 8 up the shades go from light to deep red; the second one stands for all. */
+const windGroups = P => [[5, '5 級以下'], [6, '6 級'], [7, '7 級'], [9, '8 級以上']].map(([n, txt]) => windKey(txt, windMark(n, 0, 1))).join('') + windGaps(P);
 const BASE = '#3d5f85', BASE_ON = '#6fa8dc';
 
 /* Key of the rain colours: the lower bound of each class under its colour */
@@ -2145,7 +2148,7 @@ const WIND = { k: 'ws', n: '風勢', sub: '平均風', unit: 'm/s', h: () => 60,
     const off = at => Math.abs(at - 4.4 - y), at = [y - 14, y + 29, 12.6, 55.5].filter(v => v >= 12.4 && v <= 56 && off(v) >= 17).sort((a, b) => hit(a) - hit(b) || off(a) - off(b))[0];
     return figure(+mid(m), at, txt, best);
   } };
-/* Rain is one blue, lighter with the amount or the chance: the colours from the foot of a full bar to its top, and where the middle one stands. It is the same height, or length, in every row. */
+/* The week's rain is one blue, lighter with the amount or the chance: the colours from the foot of a full bar to its top, and where the middle one stands */
 const WET = [['#3f8fd8', 0], ['#7cc2f6', 55], ['#d9f2ff', 100]];
 /* The week's rain, amounts or chances. foot and high: the foot of the bars and the height of a full one */
 const BARS = { k: 'rain', n: '降雨', foot: 52, high: 34, h: () => 58,
@@ -2184,13 +2187,14 @@ const CHANCES = { ...BARS, unit: '%',
     const m = p || top(r.P, p => p.pop || null);
     return m && m.pop != null ? above(m, r.P.filter(q => q.pop != null), q => this.bar(q), this.foot, `${m.pop}%`) : '';
   } };
-/* The next hour is one period, so it is a bar per township and not a chart over time. The largest amount in the list fills its bar and the others are in proportion to it. */
+/* The next hour is one period, so it is a bar per township and not a chart over time. The largest amount in the list fills its bar and the others are in proportion to it.
+   The colour is the class of the amount, as a full bar can be any amount. */
 const HOUR = { k: 'rain', n: '降雨',
   list(rows){
     const most = Math.max(...rows.map(({ r1 }) => r1 && r1.v ? r1.v[1] : 0)), hours = [...new Set(rows.filter(r => r.r1).map(({ r1 }) => `${hm(r1.iso)}–${hm(new Date(r1.e).toISOString())}`))];
     return `${hours.length ? `<p class="cap">${hours.join('、')}</p>` : ''}<div class="pane"><table class="hb">${rows.map(r => {
-      const { c, n } = labName([r.c, r.n]), v = r.r1 && r.r1.v;
-      return `<tr><th scope="row">${c ? `<small>${esc(c)}</small>` : ''}${esc(n)}</th><td class="run"><i>${v && v[1] ? `<i style="width:${+(v[1] / most * 100).toFixed(1)}%;background:linear-gradient(90deg,${WET[0][0]},${WET[2][0]}) 0 0/${(most / v[1] * 100).toFixed(1)}% 100%"></i>` : ''}</i></td><td>${v ? `${esc(rainTxt(v))} mm` : `<small>${whyNone(r)}</small>`}</td></tr>`;
+      const { c, n } = labName([r.c, r.n]), v = r.r1 && r.r1.v, k = v ? rainStep(v) : 0;
+      return `<tr><th scope="row">${c ? `<small>${esc(c)}</small>` : ''}${esc(n)}</th><td class="run"><i>${v && v[1] ? `<i style="width:${+(v[1] / most * 100).toFixed(1)}%;background:${k ? RSTEPS[k-1][1] : DRY}"></i>` : ''}</i></td><td>${v ? `${esc(rainTxt(v))} mm` : `<small>${whyNone(r)}</small>`}</td></tr>`;
     }).join('')}</table></div>`;
   } };
 const RAINS = { hour: ['未來1小時', HOUR], week: ['未來一週', AMOUNTS], pop: ['機率', CHANCES] };
@@ -2344,8 +2348,12 @@ function labHead(C, rows, { cols }){
   /* The hours of CWA's township forecast. Those of the rain are others, so each panel gives its own. */
   const early = cols[0].early, hours = '每 12 小時一筆：白天 06:00–18:00，晚上 18:00–06:00' + (early ? '，凌晨剩下 00:00–06:00' : '');
   if (C === TEMPS) tip = `<p><b>溫度</b> ${hours}。所以一天的最低和最高從 06:00 算到隔天 06:00。</p>`;
-  if (C.k === 'ws') tip = `<p><b>風勢</b> ${hours}。</p><div class="legend marks">${windLegend(rows.flatMap(r => r.P).map(p => ({ n: bfNum(p.bf), bf: p.bf, to: windTo(p.wd) })))}</div>`;
-  if (C === HOUR) tip = '<p><b>未來 1 小時</b> 是 QPESUMS 的區內最大雨量，1 小時一筆。清單中最大的一區是滿條。12 小時雨量也涵蓋這段時間，不要相加。</p>';
+  if (C.k === 'ws') {
+    const P = rows.flatMap(r => r.P).map(p => ({ n: bfNum(p.bf), bf: p.bf, to: windTo(p.wd) }));
+    tip = `<p><b>平均風</b> ${hours}。箭頭指向風吹去的方向。</p><div class="legend marks">${windGroups(P)}</div>`
+      + (P.some(p => p.n > 6) ? '' : '<p>一週預報最高只寫「≥6 級」，圖上用 6 級的顏色。</p>');
+  }
+  if (C === HOUR) tip = '<p><b>未來 1 小時</b> 是 QPESUMS 的區內最大雨量，1 小時一筆。清單中最大的一區是滿條，顏色依雨量分級（mm）。12 小時雨量也涵蓋這段時間，不要相加。</p>' + `<div class="legend mm">${RKEY}</div>`;
   if (C === CHANCES) {
     const pops = rows.flatMap(r => r.P).filter(p => p.pop != null);
     if (pops.length) tip = `<p><b>機率</b> ${hours}。只到 ${stamp(new Date(Math.max(...pops.map(p => p.e))).toISOString())}，斜線是氣象署沒有預報。</p>`;
@@ -2353,7 +2361,7 @@ function labHead(C, rows, { cols }){
   if (C === AMOUNTS) {
     const A = rows.flatMap(r => r.A), used = SOURCES.map(src => ({ ...src, a: A.filter(a => a.src === src).at(-1) })), models = used.filter(x => x.model && x.a), missing = used.filter(x => !x.a);
     if (A.length) tip = `<p><b>雨量</b> 是區內最大值，每 12 小時一段：白天 08:00–20:00，晚上 20:00–08:00${early ? '，凌晨那格從昨晚 20:00 算到今天 08:00' : ''}。</p>`
-      + '<p><b>時間解析度</b> 各產品不同：<br>未來1小時：1 小時一筆<br>區域、全球模式：6 小時一筆，合成 12 小時<br>定量降水：12 小時一張圖<br>風勢、溫度、機率：12 小時一筆，同一格比雨量早 2 小時</p>'
+      + '<p><b>時間解析度</b> 各產品不同：<br>區域、全球模式：6 小時一筆，合成 12 小時<br>定量降水：12 小時一張圖<br>風勢、溫度、機率：12 小時一筆，同一格比雨量早 2 小時</p>'
       + '<p><b>長條</b> 高度依雨量分級，不是等比例；灰線是不到 0.5 mm。</p>';
     if (models.length) tip += `<p><b>模式</b> ${models.map(x => `${x.full}（${md(x.a.issued)} ${hm(x.a.issued)} 起算）`).join('、')}，是計算結果，不是鄉鎮預報。</p>`;
     /* A source that is missing is not left for the panel */

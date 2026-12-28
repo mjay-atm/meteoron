@@ -1654,6 +1654,7 @@ test("research page: the next hour is a bar per township, in proportion to the l
   showRain(p, "hour");
   assert.deepEqual(buttons().map((b) => b[1]), ["true", "false", "false"]);
   assert.deepEqual(nextHour(p), [["中壢", "100%", "2 mm"], ["桃園", "25%", "0.5 mm"], ["蘇澳", "", "沒有資料"]], "no data is not 0");
+  assert.deepEqual([...p.$("labBox").querySelectorAll(".hb i i")].map((i) => /background:\s*(#\w+)/.exec(i.getAttribute("style"))[1]), ["#03c8ff", "#c2c2c2"], "in the colour of the class");
   assert.equal(p.$("labBox").querySelectorAll("section")[1].querySelector(".cap").textContent, "12:00–13:00");
   p.$("labNext").click();
   assert.deepEqual([labRows(p, 1).length, labSay(p, 0).length], [0, 3], "the marked period is for the charts over time");
@@ -1672,10 +1673,11 @@ test("research page: explanations open from the info buttons and stay open while
   assert.deepEqual(["ws", "rain"].map((k) => [panel(k).hidden, button(k).getAttribute("aria-expanded"), button(k).getAttribute("aria-label")]), [[true, "false", "風勢圖的說明"], [true, "false", "降雨圖的說明"]]);
   button("rain").click();
   const key = panel("rain").textContent;
-  assert.match(key, /每 12 小時一段：白天 08:00–20:00，晚上 20:00–08:00。時間解析度 各產品不同：未來1小時：1 小時一筆區域、全球模式：6 小時一筆，合成 12 小時定量降水：12 小時一張圖風勢、溫度、機率：12 小時一筆，同一格比雨量早 2 小時/);
+  assert.match(key, /每 12 小時一段：白天 08:00–20:00，晚上 20:00–08:00。時間解析度 各產品不同：區域、全球模式：6 小時一筆，合成 12 小時定量降水：12 小時一張圖風勢、溫度、機率：12 小時一筆，同一格比雨量早 2 小時/);
   assert.match(key, /3 公里區域模式（12\/24 02:00 起算）、約 25 公里全球模式（12\/24 02:00 起算），是計算結果，不是鄉鎮預報/);
   assert.doesNotMatch(key, /實心|空心/);
-  assert.match(panel("ws").textContent, /^風勢 每 12 小時一筆：白天 06:00–18:00，晚上 18:00–06:00。平均風.*≥6 級.*箭頭指向風吹去的方向$/);
+  assert.match(panel("ws").textContent, /^平均風 每 12 小時一筆：白天 06:00–18:00，晚上 18:00–06:00。箭頭指向風吹去的方向。5 級以下6 級7 級8 級以上一週預報最高只寫「≥6 級」，圖上用 6 級的顏色。$/, "every group of levels, also those that this forecast never writes");
+  assert.equal(new Set([...panel("ws").querySelectorAll("svg")].map((x) => x.innerHTML)).size, 4, "each with its own mark");
   assert.equal(panel("t").textContent, "溫度 每 12 小時一筆：白天 06:00–18:00，晚上 18:00–06:00。所以一天的最低和最高從 06:00 算到隔天 06:00。");
   assert.doesNotMatch(p.$("labBox").textContent, /讀不到/);
   p.$("labAgain").click();
@@ -1684,7 +1686,8 @@ test("research page: explanations open from the info buttons and stay open while
   showRain(p, "pop");
   assert.match(panel("rain").textContent, /^機率 每 12 小時一筆：白天 06:00–18:00，晚上 18:00–06:00。只到 12\/27（日）06:00/, "the panel speaks of what is shown");
   showRain(p, "hour");
-  assert.match(panel("rain").textContent, /QPESUMS.*不要相加/);
+  assert.match(panel("rain").textContent, /QPESUMS.*顏色依雨量分級（mm）.*不要相加.*300$/);
+  assert.equal(panel("rain").querySelectorAll(".legend.mm i").length, 18, "with the key of the colours");
   assert.equal(panel("rain").hidden, false);
   button("rain").click();
   assert.equal(panel("rain").hidden, true);
