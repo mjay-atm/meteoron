@@ -14,8 +14,9 @@
  *   /mcp/<MCP_SECRET> Claude's CWA-MCP connector (behaviour unchanged)
  *
  * A cron trigger saves every station's hourly observations in a Durable Object (src/archive.js).
- * A second Durable Object reads CWA's rain maps, grids, models, radar echoes and satellite data (src/rain.js): that takes more CPU time than a Worker request may use.
+ * A second Durable Object reads CWA's rain maps, grids, models and radar echoes (src/rain.js): that takes more CPU time than a Worker request may use.
  * The same trigger has it look for a new run of the models.
+ * Others of its class read and keep the satellite's cloud pictures (src/pictures.js). A second cron trigger, every minute, has them read before anyone asks.
  *
  * Secrets (set in Cloudflare, never in the repo):
  *   CWA_API_KEY  CWA authorization key
@@ -24,6 +25,7 @@
 import { handleMcp } from "./mcp.js";
 import { handleApi } from "./api.js";
 import { collectObservations } from "./archive.js";
+import { readAhead } from "./pictures.js";
 import { readModels } from "./rain.js";
 
 export { ObservationArchive } from "./archive.js";
@@ -51,6 +53,7 @@ export default {
   },
 
   async scheduled(event, env) {
+    if (event.cron === "* * * * *") return readAhead(env);
     await Promise.all([collectObservations(env), readModels(env)]);
   },
 };

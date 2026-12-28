@@ -18,7 +18,7 @@
 - 研究頁（網址結尾是 `/lab`）比較任意幾個行政區的未來一週，不限縣市。風勢、降雨、溫度各一組時序圖，每個行政區一列，共用同一條時間軸和同一個刻度；點圖或左右滑動，每一列的圖上都寫出那個時段的數值。降雨用標題旁的三個按鈕切換：「未來1小時」每區一條橫條，清單中最大的一區是滿條，其餘按比例；「未來一週」是每 12 小時的雨量，打開時先顯示這個；「機率」是降雨機率。一週的雨量依序取定量降水預報圖、3 公里區域模式、全球模式，圖上標出換資料的地方。氣象署沒有預報的時段畫斜線，不當成 0。圖例、模式的起算時間和資料來源收在資訊鈕裡，按了才展開。行政區清單選完就收合，選過的行政區記在這台裝置上。
 - 研究頁最上面是「雷達回波」，氣象署每 10 分鐘更新一次。打開時顯示你周圍 40×40 公里，按鈕可切換到全臺，選單可切換到任一個選過的行政區（整區加上周圍，至少 20×20 公里）。沒有位置，或你的位置附近沒有雷達資料時，先顯示全臺並說明原因。每格約 1.3 公里，照原始格點畫，不內插；顏色和分級同氣象署的雷達圖，0 dBZ 以下不上色；圖上方寫範圍內的最大值，沒有回波時是 0 dBZ；沒有資料的地方是灰色，整個範圍都沒有時寫「沒有雷達資料」，不和「沒有回波」混在一起。頁面一次載入整份網格，在裝置上取要顯示的範圍，所以切換不用等，你的位置也不會傳出去。
 - 雷達回波的 ‹ › 每次移動 10 分鐘，最早到 24 小時前，範圍不變；↻ 回到最新。過去的回波按到時才從氣象署的歷史 API 讀取，讀過的由 Worker 保存一天。畫面上的時間一定是圖的觀測時間：載入中保留原來的圖和時間，氣象署沒有檔案的時間寫明沒有資料，不用別的時間代替。
-- 雷達回波下面是「衛星雲圖」：向日葵九號頻道 13（10.4 微米紅外線）的**亮溫**，也就是雲頂的溫度，沒有雲的地方是地面或海面的溫度，**不是氣溫**，圖例上直接標明。用按鈕選三種畫法：「色調強化」的顏色拿氣象署的色調強化雲圖和同一次掃描的亮溫比對得出，換色的溫度可能差約 0.5°C；「紅外光」平常是灰階，-20°C 以下才上色；「真實色」白天由藍、綠、紅光合成，接近肉眼看到的顏色；晚上改畫紅外光，用紅色標出可能的低雲或霧，見[真實色雲圖](#真實色雲圖)。畫法只在你按按鈕時改變，不會自動切換。按鈕切換三個範圍：「東亞」約 3300×3300 公里，打開時先顯示這個；「全臺」約 540×540 公里；「所在地」是你周圍 40×40 公里。選單可切換到任一個選過的行政區。除了東亞，每個範圍都和雷達回波完全相同，臺灣在兩張圖上的位置和大小也一樣，方便比較。沒有位置時先顯示全臺，人在臺灣附近以外時先顯示東亞，並說明原因。每 10 分鐘一張（衛星每天 10:40 和 22:40 不觀測），資料平常來自 NOAA，它太久沒更新時改用氣象署的；觀測時間下面寫明這張圖的來源，見[衛星雲圖的資料來源](#衛星雲圖的資料來源)。圖上方寫觀測時間、距離現在多久和範圍內的最低亮溫，超過 75 分鐘還沒有更新時會寫明是舊的。‹ › 和雷達回波一樣，每次移動 10 分鐘，最早到 24 小時前，↻ 回到最新；兩張圖的時間各自切換，調到同一個時間就能比較。沒有觀測或資料不完整的時間寫「沒有衛星雲圖」，不用別的時間代替。圖照原始觀測點畫，不內插：臺灣附近每點約 2 公里，放大後看得到一格一格；東亞每兩點取一點。真實色白天在臺灣附近每點約 0.5 公里，晚上 2 公里，東亞都是 4 公里。衛星從東南方斜看臺灣，高雲在圖上的位置會偏西北，雲頂 10 公里高約偏 7 公里。沒有資料的地方畫斜線。這個區塊捲到畫面上才載入，東亞約 250 KB，臺灣約 50 KB；真實色選了才載入，東亞約 0.6 MB，臺灣約 0.7 MB；全臺、所在地和行政區用臺灣的檔案，在裝置上取範圍，你的位置不會傳出去。
+- 雷達回波下面是「衛星雲圖」：向日葵九號頻道 13（10.4 微米紅外線）的**亮溫**，也就是雲頂的溫度，沒有雲的地方是地面或海面的溫度，**不是氣溫**，圖例上直接標明。用按鈕選三種畫法：「色調強化」的顏色拿氣象署的色調強化雲圖和同一次掃描的亮溫比對得出，換色的溫度可能差約 0.5°C；「紅外光」平常是灰階，-20°C 以下才上色；「真實色」白天由藍、綠、紅光合成，接近肉眼看到的顏色；晚上改畫紅外光，用紅色標出可能的低雲或霧，見[真實色雲圖](#真實色雲圖)。畫法只在你按按鈕時改變，不會自動切換。按鈕切換三個範圍：「東亞」約 3300×3300 公里，打開時先顯示這個；「全臺」約 540×540 公里；「所在地」是你周圍 40×40 公里。選單可切換到任一個選過的行政區。除了東亞，每個範圍都和雷達回波完全相同，臺灣在兩張圖上的位置和大小也一樣，方便比較。沒有位置時先顯示全臺，人在臺灣附近以外時先顯示東亞，並說明原因。每 10 分鐘一張（衛星每天 10:40 和 22:40 不觀測），資料平常來自 NOAA，它太久沒更新時改用氣象署的；觀測時間下面寫明這張圖的來源，見[衛星雲圖的資料來源](#衛星雲圖的資料來源)。圖上方寫觀測時間、距離現在多久和範圍內的最低亮溫，超過 75 分鐘還沒有更新時會寫明是舊的。‹ › 和雷達回波一樣，每次移動 10 分鐘，最早到 24 小時前，↻ 回到最新；兩張圖的時間各自切換，調到同一個時間就能比較。沒有觀測或資料不完整的時間寫「沒有衛星雲圖」，不用別的時間代替。圖照原始觀測點畫，不內插：臺灣附近每點約 2 公里，放大後看得到一格一格；東亞每兩點取一點。真實色白天在臺灣附近每點約 0.5 公里，晚上 2 公里，東亞都是 4 公里。衛星從東南方斜看臺灣，高雲在圖上的位置會偏西北，雲頂 10 公里高約偏 7 公里。沒有資料的地方畫斜線。這個區塊離畫面不到一個螢幕高時就載入，東亞約 250 KB，臺灣約 50 KB；真實色選了才載入，東亞約 0.6 MB，臺灣約 0.7 MB；全臺、所在地和行政區用臺灣的檔案，在裝置上取範圍，你的位置不會傳出去。
 - 每次打開都向氣象署抓最新資料：縣市一週與今明 36 小時預報、鄉鎮逐三小時與一週預報、預報雨量、最近測站的觀測、天氣警特報、日出日沒。
 - 氣象署授權碼只存在 Cloudflare 的 Secret 裡，不在這個 repo、不在頁面，也不會出現在任何回應裡。
 
@@ -52,10 +52,12 @@ public/geo/         各縣市鄉鎮界線（地圖和定位用，每個縣市一
 src/index.js        Worker 進入點：分流到頁面、資料 API、連接器
 src/api.js          頁面用的資料 API（來源檢查、次數限制、快取）
 src/archive.js      逐時觀測存檔（Durable Object）
-src/rain.js         判讀雨量圖和網格，算出各鄉鎮的預報雨量，也保存雷達回波和衛星雲圖（Durable Object）
+src/rain.js         判讀雨量圖和網格，算出各鄉鎮的預報雨量，也保存雷達回波（Durable Object）
+src/pictures.js     讀取、保存和預先讀好衛星雲圖（同一種 Durable Object）
 src/echo.js         讀取雷達回波網格，壓成文字
 src/clouds.js       讀取 NOAA（HDF5）和氣象署（HDF4）衛星檔案的亮溫，切出頁面要的範圍
 src/truecolour.js   讀取 NOAA 衛星檔案的可見光和紅外光，算出真實色雲圖
+src/shared.js       rain.js 和 pictures.js 共用的程式
 src/model.js        讀取數值模式檔案（GRIB2）裡的雨量
 src/rain-points.js  各鄉鎮的取樣點，由 scripts/build-rain-points.mjs 產生
 src/contours.js     把網格變成各級雨量的輪廓（雨量分布用）
@@ -137,7 +139,7 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 - **判讀**：每張圖先核對色階、界線位置和圖上寫的時間，任何一項不符就不採用，不猜。氣象署不預報 0.5 mm 以下的雨量，圖上沒有顏色的地方顯示 `<0.5`。
 - **沒有資料**：顯示「—」。F-B0046-001 的「沒有雨」和「沒有資料」是同一個代碼，所以對照同一套網格的過去 1 小時雨量（O-B0045-001）分辨。雨量圖沒有畫烏坵鄉。
 - **執行**：有人打開預報頁時才向氣象署問檔案有沒有更新，最多 2 分鐘一次，不需要授權碼。結果存在第二個 Durable Object；綁定和建立寫在 `wrangler.toml`，部署時自動完成。
-- **記憶體**：雨量、雷達回波和雲圖共用這個 Durable Object，展開一個檔案要 10 到 30 MB，而 Cloudflare 的上限是 128 MB。超過時它會重新啟動，正在等的請求全部失敗。所以大檔案輪流讀取，一次一個；檔案小的模式同時讀兩個。真實色雲圖的檔案一邊下載一邊解壓，只留下每一格的總和，所以最多同時讀六個。測試會在 Cloudflare 的執行環境裡同時要求所有資料，檢查用量。
+- **記憶體**：雨量和雷達回波共用這個 Durable Object（雲圖有自己的，見[雲圖的讀取和保存](#雲圖的讀取和保存)），展開一個檔案要 10 到 30 MB，而 Cloudflare 的上限是 128 MB。超過時它會重新啟動，正在等的請求全部失敗。所以大檔案輪流讀取，一次一個；檔案小的模式同時讀兩個。測試會在 Cloudflare 的執行環境裡同時要求所有資料，檢查用量。
 - **中斷時**：Durable Object 中途中斷，Worker 等 1 到 2 秒自動再問一次，還是失敗才回報錯誤。頁面在下次切換地點或頁面，或按 ↻ 時會再問。
 
 研究頁的一週雨量再加上氣象署的兩個數值預報模式，都是每 6 小時算一次：
@@ -170,9 +172,8 @@ node scripts/build-rain-points.mjs node_modules/taiwan-atlas/towns-10t.json
 - **順序**：`wrangler.toml` 的 `CLOUD_FIRST` 決定先用哪一個（`noaa` 或 `cwa`）。先用的那個最新一張超過 40 分鐘（NOAA）或 75 分鐘（氣象署）時，才再問另一個。
 - **時間不倒退**：只有觀測時間較新的圖才會換上，所以換來源時不會跳回較早的時間。兩邊都沒有更新時，保留最後一張和它的時間，頁面會寫明是舊的。
 - **不完整的觀測**：NOAA 的 16 塊沒有到齊，或衛星沒有觀測（每天 10:40 和 22:40）時，最新的圖用前一次完整的觀測，不拼湊。
-- **過去的圖**：看到那個時間才從 NOAA 讀取，讀過的和當過最新的圖都由 Worker 保存一天，再看時不用重讀。
 - **核對**：2026-12-27 03:20 的觀測，兩個來源在東亞範圍內的位置相同，亮溫最多差 0.08°C。
-- **執行**：有人看雲圖時才問有沒有新的，最多 1 分鐘一次；結果和預報雨量存在同一個 Durable Object。檔案的格式和預期不同時不採用。
+- **執行**：見[雲圖的讀取和保存](#雲圖的讀取和保存)。檔案的格式和預期不同時不採用。
 - **標示**：衛星屬於日本氣象廳（JMA），NOAA 和 JMA 要求使用者標明來源。頁面上的圖把亮溫取整數再上色，不是原始資料；NOAA 和 JMA 沒有為本站背書。
 
 ### 真實色雲圖
@@ -185,7 +186,23 @@ node scripts/build-rain-points.mjs node_modules/taiwan-atlas/towns-10t.json
 - **核對（夜間）**：和氣象署 2026-12-27 20:00 的東亞圖在共同範圍逐點比較（0 到 255）：差的中位數約 1，88% 的點相差 10 以內；兩張圖的紅色範圍各占 7%。只比對過這一張。
 - **限制**：太陽低於約 12 度時逐漸不扣空氣的光，圖會偏藍。沒有修正霾和雲頂高度。
 - **解析度**：臺灣白天的亮度約 0.5 公里、顏色約 1 公里，晚上都是 2 公里；東亞都是 4 公里。
-- **執行**：有人看那個時間才讀取，結果保存一天。白天臺灣要讀約 20 MB，東亞約 144 MB，所以東亞第一次要等比較久；晚上只要約 1 MB 和 11 MB。東亞分成四次請求完成，每次不超過免費方案的 50 個檔案，也不預先載入前一張。
+
+### 雲圖的讀取和保存
+
+NOAA 的檔案放在美國東岸。從東亞讀一張要 3 到 15 秒，八成以上在等網路，所以把工作分給幾個 Durable Object（`src/pictures.js`）：
+
+- **就近讀取**：靠近 NOAA 的幾個負責下載和解壓，只把做好的圖（最多約 1 MB）送回來。東亞的真實色有 4 列檔案，每列一次請求，同時處理兩列，所以不會超過免費方案每次請求的 50 個檔案。檔案一邊下載一邊解壓，只留下每一格的總和，一次也只做一張圖，所以用的記憶體很少。
+- **就近保存**：靠近訪客的一個保存最近 25 小時做好的圖，看過或預先讀好的都直接給。
+- **預先讀好**：排程每分鐘看有沒有新的觀測，有就先做好三種圖，再從新到舊補齊最近一天缺的，每次最多 9 張。連續兩天沒有人看就停止，下次有人看時再開始。`wrangler.toml` 的 `CLOUD_AHEAD` 改成 `off` 就只在有人看時才讀。
+- **白天的東亞真實色**：一張要下載約 140 MB，所以只在有人看過雲圖的一小時內預先讀，而且只補最近兩小時；其他時間有人選了才讀。
+
+| 每個時間的下載量 | 白天 | 晚上 |
+|---|---|---|
+| 亮溫，兩個範圍一起 | 5 MB | 5 MB |
+| 真實色，臺灣 | 約 17 MB | 1 MB |
+| 真實色，東亞 | 約 140 MB | 11 MB |
+
+- **用量**：預先讀取每天從 NOAA 下載約 3 GB，另外加上看雲圖期間的東亞真實色。Cloudflare 免費方案每天有 10 萬次請求和 13,000 GB-s 的執行時間，估計用到約 5,000 次和幾百 GB-s；保存的圖約 0.2 GB，上限是 5 GB。NOAA 的資料公開免費。
 
 ### 保護方式
 
@@ -280,7 +297,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 - The research page (its address ends in `/lab`) compares the coming week of any townships, from any county. Wind, rain and temperature each have a set of time charts with one row per township, all on the same time axis and scale; tap or slide on a chart to have that period's figures written on every row. Three buttons beside the rain heading choose what it shows: 未來1小時 (the next hour) is one bar per township, full for the largest amount in your list and in proportion for the others; 未來一週 (the coming week) is the amount in every 12 hours, and what the page opens on; 機率 is the chance of rain. The week's amounts come from the quantitative precipitation forecast maps, then the 3 km regional model, then the global model, and the chart marks where one takes over from another. Periods without a CWA forecast are hatched, never shown as 0. The keys to the charts, the start times of the model runs and the data sources open from info buttons. The list of townships folds up once you have picked them, and your picks are remembered on this device.
 - The research page opens with the radar echoes (雷達回波), which CWA updates every 10 minutes. The map starts on the 40×40 km around you; a button switches to all of Taiwan and a menu to any township you picked (all of it with some surroundings, at least 20×20 km). Without a position, or when there is no radar data near you, it shows all of Taiwan and says why. Each cell is about 1.3 km, drawn as it is in the grid and not interpolated. The colours and steps are those of CWA's radar map, and nothing below 0 dBZ is coloured; the largest value in the area stands above the map and reads 0 dBZ without an echo. Places without data are grey, and an area without any data is named as such, so neither is taken for a place without an echo. The page loads the whole grid once and picks the area on the device, so switching is instant and your position is never sent.
 - ‹ › on the radar echoes move 10 minutes at a time, up to 24 hours back, and keep the area; ↻ returns to the latest. Past echoes are read from CWA's history API only when asked for, and the Worker keeps those it has read for a day. The time shown is always the observation time of the picture: while another one loads, the last picture and its time stay, and a time without a file at CWA is shown as having no data, never filled with another one.
-- Below the radar echoes is the cloud picture (衛星雲圖): **brightness temperatures** from Himawari-9's channel 13 (10.4 µm), those of the cloud tops, or of the ground or sea where there is no cloud. They are **not air temperatures**, and the scale says so. Buttons choose one of three looks. The colours of 色調強化 (enhanced) were read off CWA's enhanced cloud picture with the temperatures of the same scan, and its steps may be off by about 0.5 °C; 紅外光 (infrared) is grey, with colours from -20 °C down; 真實色 (true colour) is made of blue, green and red light by day, close to what an eye would see; at night it is infrared, with possible low cloud or fog in red, see [True colour cloud picture](#true-colour-cloud-picture). Only a tap changes the look; it never switches by itself. Buttons also switch between three areas: 東亞 (East Asia, about 3300×3300 km), which it opens on, 全臺 (all of Taiwan, about 540×540 km) and 所在地, the 40×40 km around you. A menu switches to any township you picked. Every area but East Asia is exactly that of the radar echoes, with Taiwan at the same place and size in both pictures, so the two can be compared. Without a position it shows all of Taiwan, and away from Taiwan East Asia, and says why. A picture comes every 10 minutes (the satellite skips 10:40 and 22:40 every day), from NOAA, or from CWA while NOAA is late; the source of the picture shown stands below its time, see [Sources of the cloud picture](#sources-of-the-cloud-picture). The observation time, its age and the lowest brightness temperature in the area stand above the map, and a latest picture older than 75 minutes is called old. ‹ › work as on the radar echoes: 10 minutes at a time, up to 24 hours back, with ↻ for the latest. Each map has its own time; set both to the same one to compare them. A time without a scan, or with an incomplete one, is shown as having no picture, never filled with another one. The satellite's points are drawn as they are and not interpolated: near Taiwan each is about 2 km wide, so they show as blocks up close; East Asia has every second point. In true colour the points are about 0.5 km wide near Taiwan by day, 2 km at night, and always 4 km in East Asia. The satellite sees Taiwan at a slant from the south-east, so high clouds appear too far north-west, by about 7 km for a top at 10 km. Places without data are hatched. The section loads when it scrolls into view, some 250 KB for East Asia and 50 KB for Taiwan; true colour only once it is chosen, some 0.6 MB for East Asia and 0.7 MB for Taiwan; all of Taiwan, the area around you and those of townships are cut out of the Taiwan file on the device, so your position is never sent.
+- Below the radar echoes is the cloud picture (衛星雲圖): **brightness temperatures** from Himawari-9's channel 13 (10.4 µm), those of the cloud tops, or of the ground or sea where there is no cloud. They are **not air temperatures**, and the scale says so. Buttons choose one of three looks. The colours of 色調強化 (enhanced) were read off CWA's enhanced cloud picture with the temperatures of the same scan, and its steps may be off by about 0.5 °C; 紅外光 (infrared) is grey, with colours from -20 °C down; 真實色 (true colour) is made of blue, green and red light by day, close to what an eye would see; at night it is infrared, with possible low cloud or fog in red, see [True colour cloud picture](#true-colour-cloud-picture). Only a tap changes the look; it never switches by itself. Buttons also switch between three areas: 東亞 (East Asia, about 3300×3300 km), which it opens on, 全臺 (all of Taiwan, about 540×540 km) and 所在地, the 40×40 km around you. A menu switches to any township you picked. Every area but East Asia is exactly that of the radar echoes, with Taiwan at the same place and size in both pictures, so the two can be compared. Without a position it shows all of Taiwan, and away from Taiwan East Asia, and says why. A picture comes every 10 minutes (the satellite skips 10:40 and 22:40 every day), from NOAA, or from CWA while NOAA is late; the source of the picture shown stands below its time, see [Sources of the cloud picture](#sources-of-the-cloud-picture). The observation time, its age and the lowest brightness temperature in the area stand above the map, and a latest picture older than 75 minutes is called old. ‹ › work as on the radar echoes: 10 minutes at a time, up to 24 hours back, with ↻ for the latest. Each map has its own time; set both to the same one to compare them. A time without a scan, or with an incomplete one, is shown as having no picture, never filled with another one. The satellite's points are drawn as they are and not interpolated: near Taiwan each is about 2 km wide, so they show as blocks up close; East Asia has every second point. In true colour the points are about 0.5 km wide near Taiwan by day, 2 km at night, and always 4 km in East Asia. The satellite sees Taiwan at a slant from the south-east, so high clouds appear too far north-west, by about 7 km for a top at 10 km. Places without data are hatched. The section loads once it is less than a screen below the view, some 250 KB for East Asia and 50 KB for Taiwan; true colour only once it is chosen, some 0.6 MB for East Asia and 0.7 MB for Taiwan; all of Taiwan, the area around you and those of townships are cut out of the Taiwan file on the device, so your position is never sent.
 - Every visit fetches fresh CWA data: county week and 36-hour forecasts, township 3-hourly and week forecasts, forecast rain, the nearest station's observations, weather warnings, and sunrise/sunset.
 - The CWA key lives only in a Cloudflare secret: never in this repo, the page, or any response.
 
@@ -314,10 +331,12 @@ public/geo/         Township boundaries per county (one small file each, for the
 src/index.js        Worker entry: routes to the page, data API and connector
 src/api.js          Data API for the page (origin check, rate limit, cache)
 src/archive.js      Hourly observation archive (Durable Object)
-src/rain.js         Reads the rain maps and grids and works out each township's forecast rain; also keeps the radar echoes and the cloud picture (Durable Object)
+src/rain.js         Reads the rain maps and grids and works out each township's forecast rain; also keeps the radar echoes (Durable Object)
+src/pictures.js     Reads, keeps and reads ahead the satellite's cloud pictures (the same kind of Durable Object)
 src/echo.js         Reads the radar echo grid and packs it as text
 src/clouds.js       Reads the brightness temperatures in the satellite files of NOAA (HDF5) and CWA (HDF4) and cuts out the areas for the page
 src/truecolour.js   Reads the visible and infrared light in NOAA's satellite files and works out the true colour cloud picture
+src/shared.js       What rain.js and pictures.js share
 src/model.js        Reads the rain in the numerical models' files (GRIB2)
 src/rain-points.js  Sample points of every township, built by scripts/build-rain-points.mjs
 src/contours.js     Turns a grid into outlines per rain class (for the distribution)
@@ -399,7 +418,7 @@ The distribution uses the same data, not CWA's picture. On a rain map every pixe
 - **Reading the maps**: the colour bar, the position of the borders and the times written on each map are checked first. If any of them does not fit, the map is not used and nothing is guessed. CWA does not forecast amounts below 0.5 mm; places without a colour show `<0.5`.
 - **No data**: shown as "—". F-B0046-001 has the same code for "no rain" and "no data", so the past hour's rain on the same grid (O-B0045-001) tells them apart. Wuqiu (烏坵鄉) is not on the rain maps.
 - **Running**: CWA is asked whether the files have changed only when someone opens the forecast page, at most every 2 minutes, and no key is needed. The results are kept in a second Durable Object; its binding and creation are in `wrangler.toml` and take effect on deploy.
-- **Memory**: the rain, the radar echoes and the cloud pictures share this Durable Object. Unpacking one file takes 10 to 30 MB, and Cloudflare allows 128 MB. Going over that restarts the object, and every waiting request fails. So large files are read in turn, one at a time; the models' files are small and are read two at a time. The files of the true colour picture are unpacked while they arrive, and only the sum of each cell is kept, so up to six are read at a time. A test asks for everything at once in Cloudflare's own runtime and checks the memory.
+- **Memory**: the rain and the radar echoes share this Durable Object (the cloud pictures have their own, see [Reading and keeping the cloud pictures](#reading-and-keeping-the-cloud-pictures)). Unpacking one file takes 10 to 30 MB, and Cloudflare allows 128 MB. Going over that restarts the object, and every waiting request fails. So large files are read in turn, one at a time; the models' files are small and are read two at a time. A test asks for everything at once in Cloudflare's own runtime and checks the memory.
 - **When it breaks off**: the Worker waits 1 to 2 seconds and asks the Durable Object once more, and reports an error only if that fails too. The page asks again when another place or page is chosen, or with ↻.
 
 For the week on the research page, two of CWA's numerical models are added, each run every 6 hours:
@@ -432,9 +451,8 @@ Both sources hold the same scan by Himawari-9, in public files that need no key:
 - **Order**: `CLOUD_FIRST` in `wrangler.toml` says which one is used first (`noaa` or `cwa`). The other one is asked only while the newest picture of the first is more than 40 minutes (NOAA) or 75 minutes (CWA) old.
 - **The time never goes back**: only a picture observed later replaces the last one, so a change of source does not jump to an earlier time. When neither has a newer one, the last picture stays with its time, and the page calls it old.
 - **Incomplete scans**: while some of NOAA's 16 tiles are missing, or when the satellite did not scan (10:40 and 22:40 Taiwan time every day), the last whole scan is used as the latest; nothing is patched together.
-- **Past pictures**: read from NOAA only when someone looks at that time. The Worker keeps them for a day, and those that were the latest once too, so a second look needs no new read.
 - **Checked**: for the scan of 2026-12-27 03:20 the places in both sources are the same all over the East Asia area, and the brightness temperatures differ by at most 0.08 °C.
-- **Running**: the sources are asked for a new scan only while someone looks at the picture, at most once a minute. The result is kept in the same Durable Object as the forecast rain. A file that is not as expected is not used.
+- **Running**: see [Reading and keeping the cloud pictures](#reading-and-keeping-the-cloud-pictures). A file that is not as expected is not used.
 - **Credit**: the satellite is that of the Japan Meteorological Agency (JMA); NOAA and JMA ask to be named as the source. The picture on the page has the brightness temperatures in whole degrees and in colour, so it is not the original data, and neither NOAA nor JMA endorses this site.
 
 ### True colour cloud picture
@@ -447,7 +465,23 @@ Both sources hold the same scan by Himawari-9, in public files that need no key:
 - **Checked (night)**: point by point against CWA's picture of East Asia of 2026-12-27 20:00 in the area that both show, on a scale of 0 to 255: the median difference is about 1, and 88 % of the points are within 10; red covers 7 % of either picture. Only this one picture was compared.
 - **Limits**: with the sun below about 12 degrees the air's light is taken off less and less, so the picture turns blue. Haze and the height of the clouds are not corrected.
 - **Resolution**: for Taiwan about 0.5 km in brightness and 1 km in colour by day, and 2 km at night; for East Asia always 4 km.
-- **Running**: read only when someone looks at that time, and kept for a day. By day Taiwan takes about 20 MB from NOAA and East Asia about 144 MB, so the first look at East Asia takes longer; at night it is about 1 and 11 MB. East Asia is done in four requests, each below the 50 files that the free plan allows, and the picture before it is not loaded ahead.
+
+### Reading and keeping the cloud pictures
+
+NOAA's files are on the east coast of the United States. Read from East Asia, one picture took 3 to 15 seconds, and over 80 % of that was waiting for the network. So several Durable Objects share the work (`src/pictures.js`):
+
+- **Read near the files**: some of them, near NOAA's bucket, download and unpack, and send back only the finished picture, about 1 MB at most. East Asia in true colour has 4 rows of files. Each row takes one request, two rows at a time, so no request goes over the 50 files that the free plan allows. The files are unpacked while they arrive, only the sum of each cell is kept, and one picture is made at a time, which takes little memory.
+- **Kept near the visitors**: one object keeps the finished pictures of the last 25 hours and hands them out at once, whether someone has looked at them or they were read ahead.
+- **Read ahead**: a cron trigger looks for a new scan every minute. When there is one, all three pictures are made; then those missing from the last day, the newest first, at most 9 in each run. It stops when nobody has looked for two days, and starts again with the next look. With `CLOUD_AHEAD` in `wrangler.toml` set to `off`, pictures are read only when someone looks.
+- **East Asia in true colour by day**: about 140 MB for one picture, so it is read ahead only within an hour of someone looking at the cloud picture, and only for the last two hours; otherwise when someone chooses it.
+
+| Download for one time | By day | At night |
+|---|---|---|
+| Brightness temperatures, both areas together | 5 MB | 5 MB |
+| True colour, Taiwan | about 17 MB | 1 MB |
+| True colour, East Asia | about 140 MB | 11 MB |
+
+- **Usage**: reading ahead downloads about 3 GB a day from NOAA, plus East Asia in true colour while someone looks. Cloudflare's free plan has 100,000 requests and 13,000 GB-s of running time a day; the estimate is about 5,000 requests and a few hundred GB-s. The pictures kept take about 0.2 GB of the 5 GB allowed. NOAA's data are public and free.
 
 ### Protection
 

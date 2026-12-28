@@ -94,12 +94,12 @@ export function scanTime(text) {
   return Date.UTC(year, 0, day, h, m, s);
 }
 
-/** The 16 tiles of one scan -> the same as readCwa() */
+/** The 16 tiles of one scan, or an async iterator of them, which need not hold those already read -> the same as readCwa(), but only for the points of the areas */
 export async function readNoaa(files) {
-  // The packed numbers, 0 without data, as temperatures would take twice the memory; and the scale and offset of each tile
-  const all = new Uint16Array(WIDE * WIDE), scales = [], offsets = [], tileAt = (x, y) => Math.floor(y / SIDE) * (WIDE / SIDE) + Math.floor(x / SIDE);
+  // The packed numbers, 0 without data, as temperatures would take twice the memory, for the part of the disk that holds the areas; and the scale and offset of each tile
+  const { c0, r0, nx, ny } = cut(AREAS.asia), { every } = AREAS.asia, wide = nx * every, high = ny * every, all = new Uint16Array(wide * high), scales = [], offsets = [], tileAt = (x, y) => Math.floor(y / SIDE) * (WIDE / SIDE) + Math.floor(x / SIDE);
   let scan;
-  for (const b of files) {
+  for await (const b of files) {
     const view = new DataView(b.buffer, b.byteOffset, b.byteLength), text = new TextDecoder("latin1").decode(b), is = (name) => attribute(view, text, name);
     const x = is("tile_column_offset") - START, y = is("tile_row_offset") - START, scale = is("scale_factor"), offset = is("add_offset"), start = is("start_date_time");
     // The index of the values, which stands before them: a tree with a single entry, so they are one piece. Its size, then the filters left out (none), where the piece belongs (the first point) and where it stands.
@@ -114,7 +114,8 @@ export async function readNoaa(files) {
     for (let j = 0, k = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++, k++) {
       const packed = v[k] | v[n + k] << 8, t = packed * scale + offset;
       // Points without data have a value far above any temperature
-      if (t > 150 && t < 350) all[(y + j) * WIDE + x + i] = packed;
+      const c = START + x + i - c0, r = START + y + j - r0;
+      if (t > 150 && t < 350 && c >= 0 && c < wide && r >= 0 && r < high) all[r * wide + c] = packed;
     }
     scales[tileAt(x, y)] = scale; offsets[tileAt(x, y)] = offset - KELVIN;
   }
@@ -122,8 +123,8 @@ export async function readNoaa(files) {
   return {
     time: scanTime(scan),
     value(c, r) {
-      const x = c - START, y = r - START, packed = x < 0 || x >= WIDE || y < 0 || y >= WIDE ? 0 : all[y * WIDE + x];
-      return packed ? packed * scales[tileAt(x, y)] + offsets[tileAt(x, y)] : NaN;
+      const x = c - c0, y = r - r0, packed = x < 0 || x >= wide || y < 0 || y >= high ? 0 : all[y * wide + x], n = tileAt(c - START, r - START);
+      return packed ? packed * scales[n] + offsets[n] : NaN;
     },
   };
 }

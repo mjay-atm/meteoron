@@ -66,7 +66,7 @@ function openPage({ path = "", local = {}, session = {}, pos = null, version = n
       const geo = { getCurrentPosition: (ok, err) => setTimeout(() => (pos ? ok({ coords: { latitude: pos[0], longitude: pos[1] } }) : err({ code: 1 })), 10) };
       Object.defineProperty(w.navigator, "geolocation", { value: geo });
       w.ResizeObserver = class { observe() {} };
-      w.IntersectionObserver = class { constructor(f) { eyes.push(f); } observe() {} disconnect() {} };
+      w.IntersectionObserver = class { constructor(f, o) { eyes.push(Object.assign(f, o)); } observe() {} disconnect() {} };
       w.scrollTo = () => {};
       // jsdom has no canvas: note down what is drawn since the whole of it was last filled
       w.Path2D = class { constructor(d) { this.d = d; } };
@@ -85,7 +85,7 @@ function openPage({ path = "", local = {}, session = {}, pos = null, version = n
   };
   const settle = () => new Promise((r) => setTimeout(r, 150));
   open.add(w);
-  return { w, $, towns, until, settle, errors, navigations, requests, drawn, clouds, near: () => { for (const f of eyes.splice(0)) f([{ isIntersecting: true }]); }, close: () => { open.delete(w); w.close(); } };
+  return { w, $, towns, until, settle, errors, navigations, requests, drawn, clouds, eyes, near: () => { for (const f of eyes.splice(0)) f([{ isIntersecting: true }]); }, close: () => { open.delete(w); w.close(); } };
 }
 
 test("頁面：上次只選縣市，重開後鄉鎮選單完整、仍停在全縣", async () => {
@@ -1750,9 +1750,10 @@ const allCounties = (p) => p.until(() => p.requests.filter((r) => /geo\/[A-Z]\.j
 /** The picture on the cloud map: (km east of its middle, km north of it) -> its colour there, [r, g, b, a] */
 const cloudColour = (p, r) => { const { img, width: S } = p.clouds.find((c) => c[0] === "drawImage")[1]; return (x, y) => { const k = (Math.floor((r - y) / (2 * r) * S) * S + Math.floor((r + x) / (2 * r) * S)) * 4; return [...img.slice(k, k + 4)]; }; };
 
-test("clouds: loaded only once the section comes into view; the time is that of the picture and the temperature is named", async () => {
+test("clouds: loaded only once the section is within a screen of the view; the time is that of the picture and the temperature is named", async () => {
   const p = await openClouds(QUIET, { near: false });
   assert.deepEqual([cloudAsked(p), cloudCap(p), p.$("cloudMap").className, p.requests.some((r) => r.includes("coast"))], [[], "載入中…", "wait", false]);
+  assert.deepEqual(p.eyes.map((e) => e.rootMargin), ["0px 0px 100%"], "a screen below counts too");
   p.near();
   await p.until(() => cloudWritten(p).includes("120°E") && p.requests.some((r) => r.endsWith("/geo/coast.json")));
   assert.equal(cloudCap(p), "11:20 觀測 約 50 分鐘前 / 東亞：最低亮溫 -44°C");
@@ -2127,7 +2128,7 @@ test("true colour: a time that NOAA does not have is told, and a failure only as
   p.close();
 });
 
-test("true colour: East Asia takes longer, which is said, keeps no other view waiting and is not loaded ahead", async () => {
+test("true colour: East Asia can take longer, which is said, and keeps no other view waiting; the time before is loaded ahead there too", async () => {
   let open = null;
   const p = await openClouds(inColour((clock, area, time) => (area === "asia" && !open ? new Promise((r) => { open = () => r(truePicture(area, time)); }) : null)));
   await p.until(() => /觀測/.test(cloudCap(p)));
@@ -2142,7 +2143,26 @@ test("true colour: East Asia takes longer, which is said, keeps no other view wa
   cloudPress(p, "東亞"); open();
   await p.until(() => cloudCap(p) === "11:10 觀測 最新是 11:20 / 東亞");
   await p.settle();
-  assert.deepEqual(colourAsked(p).filter((x) => x.startsWith("asia")), ["asia 11:20", "asia 11:10"], "not the one before it");
+  assert.deepEqual(colourAsked(p).filter((x) => x.startsWith("asia")), ["asia 11:20", "asia 11:10", "asia 11:00"]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("true colour: another area's picture is asked for together with its latest infrared one, not after it", async () => {
+  let give = null;
+  const reply = inColour(), p = await openClouds(async (area, time, look) => { if (area === "taiwan" && !time) await new Promise((r) => { give = r; }); return reply(area, time, look); });
+  await p.until(() => /觀測/.test(cloudCap(p)));
+  cloudPress(p, "真實色");
+  await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 東亞");
+  cloudPress(p, "全臺");
+  assert.equal(cloudCap(p), "11:20 載入中… / 全臺");
+  await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 全臺");
+  assert.deepEqual([colourAsked(p), !!give], [["asia 11:20", "taiwan 11:20"], true], "shown while the infrared one is still on its way");
+  give();
+  await p.settle();
+  assert.equal(cloudCap(p), "11:20 觀測 約 50 分鐘前 / 全臺");
+  cloudPress(p, "紅外光");
+  assert.match(cloudCap(p), /^11:20 觀測.*全臺：最低亮溫/);
   assert.deepEqual(p.errors, []);
   p.close();
 });

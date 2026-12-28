@@ -7,7 +7,6 @@ import { POINTS, ZONES } from "../src/rain-points.js";
 import { outline } from "../src/contours.js";
 import { _resetForTests } from "../src/api.js";
 import worker from "../src/index.js";
-import { satellite } from "./satellite.mjs";
 
 const HOUR = 3600e3;
 const PNG = new Uint8Array(readFileSync(new URL("rain-map.png", import.meta.url)));
@@ -308,7 +307,7 @@ test("Durable Object: during a typhoon all eight files are read; a newer issue r
 
 test("Durable Object: whoever asks, only one large file is read at a time, and one that fails does not hold up the others", async () => {
   const echo = { cwaopendata: { dataset: { datasetInfo: { parameterSet: { DateTime: "2026-12-24T12:00:00+08:00", StartPointLongitude: "118", StartPointLatitude: "21", GridResolution: "1", GridDimensionX: "2", GridDimensionY: "2", Reflectivity: "dBZ" } }, contents: { content: "1,2,3,4" } } } };
-  const files = { ...all, "O-A0059-001.json": () => Response.json(echo), "O-A0043-004.hdf": () => new Response(satellite({ time: "20261224_0400", value: () => 5 })), "F-C0035-023.png": () => new Response("", { status: 503 }) };
+  const files = { ...all, "O-A0059-001.json": () => Response.json(echo), "F-C0035-023.png": () => new Response("", { status: 503 }) };
   const { saved, make } = setup(files), read = [];
   // Each body takes a moment, from the first look at it to its end
   let open = 0, most = 0;
@@ -320,12 +319,12 @@ test("Durable Object: whoever asks, only one large file is read at a time, and o
     }, { highWaterMark: 0 }), { status: res.status, headers: res.headers });
   };
   const storage = { get: async (k) => saved.get(k), put: async (k, v) => { saved.set(k, structuredClone(v)); }, list: async () => new Map(), delete: async () => {} };
-  make(); // the storage above is the same with the two calls that echoes and clouds need
-  const rain = new RainForecast({ storage }, { CLOUD_FIRST: "cwa" });
-  const { value, log } = await quiet(() => Promise.all(["rain?county=x", "echo", "clouds?area=asia", "rain?county=y"].map(async (q) => (await rain.fetch(new Request(`https://rain/${q}`))).status)));
-  assert.deepEqual([value, most], [[200, 200, 200, 200], 1]);
+  make(); // the storage above is the same with the two calls that echoes need
+  const rain = new RainForecast({ storage }, {});
+  const { value, log } = await quiet(() => Promise.all(["rain?county=x", "echo", "rain?county=y"].map(async (q) => (await rain.fetch(new Request(`https://rain/${q}`))).status)));
+  assert.deepEqual([value, most], [[200, 200, 200], 1]);
   assert.match(log, /F-C0035-023.png: HTTP 503/);
-  assert.deepEqual([...new Set(read)].sort(), ["F-B0046-001.json", "F-C0035-015.png", "F-C0035-017.png", "F-C0035-024.png", "F-C0041-008.json", "O-A0043-004.hdf", "O-A0059-001.json", "O-B0045-001.json"]);
+  assert.deepEqual([...new Set(read)].sort(), ["F-B0046-001.json", "F-C0035-015.png", "F-C0035-017.png", "F-C0035-024.png", "F-C0041-008.json", "O-A0059-001.json", "O-B0045-001.json"]);
   assert.ok(read.indexOf("O-A0059-001.json") < read.indexOf("F-C0035-017.png"), "the kinds of files take turns");
 });
 
