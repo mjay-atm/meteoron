@@ -1304,6 +1304,14 @@ const both = (c) => labRain((k, x) => (c === "桃園市" ? { 中壢區: x } : { 
 const labRows = (p, i) => [...p.$("labBox").querySelectorAll("section")[i].querySelectorAll(".lr")];
 /** What a chart says to a screen reader after the names of the township and the chart; the figures written on it */
 const labSay = (p, i) => labRows(p, i).map((r) => r.querySelector("svg")).filter(Boolean).map((x) => x.getAttribute("aria-label").split("：")[1]);
+/** The names of the sources of the rain, by the row that they stand above */
+const labSources = (p) => labRows(p, 1).map((r) => (r.previousElementSibling?.matches(".from") ? [...r.previousElementSibling.querySelectorAll("text")].map((t) => t.textContent) : []));
+/** The bars of a rain chart as [left edge, width, height, rain or not]; the columns of its half days as [left edge, width] */
+const labBars = (p, j) => [...labRows(p, 1)[j].querySelectorAll(".wet,.dry")].map((b) => [...["x", "width", "height"].map((k) => +b.getAttribute(k)), b.matches(".wet")]);
+const labColumns = (p) => [...p.$("labBox").querySelectorAll("section")[2].querySelectorAll(".days text.d")].flatMap((t, i, L) => {
+  const x = +t.getAttribute("x"), half = (+L.at(-1).getAttribute("x") - +L.at(-2).getAttribute("x")) / 2;
+  return t.textContent === "凌晨" ? [[x - half / 2, half]] : [[x - half, half], [x, half]];
+});
 const labFigures = (p, i) => labRows(p, i).map((r) => [...r.querySelectorAll("text.v,text.t")].map((t) => t.textContent));
 /** What the rain section shows: hour, week or pop; then the rows of the next hour as [name, width of its bar, amount] */
 const showRain = (p, k) => p.$("labBox").querySelector(`[data-rain="${k}"]`).click();
@@ -1381,8 +1389,8 @@ test("research page: from the entry page, with any number of townships from any 
 
 test("research page: rain takes each period from the first source that has it, and the chances have a chart of their own", async () => {
   const p = await openLab();
-  const [first, second] = labRows(p, 1), texts = (el) => [...el.querySelectorAll("svg text")].map((t) => t.textContent), names = (el) => texts(el).filter((t) => /降水|模式/.test(t));
-  assert.deepEqual([names(first), names(second)], [["定量降水", "區域模式", "全球模式"], []], "the sources are named once while the rows have the same ones");
+  const [first, second] = labRows(p, 1), texts = (el) => [...el.querySelectorAll("svg text")].map((t) => t.textContent);
+  assert.deepEqual(labSources(p), [["定量", "區域", "全球模式"], []], "the sources are named once while the rows have the same ones, shortly where two half days are all they have");
   assert.deepEqual([first, second].map((r) => r.querySelectorAll(".cut").length), [2, 2], "a line where the next source takes over");
   assert.ok(texts(second).includes("沒有資料"), "the models end before the week does");
   assert.deepEqual([labFigures(p, 0), labFigures(p, 1), labFigures(p, 2)], [[["2 級"], ["≥6 級"]], [["33"], ["33"]], [["17", "10"], ["21", "14"]]], "the extremes of the week stand at their marks");
@@ -1391,7 +1399,7 @@ test("research page: rain takes each period from the first source that has it, a
   const seen = [];
   for (let i = 0; i < 14; i++) {
     p.$("labNext").click(); seen.push(labSay(p, 1)[0]);
-    if (i === 1) assert.equal(p.$("labCap").textContent, "12/24（四）晚上 18:00–06:00", "the marked period and nothing else");
+    if (i === 1) assert.equal(p.$("labCap").textContent, "12/24（四）晚上", "the marked period, without hours: those of the rain are others");
     if (i === 1) assert.deepEqual([labFigures(p, 0), labFigures(p, 1), labFigures(p, 2)].map((x) => x[0]), [["2 級 2 m/s"], ["<0.5"], ["16", "10"]], "the figures of the marked period instead, and of its day for temperatures");
   }
   assert.deepEqual([0, 1, 2, 3, 4, 6, 9, 10, 13].map((i) => seen[i]), ["雨量 5–10 mm", "雨量 <0.5 mm", "雨量 約 32 mm", "雨量 約 33 mm", "雨量 約 4 mm", "雨量 約 6 mm", "雨量 約 9 mm", "雨量 —", "雨量 —"]);
@@ -1403,7 +1411,57 @@ test("research page: rain takes each period from the first source that has it, a
   assert.deepEqual([labSay(p, 1)[0], labFigures(p, 1)[0]], ["機率 —", []]);
   for (let i = 0; i < 10; i++) p.$("labPrev").click();
   assert.deepEqual([labSay(p, 1)[0], labFigures(p, 1)[0]], ["機率 30%", ["30%"]]);
-  assert.deepEqual(labRows(p, 1).map((r) => [texts(r).includes("沒有預報"), names(r).length]), [[true, 0], [false, 0]]);
+  assert.deepEqual([labRows(p, 1).map((r) => texts(r).includes("沒有預報")), labSources(p)], [[true, false], [[], []]]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("research page: every amount stands in the half day of its middle, and so do the lines between the sources, at any hour", async () => {
+  const near = (a, b) => Math.abs(a - b) < .11, night = { ...labWeek(8).periods[0], s: "2026-12-24T00:00:00+08:00", e: "2026-12-24T06:00:00+08:00" };
+  const open = (now, periods, rain) => openLab({ local: { wxLab: [["桃園市", "中壢區"]] }, now: () => tpe(now), answer: (u) => (u.pathname === "/api/towns" ? Response.json({ fetched: later(tpe(now) - 3e5), towns: { 中壢區: { periods } } }) : u.pathname === "/api/rain" ? Response.json(rain) : undefined) });
+  const last = { k: "map", issued: "2026-12-23T23:30:00+08:00", s: "2026-12-23T20:00:00+08:00", e: "2026-12-24T08:00:00+08:00", v: { 中壢區: [2, 5, 1, 2] } }, rain = both("桃園市");
+  const week = labWeek(10).periods;
+  /** Every bar in the middle of its column, from column i on, one beside the other */
+  const inColumns = (p, i, n) => { const C = labColumns(p), B = labBars(p, 0); assert.equal(B.length, n); B.forEach(([x, w], j) => assert.ok(near(x + w / 2, C[i + j][0] + C[i + j][1] / 2) && w < C[i + j][1], `bar ${j}`)); return C; };
+  const day = await open("2026-12-24T12:10", week, rain);
+  const C = inColumns(day, 0, 10);
+  assert.deepEqual([...labRows(day, 1)[0].querySelectorAll(".cut")].map((l) => C.findIndex(([x]) => near(x, +l.getAttribute("x1")))), [2, 4], "on the borders of the columns");
+  day.$("labNext").click(); day.$("labNext").click();
+  assert.ok(near(+labRows(day, 1)[0].querySelector(".lsel").getAttribute("x"), C[1][0]), "so is the marked period");
+  // By 18:10 the amount of 08:00 to 20:00 is still running, but the forecast begins with the night
+  const evening = await open("2026-12-24T18:10", week, rain);
+  inColumns(evening, 1, 9);
+  // After midnight the night has a column of its own; the amount in it is that of 20:00 to 08:00
+  const early = await open("2026-12-24T01:10", [night, ...week], { periods: [last, ...rain.periods] });
+  inColumns(early, 0, 11);
+  assert.deepEqual([early.$("labBox").querySelectorAll("section")[1].querySelector("text.d").textContent, labSources(early)], ["凌晨", [["定量降水", "區域", "全球模式"]]]);
+  early.$("labNext").click();
+  assert.equal(labSay(early, 1)[0], "雨量 2–5 mm");
+  assert.match(early.$("tip-rain").textContent, /，凌晨那格從昨晚 20:00 算到今天 08:00。/);
+  // From 06:00 on it is over, although the amount itself runs until 08:00
+  const morning = await open("2026-12-24T06:10", week, { periods: [last, ...rain.periods] });
+  inColumns(morning, 0, 10);
+  assert.doesNotMatch(morning.$("tip-rain").textContent, /凌晨/);
+  // A single half day has room for a short name too, and a row with other sources names its own
+  const short = await openLab({ answer: labAnswer((c) => { const r = both(c); return c === "桃園市" ? r : { periods: r.periods.filter((x, i) => x.k !== "map" || i === 1) }; }) });
+  assert.deepEqual(labSources(short), [["定量", "區域", "全球模式"], ["定量", "區域模式", "全球模式"]]);
+  for (const p of [day, evening, early, morning, short]) { assert.deepEqual(p.errors, []); p.close(); }
+});
+
+test("research page: the bars of the rain have one colour, and a figure stands clear of the bars beside its own", async () => {
+  const mm = [[.5, 1], [20, 30], [0, .5], [70, 90]], at = (i) => { const s = tpe("2026-12-24T08:00") + i * 12 * 36e5; return { k: "map", issued: "2026-12-24T05:30:00+08:00", s: later(s), e: later(s + 12 * 36e5), v: { 中壢區: [...mm[i], 0, 0] } }; };
+  const p = await openLab({ local: { wxLab: [["桃園市", "中壢區"]] }, answer: labAnswer(() => ({ periods: mm.map((_, i) => at(i)) })) });
+  const bars = () => labBars(p, 0), figure = () => { const t = labRows(p, 1)[0].querySelector("text.v"); return [t.textContent, +t.getAttribute("y")]; };
+  assert.deepEqual(bars().map((b) => b[3]), [true, true, false, true], "under 0.5 mm is a grey line");
+  assert.ok(bars()[0][2] < bars()[1][2] && bars()[1][2] < bars()[3][2] && bars()[2][2] === 2, "the height is the amount");
+  assert.ok([...labRows(p, 1)[0].querySelectorAll("rect")].every((r) => !r.hasAttribute("stroke")), "none is hollow");
+  assert.equal(p.$("labBox").querySelectorAll("#wet").length, 1);
+  assert.deepEqual([...labRows(p, 1)[0].querySelectorAll("text[text-anchor=end]")].map((t) => t.textContent), ["50", "0"], "a line at 50 mm once a full bar is more");
+  p.$("labNext").click();
+  assert.equal(figure()[0], "0.5–1");
+  assert.ok(figure()[1] <= 52 - bars()[1][2] - 4, "above the higher bar that it reaches over");
+  showRain(p, "pop");
+  assert.ok(bars().length === 6 && bars().every((b) => b[3]));
   assert.deepEqual(p.errors, []);
   p.close();
 });
@@ -1445,15 +1503,25 @@ test("research page: every section with charts over time has the row of dates, w
   p.close();
 });
 
-test("research page: after midnight the rest of the night still counts with the day before", async () => {
-  const periods = [{ ...labWeek(8).periods[0], s: "2026-12-24T00:00:00+08:00", e: "2026-12-24T06:00:00+08:00" }, ...labWeek(10).periods];
-  const p = await openLab({ local: { wxLab: [["桃園市", "中壢區"]] }, now: () => tpe("2026-12-24T01:10"), answer: (u) => (u.pathname === "/api/towns" ? Response.json({ fetched: "2026-12-24T01:05:00+08:00", towns: { 中壢區: { periods } } }) : undefined) });
-  assert.deepEqual([...p.$("labBox").querySelector(".days").querySelectorAll("text.d")].slice(0, 3).map((t) => t.textContent), ["昨天", "今天", "明天"]);
+test("research page: after midnight the rest of the night has a column of its own, named after the hours that are left", async () => {
+  const night = (s) => ({ ...labWeek(8).periods[0], s, e: "2026-12-24T06:00:00+08:00" }), towns = { "桃園市": { 中壢區: { periods: [night("2026-12-24T00:00:00+08:00"), ...labWeek(10).periods] } }, "宜蘭縣": { 蘇澳鎮: { periods: [night("2026-12-23T18:00:00+08:00"), ...labWeek(14).periods] } } };
+  const p = await openLab({ now: () => tpe("2026-12-24T01:10"), answer: (u) => (u.pathname === "/api/towns" ? Response.json({ fetched: "2026-12-24T01:05:00+08:00", towns: towns[u.searchParams.get("county")] }) : undefined) });
+  const dates = [...p.$("labBox").querySelector(".days").querySelectorAll("text")].map((t) => t.textContent);
+  assert.deepEqual(dates.slice(0, 7), ["m/s", "凌晨", "今天", "12/24", "明天", "12/25", "後天"], "yesterday is over, so it is not named");
+  const X = dayX(p), mark = (i) => { const b = labRows(p, i)[0].querySelector(".lsel"); return [+b.getAttribute("x"), +b.getAttribute("width")]; };
+  assert.ok(Math.abs(X[1] - X[0] - (X[2] - X[1]) * .75) < .11, "half as wide as a day");
+  const date = p.$("labBox").querySelector(".days text:not(.d):not([text-anchor=end])"), at = (+date.getAttribute("x") - X[0]) / (X[1] - X[0]);
+  assert.ok(at > .5 && at < 1 && p.$("labBox").querySelector(".days path"), "the two share their date, on a bracket below both");
+  assert.match(p.$("tip-ws").textContent, /晚上 18:00–06:00，凌晨剩下 00:00–06:00。/);
   p.$("labNext").click();
-  assert.equal(p.$("labCap").textContent, "12/24（四）凌晨 00:00–06:00");
-  const b = labRows(p, 0)[0].querySelector(".lsel"), X = dayX(p);
-  assert.ok(+b.getAttribute("width") > 5 && +b.getAttribute("x") > X[0] && +b.getAttribute("x") < X[1], "it has a place on the time axis");
-  assert.equal(labSay(p, 2)[0], "昨天 8–13°C");
+  assert.equal(p.$("labCap").textContent, "12/24（四）凌晨");
+  assert.deepEqual(mark(0), mark(2), "the same column in the charts by 12 hours and by day");
+  assert.ok(Math.abs(mark(0)[0] + mark(0)[1] / 2 - X[0]) < .11);
+  assert.deepEqual([labSay(p, 0), labSay(p, 2)], [["偏北風 1 m/s（2 級）", "偏北風 1 m/s（2 級）"], ["凌晨 8–13°C", "凌晨 8–13°C"]], "also where the forecast still has the whole night");
+  p.$("labNext").click();
+  assert.equal(p.$("labCap").textContent, "12/24（四）白天", "one step further is the day");
+  tapLab(p, 2, 0, X[0]);
+  assert.equal(p.$("labCap").textContent, "12/24（四）凌晨");
   assert.deepEqual(p.errors, []);
   p.close();
 });
@@ -1526,22 +1594,22 @@ test("research page: a tap on a temperature chart marks the day in every chart; 
   const mark = (i) => { const b = labRows(p, i)[0].querySelector(".lsel"); return [+b.getAttribute("x"), +b.getAttribute("width")]; };
   assert.deepEqual(labFigures(p, 2), [["28", "10"], ["20", "12"]]);
   tapLab(p, 2, 1, X[2]);
-  assert.equal(cap(), "12/26（六）白天 06:00–18:00");
+  assert.equal(cap(), "12/26（六）白天");
   assert.deepEqual([labFigures(p, 2), labSay(p, 2)], [[["20", "11"], ["20", "12"]], ["後天 11–20°C", "後天 12–20°C"]]);
   assert.ok(Math.abs(mark(2)[0] + mark(2)[1] / 2 - X[2]) < .11, "the column of the day");
   const wind = mark(0);
   assert.ok(wind[1] > 0 && wind[1] < mark(2)[1]);
   p.$("labNext").click();
-  assert.deepEqual([cap(), labFigures(p, 2)], ["12/26（六）晚上 18:00–06:00", [["20", "11"], ["20", "12"]]]);
+  assert.deepEqual([cap(), labFigures(p, 2)], ["12/26（六）晚上", [["20", "11"], ["20", "12"]]]);
   assert.ok(mark(0)[0] > wind[0], "the charts by 12 hours move on");
   tapLab(p, 2, 0, X[3]);
-  assert.equal(cap(), "12/27（日）白天 06:00–18:00");
+  assert.equal(cap(), "12/27（日）白天");
   p.$("labNext").click();
   tapLab(p, 2, 0, X[3]);
   assert.match(cap(), /更新$/, "a second tap on the day lets go, whichever half is marked");
   assert.deepEqual([labFigures(p, 2), mark(2)], [[["28", "10"], ["20", "12"]], [0, 0]]);
   tapLab(p, 0, 0, 357);
-  assert.deepEqual([cap(), labSay(p, 2)[0]], ["12/30（三）晚上 18:00–06:00", "週三 10–28°C"], "a tap on the wind marks the day of that night");
+  assert.deepEqual([cap(), labSay(p, 2)[0]], ["12/30（三）晚上", "週三 10–28°C"], "a tap on the wind marks the day of that night");
   assert.deepEqual(p.errors, []);
   p.close();
 });
@@ -1604,16 +1672,17 @@ test("research page: explanations open from the info buttons and stay open while
   assert.deepEqual(["ws", "rain"].map((k) => [panel(k).hidden, button(k).getAttribute("aria-expanded"), button(k).getAttribute("aria-label")]), [[true, "false", "風勢圖的說明"], [true, "false", "降雨圖的說明"]]);
   button("rain").click();
   const key = panel("rain").textContent;
-  assert.match(key, /每 12 小時一段（08:00–20:00、20:00–08:00）/);
-  assert.match(key, /空心是模式結果，不是鄉鎮預報/);
-  assert.match(key, /3 公里區域模式（12\/24 02:00 起算）、約 25 公里全球模式（12\/24 02:00 起算）/);
-  assert.match(panel("ws").textContent, /^平均風.*≥6 級.*箭頭指向風吹去的方向$/);
+  assert.match(key, /每 12 小時一段：白天 08:00–20:00，晚上 20:00–08:00。時間解析度 各產品不同：未來1小時：1 小時一筆區域、全球模式：6 小時一筆，合成 12 小時定量降水：12 小時一張圖風勢、溫度、機率：12 小時一筆，同一格比雨量早 2 小時/);
+  assert.match(key, /3 公里區域模式（12\/24 02:00 起算）、約 25 公里全球模式（12\/24 02:00 起算），是計算結果，不是鄉鎮預報/);
+  assert.doesNotMatch(key, /實心|空心/);
+  assert.match(panel("ws").textContent, /^風勢 每 12 小時一筆：白天 06:00–18:00，晚上 18:00–06:00。平均風.*≥6 級.*箭頭指向風吹去的方向$/);
+  assert.equal(panel("t").textContent, "溫度 每 12 小時一筆：白天 06:00–18:00，晚上 18:00–06:00。所以一天的最低和最高從 06:00 算到隔天 06:00。");
   assert.doesNotMatch(p.$("labBox").textContent, /讀不到/);
   p.$("labAgain").click();
   await labReady(p);
   assert.deepEqual(["ws", "rain"].map((k) => [panel(k).hidden, button(k).getAttribute("aria-expanded")]), [[true, "false"], [false, "true"]]);
   showRain(p, "pop");
-  assert.match(panel("rain").textContent, /^機率 只到 12\/27（日）06:00/, "the panel speaks of what is shown");
+  assert.match(panel("rain").textContent, /^機率 每 12 小時一筆：白天 06:00–18:00，晚上 18:00–06:00。只到 12\/27（日）06:00/, "the panel speaks of what is shown");
   showRain(p, "hour");
   assert.match(panel("rain").textContent, /QPESUMS.*不要相加/);
   assert.equal(panel("rain").hidden, false);
