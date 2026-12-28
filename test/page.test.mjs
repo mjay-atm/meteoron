@@ -1707,6 +1707,7 @@ test("radar: opens on the 40 km around me; the buttons change the area at once, 
   await p.until(() => caption(p) === "所在地周圍 40×40 公里：最大 35 dBZ" && written(p).includes("平鎮"));
   assert.deepEqual(areas(p), ["所在地*", "全臺", "中壢", "蘇澳"]);
   assert.equal(taken(p), "12:00 觀測 最新");
+  assert.equal(p.$("echoCap").querySelector(".key"), null, "a weak echo has no light plate");
   assert.equal(p.$("echoMap").getAttribute("aria-label"), "雷達回波圖，所在地周圍，12:00 觀測，最大 35 dBZ");
   // 40 km across the picture: the grid's step of 0.05 degrees is 5.53 km from south to north
   const [, , , , , rows, , , , height] = p.drawn.find((c) => c[0] === "drawImage");
@@ -1716,6 +1717,7 @@ test("radar: opens on the 40 km around me; the buttons change the area at once, 
   const n = p.requests.length;
   area(p, "蘇澳");
   assert.match(caption(p), /^蘇澳鎮 (\d+)×\1 公里：最大 52 dBZ$/);
+  assert.equal(p.$("echoCap").querySelector(".key").textContent, "最大 52 dBZ", "one from 40 dBZ has");
   assert.deepEqual([areas(p), p.$("echoTown").className], [["所在地", "全臺", "中壢", "蘇澳*"], "on"]);
   assert.ok(written(p).includes("蘇澳") && !written(p).includes("中壢"));
   area(p, "全臺");

@@ -2576,7 +2576,7 @@ function drawEcho(){
   const shown = echo && echoMs(echo), newest = echo && echoMs(echoNew), goal = echoGoal || newest;
   const when = echo ? `${clock(shown)} 觀測` : '';
   const state = !echo ? '' : goal !== shown ? `正在載入 ${clock(goal, shown)}…` : echoLost ? `${clock(echoLost, shown)} 暫時抓不到，請再按一次` : last ? '最新' : `最新是 ${clock(newest, shown)}`;
-  putHtml('echoCap', (echo ? `<b>${when}</b> <span>${state}</span><br>` : '') + (seen ? `${esc(name)}：<b class="key">${seen}</b>` : echoErr ? '' : '載入中…') + (notes.length ? `${seen ? '。' : ''}${esc(notes.join(''))}` : ''));
+  putHtml('echoCap', (echo ? `<b>${when}</b> <span>${state}</span><br>` : '') + (seen ? `${esc(name)}：<b${got && got.some && got.most >= 40 ? ' class="key"' : ''}>${seen}</b>` : echoErr ? '' : '載入中…') + (notes.length ? `${seen ? '。' : ''}${esc(notes.join(''))}` : ''));
   $('echoPrev').disabled = !echo || goal - ECHO_STEP < Date.now() - ECHO_BACK; $('echoNext').disabled = !echo || goal >= newest;
   $('echoMap').classList.toggle('wait', !echo || !echo.v);
   $('echoMap').setAttribute('aria-label', `雷達回波圖，${name.split(' ')[0]}${seen ? `，${when}，${seen}` : ''}`);
