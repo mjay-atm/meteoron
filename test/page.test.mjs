@@ -1286,8 +1286,8 @@ const labAnswer = (rain) => (u) => {
 const both = (c) => labRain((k, x) => (c === "桃園市" ? { 中壢區: x } : { 蘇澳鎮: k === "radar" ? null : x }));
 const labRows = (p, i) => [...p.$("labBox").querySelectorAll("section")[i].querySelectorAll(".lr")];
 /** What a chart says to a screen reader after the names of the township and the chart; the figures written on it */
-const labSay = (p, i) => labRows(p, i).map((r) => r.querySelector("svg").getAttribute("aria-label").split("：")[1]);
-const labFigures = (p, i) => labRows(p, i).map((r) => [...r.querySelectorAll("text.v")].map((t) => t.textContent));
+const labSay = (p, i) => labRows(p, i).map((r) => r.querySelector("svg")).filter(Boolean).map((x) => x.getAttribute("aria-label").split("：")[1]);
+const labFigures = (p, i) => labRows(p, i).map((r) => [...r.querySelectorAll("text.v,text.t")].map((t) => t.textContent));
 /** What the rain section shows: hour, week or pop; then the rows of the next hour as [name, width of its bar, amount] */
 const showRain = (p, k) => p.$("labBox").querySelector(`[data-rain="${k}"]`).click();
 const nextHour = (p) => [...p.$("labBox").querySelectorAll(".hb tr")].map((r) => [r.cells[0].textContent, (r.querySelector("i i") || { style: {} }).style.width || "", r.cells[2].textContent]);
@@ -1368,19 +1368,19 @@ test("research page: rain takes each period from the first source that has it, a
   assert.deepEqual([names(first), names(second)], [["定量降水", "區域模式", "全球模式"], []], "the sources are named once while the rows have the same ones");
   assert.deepEqual([first, second].map((r) => r.querySelectorAll(".cut").length), [2, 2], "a line where the next source takes over");
   assert.ok(texts(second).includes("沒有資料"), "the models end before the week does");
-  assert.deepEqual([labFigures(p, 0), labFigures(p, 1), labFigures(p, 2)], [[["2 級"], ["≥6 級"]], [["33"], ["33"]], [["17°", "10°"], ["21°", "14°"]]], "the extremes of the week stand at their marks");
+  assert.deepEqual([labFigures(p, 0), labFigures(p, 1), labFigures(p, 2)], [[["2 級"], ["≥6 級"]], [["33"], ["33"]], [["17", "10"], ["21", "14"]]], "the extremes of the week stand at their marks");
   assert.deepEqual([first, second].map((r) => r.querySelector("svg").getAttribute("aria-label")), ["桃園市中壢區降雨：雨量最多 約 33 mm", "宜蘭縣蘇澳鎮降雨：雨量最多 約 33 mm"]);
   // Period by period: the maps, then the regional model although it starts earlier, then the global one, then nothing
   const seen = [];
   for (let i = 0; i < 14; i++) {
     p.$("labNext").click(); seen.push(labSay(p, 1)[0]);
     if (i === 1) assert.equal(p.$("labCap").textContent, "12/24（四）晚上 18:00–06:00", "the marked period and nothing else");
-    if (i === 1) assert.deepEqual([labFigures(p, 0), labFigures(p, 1), labFigures(p, 2)].map((x) => x[0]), [["2 級 2 m/s"], ["<0.5"], ["16°", "11°"]], "the figures of the marked period instead");
+    if (i === 1) assert.deepEqual([labFigures(p, 0), labFigures(p, 1), labFigures(p, 2)].map((x) => x[0]), [["2 級 2 m/s"], ["<0.5"], ["16", "10"]], "the figures of the marked period instead, and of its day for temperatures");
   }
   assert.deepEqual([0, 1, 2, 3, 4, 6, 9, 10, 13].map((i) => seen[i]), ["雨量 5–10 mm", "雨量 <0.5 mm", "雨量 約 32 mm", "雨量 約 33 mm", "雨量 約 4 mm", "雨量 約 6 mm", "雨量 約 9 mm", "雨量 —", "雨量 —"]);
   assert.equal(p.$("labNext").disabled, true);
   assert.deepEqual(labSay(p, 0), ["偏北風 4 m/s（2 級）", "東北風 ≥11 m/s（≥6 級）"]);
-  assert.deepEqual(labSay(p, 2), ["11–16°C", "15–20°C"]);
+  assert.deepEqual(labSay(p, 2), ["週三 10–16°C", "週三 14–20°C"]);
   // The chances: the period stays marked, and nothing is shown after the third day
   showRain(p, "pop");
   assert.deepEqual([labSay(p, 1)[0], labFigures(p, 1)[0]], ["機率 —", []]);
@@ -1391,7 +1391,7 @@ test("research page: rain takes each period from the first source that has it, a
   p.close();
 });
 
-test("research page: every section with charts over time has the row of dates, on the time axis of its charts", async () => {
+test("research page: every section with charts over time has the row of dates, which stand over the days of its charts", async () => {
   let clock = LAB_NOW;
   const p = await openLab({ now: () => clock }), sections = () => [...p.$("labBox").querySelectorAll("section")];
   /** For each section, what stands before the first township: h for the heading, d for the dates */
@@ -1409,15 +1409,105 @@ test("research page: every section with charts over time has the row of dates, o
   assert.deepEqual(order(), ["dh", "h", "hd"], "the next hour has no days");
   showRain(p, "pop");
   assert.deepEqual([order(), dates()], [["dh", "hd", "hd"], [WEEK, WEEK, WEEK]]);
-  // A day with too little left for its name loses it in every row
+  // On the time axis a day with too little left for its name loses it; the columns of the temperatures are equally wide
   clock = tpe("2026-12-24T18:10");
   p.$("labAgain").click();
   await labReady(p);
-  assert.deepEqual(dates(), Array(3).fill(WEEK.replace("今天 12/24 ", "")));
+  assert.deepEqual(dates(), [WEEK.replace("今天 12/24 ", ""), WEEK.replace("今天 12/24 ", ""), WEEK]);
   p.$("labTags").querySelector("button").click();
   assert.deepEqual([order(), dates().length], [["dh", "hd", "hd"], 3], "also with a single township");
   assert.deepEqual(p.errors, []);
   p.close();
+});
+
+/** A page with one township per list of [lowest, highest] by period, from 2026-12-24 06:00 on; null leaves the period out */
+const LAB_THREE = ["中壢區", "新屋區", "大溪區"];
+const openTemps = (lists, options) => {
+  const town = (L) => ({ periods: labWeek(0).periods.flatMap((x, i) => (L[i] ? [{ ...x, lo: L[i][0], hi: L[i][1] }] : [])) });
+  const towns = Object.fromEntries(lists.map((L, i) => [LAB_THREE[i], town(L)]));
+  return openLab({ local: { wxLab: lists.map((_, i) => ["桃園市", LAB_THREE[i]]) }, answer: (u) => (u.pathname === "/api/towns" ? Response.json({ fetched: "2026-12-24T12:05:00+08:00", towns }) : undefined), ...options });
+};
+/** A temperature chart: its capsules as [x of the middle, top, bottom], its figures as [x, y, text], and the figures of its scale */
+const temps = (p, j) => {
+  const r = labRows(p, 2)[j], n = (el, k) => +el.getAttribute(k);
+  return { caps: [...r.querySelectorAll('rect[fill="url(#caps)"]')].map((c) => [+(n(c, "x") + n(c, "width") / 2).toFixed(1), n(c, "y"), +(n(c, "y") + n(c, "height")).toFixed(1)]),
+    figures: [...r.querySelectorAll("text.t")].map((t) => [n(t, "x"), n(t, "y"), t.textContent]), scale: [...r.querySelectorAll("text[text-anchor=end]")].map((t) => t.textContent),
+    lines: [...r.querySelectorAll(".tl")].map((l) => l.getAttribute("d").split("M").slice(1).map((d) => d.split("L").length)), none: r.querySelectorAll(".none").length, height: n(r.querySelector("svg"), "height") };
+};
+const dayX = (p) => [...p.$("labBox").querySelectorAll("section")[2].querySelectorAll(".days text.d")].map((t) => +t.getAttribute("x"));
+/** Touches chart i of township j at x; charts start at 0 here */
+const tapLab = (p, i, j, x) => { const svg = labRows(p, i)[j].querySelector("svg"); for (const type of ["pointerdown", "pointerup"]) { const e = new p.w.Event(type, { bubbles: true }); Object.assign(e, { clientX: x, pointerType: "touch", isPrimary: true }); svg.dispatchEvent(e); } };
+
+test("research page: a capsule per day from its lowest to its highest temperature, on one scale; the week's extremes stand at their marks", async () => {
+  // By day: 12–20, 8–18, 12–26, 12–26, 12–20, 20–20, 12–20; the night counts with the day before it
+  const a = [[14, 20], [12, 16], [12, 18], [8, 14], [14, 26], [12, 16], [14, 26], [12, 16], [14, 20], [12, 16], [20, 20], [20, 20], [14, 20], [12, 16]];
+  const p = await openTemps([a, Array(14).fill([12, 20])]), X = dayX(p), [first, second] = [temps(p, 0), temps(p, 1)];
+  assert.deepEqual(first.caps.map((c) => c[0]), X, "in the middle of the days");
+  assert.ok(X.every((x, i) => !i || Math.abs(x - X[i-1] - (X[1] - X[0])) < .11), "columns equally wide");
+  assert.deepEqual(first.caps[0], second.caps[0], "the same temperatures at the same height in every row");
+  assert.ok(first.caps[2][1] < first.caps[0][1] && first.caps[1][2] > first.caps[0][2]);
+  assert.equal(+(first.caps[5][2] - first.caps[5][1]).toFixed(1), 4, "a dot where the lowest is the highest");
+  assert.deepEqual(first.figures.map((f) => [f[0], f[2]]), [[X[2], "26"], [X[1], "8"]], "equal days: the earliest");
+  assert.ok(first.figures[0][1] < first.caps[2][1] && first.figures[1][1] > first.caps[1][2] + 9, "above and below the capsule");
+  assert.deepEqual([first.lines, first.none, first.scale], [[[7], [7]], 0, ["25°", "10°"]]);
+  assert.equal(p.$("labBox").querySelectorAll("#caps").length, 1);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("research page: a tap on a temperature chart marks the day in every chart; half a day further its figures stay", async () => {
+  const p = await openTemps([Array.from({ length: 14 }, (_, i) => [10 + i % 3, 15 + i]), Array(14).fill([12, 20])]), X = dayX(p), cap = () => p.$("labCap").textContent;
+  const mark = (i) => { const b = labRows(p, i)[0].querySelector(".lsel"); return [+b.getAttribute("x"), +b.getAttribute("width")]; };
+  assert.deepEqual(labFigures(p, 2), [["28", "10"], ["20", "12"]]);
+  tapLab(p, 2, 1, X[2]);
+  assert.equal(cap(), "12/26（六）白天 06:00–18:00");
+  assert.deepEqual([labFigures(p, 2), labSay(p, 2)], [[["20", "11"], ["20", "12"]], ["後天 11–20°C", "後天 12–20°C"]]);
+  assert.ok(Math.abs(mark(2)[0] + mark(2)[1] / 2 - X[2]) < .11, "the column of the day");
+  const wind = mark(0);
+  assert.ok(wind[1] > 0 && wind[1] < mark(2)[1]);
+  p.$("labNext").click();
+  assert.deepEqual([cap(), labFigures(p, 2)], ["12/26（六）晚上 18:00–06:00", [["20", "11"], ["20", "12"]]]);
+  assert.ok(mark(0)[0] > wind[0], "the charts by 12 hours move on");
+  tapLab(p, 2, 0, X[3]);
+  assert.equal(cap(), "12/27（日）白天 06:00–18:00");
+  p.$("labNext").click();
+  tapLab(p, 2, 0, X[3]);
+  assert.match(cap(), /更新$/, "a second tap on the day lets go, whichever half is marked");
+  assert.deepEqual([labFigures(p, 2), mark(2)], [[["28", "10"], ["20", "12"]], [0, 0]]);
+  tapLab(p, 0, 0, 357);
+  assert.deepEqual([cap(), labSay(p, 2)[0]], ["12/30（三）晚上 18:00–06:00", "週三 10–28°C"], "a tap on the wind marks the day of that night");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("research page: days without a temperature are hatched, and one value alone is a dot with its own figure", async () => {
+  const full = Array(14).fill([12, 20]), a = [...full];
+  a[2] = a[3] = a[6] = a[7] = null; a[8] = a[9] = [null, 24]; a[12] = a[13] = [9, null];
+  const p = await openTemps([a, full, []]), one = temps(p, 0), X = dayX(p);
+  assert.deepEqual([one.caps.length, one.none, one.lines], [5, 2, [[1, 1, 2], [1, 1, 2]]], "the lines stop where a day or its value is missing");
+  assert.deepEqual(one.figures.map((f) => [f[0], f[2]]), [[X[4], "24"], [X[6], "9"]]);
+  assert.match(labSay(p, 2)[0], /^今天 12–20°C、後天 12–20°C、週一 最高 24°C、週二 12–20°C、週三 最低 9°C$/);
+  tapLab(p, 2, 1, X[4]);
+  assert.deepEqual([labFigures(p, 2)[0], labSay(p, 2)], [["24"], ["週一 最高 24°C", "週一 12–20°C"]]);
+  tapLab(p, 2, 1, X[1]);
+  assert.deepEqual([labFigures(p, 2)[0], labSay(p, 2)], [[], ["—", "明天 12–20°C"]]);
+  assert.match(labRows(p, 2)[2].textContent, /沒有大溪區的預報資料/);
+  assert.deepEqual(p.errors, []);
+  p.close();
+  // Only the night of the first day is left
+  const q = await openTemps([full.map((v, i) => (i === 1 ? [11, 14] : v))], { now: () => tpe("2026-12-24T18:10") });
+  assert.match(labSay(q, 2)[0], /^今天 11–14°C、明天 12–20°C/);
+  assert.deepEqual([temps(q, 0).caps.length, temps(q, 0).none], [7, 0]);
+  q.close();
+});
+
+test("research page: the scale of the temperatures follows the forecast, and the rows grow for a wide one", async () => {
+  const flat = (lo, hi) => Array(14).fill([lo, hi]), shown = async (...lists) => { const p = await openTemps(lists), t = temps(p, 0); assert.deepEqual(p.errors, []); p.close(); return t; };
+  const [mild, summer, narrow, wide] = [await shown(flat(14, 27)), await shown(flat(26, 36), flat(24, 33)), await shown(flat(21, 23)), await shown(flat(-7, 3), flat(17, 28))];
+  assert.deepEqual([mild, summer, narrow, wide].map((t) => t.scale), [["25°", "15°"], ["35°", "25°"], ["25°", "20°"], ["25°", "-5°"]]);
+  assert.deepEqual([mild, summer, narrow].map((t) => t.height), [72, 72, 72]);
+  assert.ok(wide.height > 100 && wide.caps[0][2] - wide.caps[0][1] >= 23, "a degree never gets less than 2.4 px");
+  for (const t of [mild, summer, narrow, wide]) assert.ok(t.figures.every(([, y]) => y >= 10 && y <= t.height), "the figures stay inside the row");
 });
 
 test("research page: the next hour is a bar per township, in proportion to the largest in the list", async () => {
@@ -1493,7 +1583,7 @@ test("research page: a source that cannot be read is named, and a failed request
   p.close();
   const q = await openLab({ answer: labAnswer(() => new Error("測試")) });
   assert.equal(q.$("labErr").textContent, "所選縣市的雨量預報暫時抓不到：測試。", "one sentence for both counties");
-  assert.deepEqual(labRows(q, 2).map((r) => r.querySelector("svg").getAttribute("aria-label")), ["桃園市中壢區溫度：10–17°C", "宜蘭縣蘇澳鎮溫度：14–21°C"]);
+  assert.deepEqual(labRows(q, 2).map((r) => r.querySelector("svg").getAttribute("aria-label")), ["桃園市中壢區溫度：今天 10–16°C、明天 10–17°C、後天 11–17°C、週日 10–16°C、週一 10–17°C、週二 11–17°C、週三 10–16°C", "宜蘭縣蘇澳鎮溫度：今天 14–20°C、明天 14–21°C、後天 15–21°C、週日 14–20°C、週一 14–21°C、週二 15–21°C、週三 14–20°C"]);
   assert.ok(labRows(q, 1).every((r) => [...r.querySelectorAll("text")].some((t) => t.textContent === "暫時抓不到")));
   assert.deepEqual([...p.errors, ...q.errors], []);
   q.close();

@@ -310,8 +310,6 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .lh{display:flex;align-items:center;gap:8px;min-height:36px;margin:10px 0 2px}
 .lh .chips button{padding:0 9px}
 #labBox h2 small{font-size:13px}
-#labBox .hi{color:#f0a35a}
-#labBox .lo{color:#6fb7ef}
 /* Info button: the icon alone, with a larger area to press; its panel opens below */
 .tip{flex:none;display:flex;width:44px;height:44px;margin:-8px -11px -8px auto;padding:11px;border:0;background:none;color:var(--soft);cursor:pointer}
 .tip svg{width:22px;height:22px}
@@ -345,6 +343,12 @@ h2 small{font-size:15px;color:var(--soft);font-weight:500}
 .lr .cut{stroke:var(--soft);stroke-opacity:.6}
 .lr .none{fill:url(#hatch)}
 .lr .lsel{fill:#5aaee8;opacity:.22}
+/* Temperatures by day: the rows stand close, parted by a line; .tl joins the days, .t is a figure at a capsule */
+.lr.byday{margin:0;border-top:1px solid var(--line)}
+.days+.lr.byday{border-top:0}
+.byday .tl{fill:none;stroke:var(--soft);stroke-width:1.5;stroke-opacity:.7;stroke-linejoin:round}
+.lr text.t{font-size:13px;font-weight:600;fill:var(--ink)}
+.lr text.t.on{font-weight:700;fill:#fff}
 #srcBar{display:flex;align-items:center}
 .pick{font-size:14px;margin-top:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .pick svg{width:22px;height:22px}
@@ -2132,28 +2136,65 @@ const HOUR = { k: 'rain', n: '降雨',
     }).join('')}</table>`;
   } };
 const RAINS = { hour: ['未來1小時', HOUR], week: ['未來一週', AMOUNTS], pop: ['機率', CHANCES] };
-const TEMPS = { k: 't', n: '溫度', sub: '<span class="hi">最高</span>、<span class="lo">最低</span> °C', h: () => 72,
-  say: (r, p) => {
-    const L = (p ? [p] : r.P).flatMap(p => [p.lo, p.hi]).filter(v => v != null), a = Math.min(...L), b = Math.max(...L);
-    return !L.length ? '—' : a === b ? `${a}°C` : `${a}–${b}°C`;
+/* Temperatures go by day: charted by 12 hours, day and night in turn make the same zigzag everywhere. A day is the date on which its periods start, so its night counts until 06:00 the next morning. */
+const dayOf = p => dkey(p.iso);
+/* The highest and the lowest of a township's day; null where CWA gives none */
+const dayTemps = (r, k) => {
+  const Q = r.P.filter(p => dayOf(p) === k), hi = top(Q, p => p.hi), lo = top(Q, p => p.lo == null ? null : -p.lo);
+  return { hi: hi && hi.hi, lo: lo && lo.lo };
+};
+/* The columns and the scale that all temperature charts share. The columns are equally wide: on the time axis little would be left of today by the evening.
+   PAD_T and PAD_B: room for the figures above and below. The scale covers 10 degrees or more; rows grow taller once a degree would get less than 2.4 px. */
+const PAD_T = 15, PAD_B = 14;
+function dayScale(rows, x0, x1){
+  const K = rows.flatMap(r => r.P.map(dayOf)).sort(), d0 = Date.parse(K[0]), n = Math.round((Date.parse(K.at(-1)) - d0) / 864e5) + 1, w = (x1 - x0) / n;
+  const cols = Array.from({ length: n }, (_, i) => ({ k: new Date(d0 + i*864e5).toISOString().slice(0, 10), x: x0 + i*w, m: x0 + (i + .5)*w, w }));
+  const V = rows.flatMap(r => r.P.flatMap(p => [p.lo, p.hi])).filter(v => v != null), [lo, hi] = V.length ? [Math.min(...V), Math.max(...V)] : [0, 0];
+  const half = Math.max(5, (hi - lo) / 2), a = (lo + hi) / 2 - half, b = a + 2 * half, px = Math.max(43, 2.4 * (b - a));
+  return { cols, a, b, y: v => PAD_T + (b - v) / (b - a) * px, h: Math.round(PAD_T + px + PAD_B) };
+}
+/* Colours of the capsules: violet near freezing, blue below 17, yellow from 20, red from 30; lighter than on the map because the marks are thin */
+const CSTOPS = [[-5,[168,112,236]],[5,[104,112,242]],[10,[74,146,250]],[14,[76,184,246]],[17,[130,212,236]],[20,[244,232,176]],[23,[255,210,104]],[27,[255,160,76]],[32,[244,98,82]],[38,[196,54,108]]];
+/* A capsule per day, from its lowest to its highest temperature; one line joins the highest, one the lowest, and both stop where a day is missing. */
+const TEMPS = { k: 't', n: '溫度', sub: '每天的最低到最高 °C', byDay: true, h: (r, above, { days }) => days.h,
+  /* Each day of the week, or only that of the period p */
+  say(r, p, { days }){
+    const L = days.cols.filter(c => !p || c.k === dayOf(p)).map(c => ({ ...c, ...dayTemps(r, c.k) })).filter(d => d.hi != null || d.lo != null);
+    return L.map(({ k, hi, lo }) => `${dayName(noon(k))} ${hi == null ? `最低 ${lo}` : lo == null ? `最高 ${hi}` : hi === lo ? hi : `${lo}–${hi}`}°C`).join('、') || '—';
   },
-  y: ({ low, high }) => v => +(57 - (v - low) / (high - low || 1) * 41).toFixed(1),
-  draw(r, scales){
-    const { mid, grid, gaps, low, high } = scales, y = this.y(scales), Q = r.P.filter(p => p.lo != null && p.hi != null), step = high - low > 16 ? 10 : 5;
-    let g = '';
-    for (let v = Math.ceil(low / step) * step; v <= high; v += step) g += grid(y(v), v + '°');
-    /* One band for each stretch without a gap */
-    const runs = []; Q.forEach((p, i) => { if (i && Q[i-1].e === p.s) runs.at(-1).push(p); else runs.push([p]); });
-    const line = (L, k) => L.map((p, i) => `${i ? 'L' : 'M'}${mid(p)} ${y(p[k])}`).join('');
-    for (const L of runs) g += `<path d="${line(L, 'hi')}${line([...L].reverse(), 'lo').replace('M', 'L')}Z" fill="#c9b08a" opacity=".16"/><path d="${line(L, 'hi')}" fill="none" stroke="#f0a35a" stroke-width="2" stroke-linejoin="round"/><path d="${line(L, 'lo')}" fill="none" stroke="#6fb7ef" stroke-width="2" stroke-linejoin="round"/>`;
-    for (const p of Q) g += `<circle cx="${mid(p)}" cy="${y(p.hi)}" r="2.4" fill="#f0a35a"/><circle cx="${mid(p)}" cy="${y(p.lo)}" r="2.4" fill="#6fb7ef"/>`;
-    return g + gaps(Q, 8, 56);
+  /* Its own row of dates, above its columns, with the colours for all rows: they share the scale */
+  dates({ days: { cols, a, b, y } }){
+    const S = [b, ...CSTOPS.map(s => s[0]).filter(t => t > a && t < b).reverse(), a];
+    return datesRow(cols.map(c => [c.m, noon(c.k)]), `<linearGradient id="caps" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${y(b)}" y2="${y(a)}">${S.map(v => `<stop offset="${((b - v) / (b - a)).toFixed(4)}" stop-color="${rgb(ramp(CSTOPS, v))}"/>`).join('')}</linearGradient>`);
   },
-  vals(r, p, scales){
-    const y = this.y(scales), Q = p ? [p] : r.P, a = top(Q, p => p.hi), b = top(Q, p => p.lo == null ? null : -p.lo), at = (p, v, dy) => val(...scales.fit(+scales.mid(p), v + '°'), y(v) + dy, v + '°');
-    return (a ? at(a, a.hi, -6) : '') + (b ? at(b, b.lo, 14) : '');
+  draw(r, { days: { cols, a, b, y, h }, grid, hatch }){
+    const V = cols.map(c => ({ ...c, ...dayTemps(r, c.k) })), some = d => d.hi != null || d.lo != null;
+    /* Two lines of the scale: the outermost multiples of 5 */
+    let g = V.some(some) ? [Math.floor(b / 5) * 5, Math.ceil(a / 5) * 5].map(v => grid(+y(v).toFixed(1), v + '°')).join('') : '';
+    const none = []; V.forEach((d, i) => { if (some(d)) return; if (i && !some(V[i-1])) none.at(-1).w += d.w; else none.push({ x: d.x, w: d.w }); });
+    g += none.map(({ x, w }) => hatch(x, w, 0, h, '沒有預報')).join('');
+    /* The lines run just inside the ends of the capsules */
+    const line = (k, by) => `<path class="tl" d="${V.map((d, i) => d[k] == null ? '' : `${i && V[i-1][k] != null ? 'L' : 'M'}${d.m.toFixed(1)} ${(y(d[k]) + by * (d.hi == null || d.lo == null ? 0 : Math.min(1.5, (y(d.lo) - y(d.hi)) / 2))).toFixed(1)}`).join('')}"/>`;
+    return g + line('hi', 1) + line('lo', -1) + V.filter(some).map(({ m, hi, lo }) => {
+      const y0 = y(hi ?? lo), y1 = y(lo ?? hi), len = Math.max(4, y1 - y0);      // a dot where both are equal or only one is known
+      return `<rect x="${(m - 3.5).toFixed(1)}" y="${((y0 + y1 - len) / 2).toFixed(1)}" width="7" height="${len.toFixed(1)}" rx="${Math.min(3.5, len / 2).toFixed(1)}" fill="url(#caps)"/>`;
+    }).join('');
+  },
+  /* The figures of the marked day, or else the highest and the lowest of the week, on the first day that has them */
+  vals(r, p, { days: { cols, y } }){
+    const V = cols.map(c => ({ ...c, ...dayTemps(r, c.k) })), one = p && V.filter(d => d.k === dayOf(p));
+    const at = (k, sign) => {
+      const d = top(one || V, d => d[k] == null ? null : sign * d[k]); if (!d) return '';
+      /* Clear of the line, which may rise or fall beside the capsule */
+      const i = V.findIndex(q => q.k === d.k), Y = [i - 1, i, i + 1].map(j => V[j] && V[j][k] != null ? y(d[k]) + (y(V[j][k]) - y(d[k])) * 7 / d.w : y(d[k]));
+      return `<text class="t${p ? ' on' : ''}" x="${d.m.toFixed(1)}" y="${(sign > 0 ? Math.min(...Y) - 4.5 : Math.max(...Y) + 13.5).toFixed(1)}" text-anchor="middle">${d[k]}</text>`;
+    };
+    return at('hi', 1) + at('lo', -1);
   } };
 const labCharts = () => [WIND, RAINS[labRain][1], TEMPS];
+const noon = k => new Date(k + 'T12:00:00+08:00').toISOString();
+/* A row of dates: list is [[x, a time of that day]]. Not read out, as every chart names its period. */
+const datesRow = (list, defs = '') => `<div class="days" aria-hidden="true"><svg viewBox="0 0 ${$('labBox').clientWidth || 358} 34">${defs && `<defs>${defs}</defs>`}${list.map(([x, iso]) => `<text class="d" x="${x.toFixed(1)}" y="13" text-anchor="middle">${dayName(iso)}</text><text x="${x.toFixed(1)}" y="28" text-anchor="middle">${md(iso)}</text>`).join('')}</svg></div>`;
 /* A figure between x0 and x1 on the chart */
 const val = (x0, x1, y, txt) => `<text class="v" x="${((x0 + x1) / 2).toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle">${esc(txt)}</text>`;
 let labNote = '';      // beside the buttons while no period is marked
@@ -2183,40 +2224,40 @@ function drawLab(){
   const W = $('labBox').clientWidth || 358, L = 50, R = 4, t0 = T[0].s, t1 = Math.max(...T.map(p => p.e));
   for (const r of rows) r.A = r.A.filter(a => a.s < t1 && a.e > t0);
   const X = t => L + (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0) * (W - L - R);
-  const temps = rows.flatMap(r => r.P.flatMap(p => [p.lo, p.hi])).filter(v => v != null);
   const cell = (p, gap) => `x="${(X(p.s) + gap / 2).toFixed(1)}" width="${Math.max(X(p.e) - X(p.s) - gap, 1).toFixed(1)}"`;
   /* Where a figure at x starts and ends, kept inside the chart */
   const fit = (x, txt) => { const w = textW(txt, 12), x0 = Math.max(L, Math.min(x - w / 2, W - w)); return [x0, x0 + w]; };
+  /* Hatching where there is no forecast, named in the first row where there is room */
+  const hatchFor = first => (x, w, y, h, txt = first ? '沒有預報' : '') => `<rect class="none" x="${(x + .5).toFixed(1)}" width="${Math.max(w - 1, 1).toFixed(1)}" y="${y}" height="${h}" rx="3"/>`
+    + (txt && w > 64 ? `<text x="${(x + w/2).toFixed(1)}" y="${y + h/2 + 4}" text-anchor="middle" style="font-size:11px">${txt}</text>` : '');
+  const days = dayScale(rows, L, W - R);
   const scales = first => ({
-    X, cell, L,
+    X, cell, L, days, hatch: hatchFor(first),
     fit, over: (p, y, txt) => val(...fit((X(p.s) + X(p.e)) / 2, txt), y, txt),
     half: 12*36e5 / (t1 - t0) * (W - L - R),      // half: 12 hours in pixels
     mid: p => X((p.s + p.e) / 2).toFixed(1),
     grid: (y, txt) => `<line class="gr" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/><text x="${L - 6}" y="${y + 3.5}" text-anchor="end">${txt}</text>`,
-    /* Hatching over the hours that no period with a value covers, named in the first row. Under 3 hours is only the shift between the 06 and 08 o'clock periods. */
-    gaps: (list, y, h, txt = first ? '沒有預報' : '') => {
+    /* Hatching over the hours that no period with a value covers. Under 3 hours is only the shift between the 06 and 08 o'clock periods. */
+    gaps: (list, y, h, txt) => {
       const out = []; let at = t0;
       for (const p of [...list, { s: t1, e: t1 }]) { if (p.s - at > 3*36e5) out.push([at, p.s]); at = Math.max(at, p.e); }
-      return out.map(([a, b]) => `<rect class="none" ${cell({ s: a, e: b }, 1)} y="${y}" height="${h}" rx="3"/>` + (txt && X(b) - X(a) > 64 ? `<text x="${((X(a) + X(b)) / 2).toFixed(1)}" y="${y + h/2 + 4}" text-anchor="middle" style="font-size:11px">${txt}</text>` : '')).join('');
+      return out.map(([a, b]) => hatchFor(first)(X(a), X(b) - X(a), y, h, txt)).join('');
     },
     steps: Math.max(8, ...rows.flatMap(r => r.A).map(a => rainStep(a.v))),
-    low: Math.min(...temps) - 1, high: Math.max(...temps) + 1,
   });
-  labGeo = { rows, T, X, scales };
+  labGeo = { rows, T, X, days, scales };
 
   /* Midnight before the first period, then the nights and the names of the days */
-  const days = []; for (let d = Date.parse(dkey(T[0].iso) + 'T00:00:00+08:00'); d < t1; d += 864e5) days.push(d);
-  const nights = days.flatMap(d => [[d, d + 6*36e5], [d + 18*36e5, d + 864e5]]).filter(([a, b]) => b > t0 && a < t1).map(([a, b]) => `<rect class="night" x="${X(a).toFixed(1)}" width="${(X(b) - X(a)).toFixed(1)}" height="100%"/>`).join('');
-  /* The first name may reach into the space of the scale on the left */
-  const names = days.filter((d, i) => X(d + 864e5) - X(d) > (i ? 30 : 20)).map(d => { const iso = new Date(d).toISOString(), x = ((X(d) + X(d + 864e5)) / 2).toFixed(1); return `<text class="d" x="${x}" y="13" text-anchor="middle">${dayName(iso)}</text><text x="${x}" y="28" text-anchor="middle">${md(iso)}</text>`; }).join('');
-  /* The dates stand above the first heading and below the others. Not read out, as every chart names its period. */
-  const dates = `<div class="days" aria-hidden="true"><svg viewBox="0 0 ${W} 34">${names}</svg></div>`;
+  const midnights = []; for (let d = Date.parse(dkey(T[0].iso) + 'T00:00:00+08:00'); d < t1; d += 864e5) midnights.push(d);
+  const nights = midnights.flatMap(d => [[d, d + 6*36e5], [d + 18*36e5, d + 864e5]]).filter(([a, b]) => b > t0 && a < t1).map(([a, b]) => `<rect class="night" x="${X(a).toFixed(1)}" width="${(X(b) - X(a)).toFixed(1)}" height="100%"/>`).join('');
+  /* The dates stand above the first heading and below the others. The first name may reach into the space of the scale on the left. */
+  const dates = datesRow(midnights.filter((d, i) => X(d + 864e5) - X(d) > (i ? 30 : 20)).map(d => [(X(d) + X(d + 864e5)) / 2, new Date(d).toISOString()]));
 
   const charts = labCharts();
-  $('labBox').innerHTML = charts.map((C, i) => `<section>${i ? '' : dates}${labHead(C, rows)}${i && !C.list ? dates : ''}` + (C.list ? C.list(rows) : rows.map((r, j) => {
-    const above = rows[j-1], h = C.h(r, above), { c, n } = labName([r.c, r.n]);
-    return `<div class="lr" data-c="${i}" data-r="${j}"><b aria-hidden="true">${c ? `<small>${esc(c)}</small>` : ''}${esc(n)}</b>`
-      + (r.P.length ? `<svg viewBox="0 0 ${W} ${h}" height="${h}" role="img">${nights}<rect class="lsel" height="100%"/>${C.draw(r, scales(!j), above)}<g class="vals"></g></svg>`
+  $('labBox').innerHTML = charts.map((C, i) => `<section>${i ? '' : dates}${labHead(C, rows)}${!i || C.list ? '' : C.byDay ? C.dates(scales()) : dates}` + (C.list ? C.list(rows) : rows.map((r, j) => {
+    const above = rows[j-1], h = C.h(r, above, scales()), { c, n } = labName([r.c, r.n]);
+    return `<div class="lr${C.byDay ? ' byday' : ''}" data-c="${i}" data-r="${j}"><b aria-hidden="true">${c ? `<small>${esc(c)}</small>` : ''}${esc(n)}</b>`
+      + (r.P.length ? `<svg viewBox="0 0 ${W} ${h}" height="${h}" role="img">${C.byDay ? '' : nights}<rect class="lsel" height="100%"/>${C.draw(r, scales(!j), above)}<g class="vals"></g></svg>`
         : `<div class="cap" style="height:${h}px">${r.d.left ? '載入中…' : `沒有${esc(r.n)}的預報資料。`}</div>`) + '</div>';
   }).join('')) + '</section>').join('');
   markLab(labSel);
@@ -2254,19 +2295,20 @@ $('labBox').addEventListener('click', e => {
   const b = e.target.closest('[data-rain]'); if (!b) return;
   labRain = b.dataset.rain; drawLab(); $('labBox').querySelector(`[data-rain="${labRain}"]`).focus({ preventScroll: true });
 });
-/* Marks the period that starts at v in every row and writes its figures at the marks; null: the extremes of the week */
+/* Marks the period that starts at v in every row, or its day on a chart by day, and writes its figures at the marks; null: the extremes of the week */
 function markLab(v){
   if (!labGeo) return;
-  const { rows, T, X, scales } = labGeo, i = T.findIndex(p => p.s === v), p = T[i] || null, w = p && X(p.e) - X(p.s);
+  const { rows, T, X, days, scales } = labGeo, i = T.findIndex(p => p.s === v), p = T[i] || null, day = p && days.cols.find(c => c.k === dayOf(p));
   labSel = p ? v : null;
   const charts = labCharts();
   $('labCap').innerHTML = p ? `<b>${md(p.iso)}（${wk(p.iso)}）${dayPart(p.iso)}</b> <span>${hm(p.iso)}–${hm(new Date(p.e).toISOString())}</span>` : labNote;
   $('labPrev').disabled = i <= 0; $('labNext').disabled = i === T.length - 1;
   for (const el of $('labBox').querySelectorAll('.lr')) {
-    const r = rows[el.dataset.r], C = charts[el.dataset.c], own = p && r.P.find(q => q.s === v), svg = el.querySelector('svg'); if (!svg) continue;
-    const box = svg.querySelector('.lsel'); box.setAttribute('x', p ? X(p.s).toFixed(1) : 0); box.setAttribute('width', p ? w.toFixed(1) : 0);
-    svg.querySelector('.vals').innerHTML = p && !own ? '' : C.vals(r, own, scales(el.dataset.r === '0'));
-    svg.setAttribute('aria-label', `${r.c}${r.n}${C.n}：${p && !own ? '—' : C.say(r, own)}`);
+    const r = rows[el.dataset.r], C = charts[el.dataset.c], own = p && (C.byDay ? p : r.P.find(q => q.s === v)), svg = el.querySelector('svg'), sc = scales(el.dataset.r === '0'); if (!svg) continue;
+    const [x, w] = !p ? [0, 0] : C.byDay ? [day.x + 2, day.w - 4] : [X(p.s), X(p.e) - X(p.s)], box = svg.querySelector('.lsel');
+    box.setAttribute('x', x.toFixed(1)); box.setAttribute('width', w.toFixed(1));
+    svg.querySelector('.vals').innerHTML = p && !own ? '' : C.vals(r, own, sc);
+    svg.setAttribute('aria-label', `${r.c}${r.n}${C.n}：${p && !own ? '—' : C.say(r, own, sc)}`);
   }
 }
 const stepLab = d => { const { T } = labGeo, i = T.findIndex(p => p.s === labSel); labHeld = null; markLab(T[Math.max(0, i + d)].s); };
@@ -2276,8 +2318,11 @@ $('labNext').addEventListener('click', () => stepLab(1));
 let labTap = null;      // the period marked before this touch, while the finger has not moved to another one
 const labAt = e => {
   const s = e.target.closest('.lr svg'); if (!s || !labGeo) return undefined;
-  const x = e.clientX - s.getBoundingClientRect().left, { T, X } = labGeo;
-  return (T.find(p => x < X(p.e)) || T.at(-1)).s;
+  const x = e.clientX - s.getBoundingClientRect().left, { T, X, days } = labGeo;
+  if (!labCharts()[s.parentNode.dataset.c].byDay) return (T.find(p => x < X(p.e)) || T.at(-1)).s;
+  /* A day stands for its first period, or for the marked one if that is in it */
+  const c = days.cols.find(c => x < c.x + c.w) || days.cols.at(-1), Q = T.filter(p => dayOf(p) === c.k), p = Q.find(p => p.s === labSel) || Q[0];
+  return p && p.s;
 };
 $('labBox').addEventListener('pointerdown', e => {
   const v = labAt(e); if (v === undefined) return;
