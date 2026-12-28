@@ -551,6 +551,19 @@ test("頁面：溫度橫條共用同一個刻度，位置、長度和顏色依�
   p.close();
 });
 
+test("overview: the highest chance of rain stands on a light plate, from 50% on", async () => {
+  const shown = async (...pops) => {
+    const list = periodsOf([["2026-12-24T06:00", "2026-12-24T18:00", 16, 25], ["2026-12-24T18:00", "2026-12-25T06:00", 12, 18], ["2026-12-25T06:00", "2026-12-25T18:00", 12, 18], ["2026-12-25T18:00", "2026-12-26T06:00", 12, 18]]);
+    const p = openPage({ local: { wxPick: { c: "桃園市", town: "" } }, periods: list.map((x, i) => ({ ...x, pop: pops[i] })) });
+    await p.until(() => p.$("ovList").querySelector(".ov"));
+    const out = [...p.$("ovList").querySelectorAll(".p b")].map((b) => b.textContent + (b.className === "key" ? "*" : ""));
+    assert.deepEqual(p.errors, []); p.close();
+    return out;
+  };
+  assert.deepEqual(await shown(20, 70, 60, 70), ["20%", "70%*", "60%", "70%*"]);
+  assert.deepEqual(await shown(20, 40, 10, 0), ["20%", "40%", "10%", "0%"], "none in a dry spell");
+});
+
 test("頁面：最低溫等於最高溫、缺值時溫度橫條仍正常", async () => {
   const p = openPage({ local: { wxPick: { c: "桃園市", town: "" } }, periods: periodsOf([
     ["2026-12-23T06:00", "2026-12-23T18:00", 15, 15],
@@ -929,10 +942,13 @@ test("forecast rain: the township's largest and average amount for each period",
   assert.equal(p.$("rPlace").textContent, "中壢區");
   assert.match(p.$("rCap").textContent, /區內雨量最大的地方.*定量降水預報圖.*12\/24（四）11:30 發布.*雷達回波外延（11:30 起算）/);
   assert.equal(p.$("rList").querySelectorAll("i b").length, 1, "no bar for a dry period");
+  const plates = () => [...p.$("rList").querySelectorAll(".key")].map((x) => x.textContent);
+  assert.deepEqual(plates(), ["15–20"], "the most rain of the list stands on a light plate");
   // Another township: no data for the hour, and the open-ended top class
   p.$("town").value = "大溪區"; p.$("town").dispatchEvent(new p.w.Event("change"));
   await p.until(() => p.$("rPlace").textContent === "大溪區");
   assert.deepEqual(rainRows(p).map((r) => r.slice(2)), [["3.2", "平均 0.4"], ["<0.5", ""], ["≥300", "平均 ≥181"]]);
+  assert.deepEqual(plates(), ["≥300"]);
   assert.deepEqual(p.errors, []);
   p.close();
 });
@@ -942,6 +958,7 @@ test("forecast rain: a whole county shows its wettest township; ended periods go
   const p = await openRain(RAIN_PERIODS, { town: "", now: () => clock });
   assert.equal(p.$("rPlace").textContent, "全市最大");
   assert.deepEqual(rainRows(p).map((r) => r.slice(2)), [["3.2", "大溪區"], ["2–5", "復興區"], ["≥300", "復興區"]], "with equal classes the higher average counts");
+  assert.deepEqual([...p.$("rList").querySelectorAll(".key")].map((x) => x.textContent), ["≥300"]);
   clock = tpe("2026-12-24T20:01");
   p.$("toHome").click(); p.$("goFc").click();
   assert.deepEqual(rainRows(p).map((r) => r[0]), ["今天晚上"]);
@@ -1397,27 +1414,76 @@ test("research page: every section with charts over time has the row of dates, w
   /** For each section, what stands before the first township: h for the heading, d for the dates */
   const order = () => sections().map((s) => [...s.children].slice(0, [...s.children].findIndex((x) => x.matches(".lr,table"))).map((x) => (x.matches(".lh") ? "h" : x.matches(".days") ? "d" : "")).join(""));
   const dates = () => [...p.$("labBox").querySelectorAll(".days svg")].map((s) => [...s.querySelectorAll("text")].map((t) => t.textContent).join(" "));
-  const WEEK = "今天 12/24 明天 12/25 後天 12/26 週日 12/27 週一 12/28 週二 12/29 週三 12/30";
-  assert.deepEqual(order(), ["dh", "hd", "hd"], "above the first heading as before, and below the others");
-  assert.deepEqual(dates(), [WEEK, WEEK, WEEK]);
+  const xs = () => [...p.$("labBox").querySelectorAll(".days")].map((s) => [...s.querySelectorAll("text.d")].map((t) => t.getAttribute("x")).join());
+  const WEEK = "今天 12/24 明天 12/25 後天 12/26 週日 12/27 週一 12/28 週二 12/29 週三 12/30", weeks = (...units) => units.map((u) => `${u} ${WEEK}`);
+  assert.deepEqual(order(), ["hd", "hd", "hd"], "below the heading of its section");
+  assert.deepEqual(dates(), weeks("m/s", "mm", "°C"), "with the unit of the charts");
+  assert.equal(new Set(xs()).size, 1, "a day stands in the same place in every section");
+  assert.deepEqual([...p.$("labBox").querySelectorAll(".days .now")].map((t) => t.textContent), ["今天", "今天", "今天"]);
   for (const s of sections()) {
     const box = (svg) => svg.getAttribute("viewBox").split(" ")[2], [row, ...charts] = [...s.querySelectorAll(".days svg, .lr svg")];
     assert.ok(charts.length === 2 && charts.every((c) => box(c) === box(row)), "as wide as the charts, so that the days stand over their hours");
   }
   assert.ok([...p.$("labBox").querySelectorAll(".days")].every((x) => x.getAttribute("aria-hidden") === "true"), "not read out");
   showRain(p, "hour");
-  assert.deepEqual(order(), ["dh", "h", "hd"], "the next hour has no days");
+  assert.deepEqual(order(), ["hd", "h", "hd"], "the next hour has no days");
   showRain(p, "pop");
-  assert.deepEqual([order(), dates()], [["dh", "hd", "hd"], [WEEK, WEEK, WEEK]]);
-  // On the time axis a day with too little left for its name loses it; the columns of the temperatures are equally wide
+  assert.deepEqual([order(), dates()], [["hd", "hd", "hd"], weeks("m/s", "%", "°C")]);
+  // The columns are whole days, so by the evening today keeps its place and its name; the hours that are over are left empty, not hatched
+  const before = xs()[0], X = +before.split(",")[0];
   clock = tpe("2026-12-24T18:10");
   p.$("labAgain").click();
   await labReady(p);
-  assert.deepEqual(dates(), [WEEK.replace("今天 12/24 ", ""), WEEK.replace("今天 12/24 ", ""), WEEK]);
+  assert.deepEqual([dates(), xs()[0]], [weeks("m/s", "%", "°C"), before]);
+  assert.ok([...labRows(p, 1)[0].querySelectorAll("svg .none")].every((x) => +x.getAttribute("x") > X));
+  p.$("labNext").click();
+  const mark = labRows(p, 0)[0].querySelector(".lsel");
+  assert.ok(Math.abs(+mark.getAttribute("x") - X) < .11, "the night is the second half of its day");
   p.$("labTags").querySelector("button").click();
-  assert.deepEqual([order(), dates().length], [["dh", "hd", "hd"], 3], "also with a single township");
+  assert.deepEqual([order(), dates().length], [["hd", "hd", "hd"], 3], "also with a single township");
   assert.deepEqual(p.errors, []);
   p.close();
+});
+
+test("research page: after midnight the rest of the night still counts with the day before", async () => {
+  const periods = [{ ...labWeek(8).periods[0], s: "2026-12-24T00:00:00+08:00", e: "2026-12-24T06:00:00+08:00" }, ...labWeek(10).periods];
+  const p = await openLab({ local: { wxLab: [["桃園市", "中壢區"]] }, now: () => tpe("2026-12-24T01:10"), answer: (u) => (u.pathname === "/api/towns" ? Response.json({ fetched: "2026-12-24T01:05:00+08:00", towns: { 中壢區: { periods } } }) : undefined) });
+  assert.deepEqual([...p.$("labBox").querySelector(".days").querySelectorAll("text.d")].slice(0, 3).map((t) => t.textContent), ["昨天", "今天", "明天"]);
+  p.$("labNext").click();
+  assert.equal(p.$("labCap").textContent, "12/24（四）凌晨 00:00–06:00");
+  const b = labRows(p, 0)[0].querySelector(".lsel"), X = dayX(p);
+  assert.ok(+b.getAttribute("width") > 5 && +b.getAttribute("x") > X[0] && +b.getAttribute("x") < X[1], "it has a place on the time axis");
+  assert.equal(labSay(p, 2)[0], "昨天 8–13°C");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("research page: the highest figure of the list stands on a light plate, but only where it matters", async () => {
+  const wind = (...bf) => (i) => ({ wd: "偏北風", ws: String([0, 1, 3, 5, 7, 9, 12, 15][bf[i] || 2]), bf: String(bf[i] || 2) });
+  const show = async (winds, mm) => {
+    const names = LAB_THREE.slice(0, winds.length), towns = Object.fromEntries(names.map((n, i) => [n, labWeek(10, wind(...winds[i]))]));
+    const at = (i, k) => { const s = tpe("2026-12-24T08:00") + i * 12 * 36e5; return { k, issued: "2026-12-24T05:30:00+08:00", s: later(s), e: later(s + 12 * 36e5), v: Object.fromEntries(names.map((n, j) => [n, mm[j][i]])) }; };
+    const p = await openLab({ local: { wxLab: names.map((n) => ["桃園市", n]) }, answer: (u) => (u.pathname === "/api/towns" ? Response.json({ fetched: "2026-12-24T12:05:00+08:00", towns }) : u.pathname === "/api/rain" ? Response.json({ periods: [at(0, "map"), at(1, "map"), at(2, "region")] }) : undefined) });
+    return { p, plates: (i) => labRows(p, i).map((r) => [r.querySelectorAll(".plate").length, r.querySelector("text.key")?.textContent ?? ""]) };
+  };
+  const dry = [0, .5, 0, .5], none = [0, ""];
+  // Level 6 and 7 in the week; the most rain twice in the same class, once from a map and once from a model
+  const a = await show([[2, 6], [2, 3, 7], [2, 2]], [[dry, [20, 30, 9, 14], dry], [dry, dry, [23, 23, 9, 9]], [[10, 15, 2, 4], dry, dry]]);
+  assert.deepEqual(a.plates(0), [none, [1, "7 級"], none], "the strongest wind of the list alone");
+  assert.deepEqual(a.plates(1), [[1, "20–30"], [1, "23"], none], "both of the highest class");
+  assert.deepEqual(a.plates(2), [none, none, none], "never at temperatures");
+  a.p.$("labNext").click(); a.p.$("labNext").click();
+  assert.deepEqual([a.plates(0), a.plates(1)[0]], [[[1, "6 級 12 m/s"], none, none], [1, "20–30"]], "for a marked period, its own highest");
+  showRain(a.p, "pop");
+  assert.deepEqual(a.plates(1), [none, none, none], "a chance of 10% is none to notice");
+  a.p.close();
+  // A calm week: level 5 and less than 10 mm
+  const b = await show([[5, 3], [4, 2]], [[[5, 10, 2, 4], dry, dry], [dry, dry, [9, 9, 2, 2]]]);
+  assert.deepEqual([b.plates(0), b.plates(1), labFigures(b.p, 0), labFigures(b.p, 1)], [[none, none], [none, none], [["5 級"], ["4 級"]], [["5–10"], ["9"]]], "the figures are there, without a plate");
+  showRain(b.p, "pop");
+  assert.deepEqual(b.plates(1), [[1, "50%"], [1, "50%"]], "from 50% on");
+  assert.deepEqual([a.p.errors, b.p.errors], [[], []]);
+  b.p.close();
 });
 
 /** A page with one township per list of [lowest, highest] by period, from 2026-12-24 06:00 on; null leaves the period out */
@@ -1505,7 +1571,7 @@ test("research page: the scale of the temperatures follows the forecast, and the
   const flat = (lo, hi) => Array(14).fill([lo, hi]), shown = async (...lists) => { const p = await openTemps(lists), t = temps(p, 0); assert.deepEqual(p.errors, []); p.close(); return t; };
   const [mild, summer, narrow, wide] = [await shown(flat(14, 27)), await shown(flat(26, 36), flat(24, 33)), await shown(flat(21, 23)), await shown(flat(-7, 3), flat(17, 28))];
   assert.deepEqual([mild, summer, narrow, wide].map((t) => t.scale), [["25°", "15°"], ["35°", "25°"], ["25°", "20°"], ["25°", "-5°"]]);
-  assert.deepEqual([mild, summer, narrow].map((t) => t.height), [72, 72, 72]);
+  assert.deepEqual([mild, summer, narrow].map((t) => t.height), [74, 74, 74]);
   assert.ok(wide.height > 100 && wide.caps[0][2] - wide.caps[0][1] >= 23, "a degree never gets less than 2.4 px");
   for (const t of [mild, summer, narrow, wide]) assert.ok(t.figures.every(([, y]) => y >= 10 && y <= t.height), "the figures stay inside the row");
 });
