@@ -382,8 +382,9 @@ h2 small{font-size:13px;color:#d0dde9;font-weight:500}
 .from text{font-size:11px;fill:#d0dde9}
 .lr .none{fill:url(#hatch)}
 .lr .lsel{fill:var(--acc);fill-opacity:.27;stroke:#7cc6f7;stroke-width:1.4}
-/* Temperatures by day: .tl joins the days, .t is a figure at a capsule */
+/* Temperatures by day: .tl joins the days, .fill is the area between the two lines, .t is a figure at a capsule */
 .byday .tl{fill:none;stroke:var(--soft);stroke-width:1.5;stroke-opacity:.7;stroke-linejoin:round}
+.byday .fill{fill-opacity:.3}
 .lr text.t{font-size:13px;font-weight:700;fill:#fff}
 #srcBar{display:flex;align-items:center}
 .pick{font-size:14px;margin:8px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -2220,7 +2221,7 @@ function dayScale(rows, x0, x1){
 }
 /* Colours of the capsules: violet near freezing, blue below 17, yellow from 20, red from 30; lighter than on the map because the marks are thin */
 const CSTOPS = [[-5,[168,112,236]],[5,[104,112,242]],[10,[74,146,250]],[14,[76,184,246]],[17,[130,212,236]],[20,[244,232,176]],[23,[255,210,104]],[27,[255,160,76]],[32,[244,98,82]],[38,[196,54,108]]];
-/* A capsule per day, from its lowest to its highest temperature; one line joins the highest, one the lowest, and both stop where a day is missing. */
+/* A capsule per day, from its lowest to its highest temperature; one line joins the highest, one the lowest, with a faint fill between them, and all stop where a day is missing. */
 const TEMPS = { k: 't', n: '溫度', sub: '每天的最低到最高', unit: '°C', byDay: true, h: ({ days }) => days.h,
   /* Each day of the week, or only that of the period p */
   say(r, p, { days }){
@@ -2234,13 +2235,17 @@ const TEMPS = { k: 't', n: '溫度', sub: '每天的最低到最高', unit: '°C
   },
   draw(r, { days: { cols, a, b, y, h }, grid, hatch }){
     const V = cols.map(c => ({ ...c, ...dayTemps(r, c.k) })), some = d => d.hi != null || d.lo != null;
+    /* The lines run just inside the ends of the capsules. The area between them from one day to the next is filled in the capsules' colours, under the lines of the scale. */
+    const both = d => d.hi != null && d.lo != null;
+    const end = (d, k) => `${d.m.toFixed(1)} ${(y(d[k]) + (both(d) ? Math.min(1.5, (y(d.lo) - y(d.hi)) / 2) * (k === 'hi' ? 1 : -1) : 0)).toFixed(1)}`;
+    const line = k => `<path class="tl" d="${V.map((d, i) => d[k] == null ? '' : `${i && V[i-1][k] != null ? 'L' : 'M'}${end(d, k)}`).join('')}"/>`;
+    const area = V.map((d, i) => { const c = V[i-1]; return c && both(c) && both(d) ? `M${end(c, 'hi')}L${end(d, 'hi')}L${end(d, 'lo')}L${end(c, 'lo')}Z` : ''; }).join('');
+    let g = area && `<path class="fill" fill="url(#caps)" d="${area}"/>`;
     /* Two lines of the scale: the outermost multiples of 5 */
-    let g = V.some(some) ? [Math.floor(b / 5) * 5, Math.ceil(a / 5) * 5].map(v => grid(+y(v).toFixed(1), v + '°')).join('') : '';
+    if (V.some(some)) g += [Math.floor(b / 5) * 5, Math.ceil(a / 5) * 5].map(v => grid(+y(v).toFixed(1), v + '°')).join('');
     const none = []; V.forEach((d, i) => { if (some(d)) return; if (i && !some(V[i-1])) none.at(-1).w += d.w; else none.push({ x: d.x, w: d.w }); });
     g += none.map(({ x, w }) => hatch(x, w, 0, h, '沒有預報')).join('');
-    /* The lines run just inside the ends of the capsules */
-    const line = (k, by) => `<path class="tl" d="${V.map((d, i) => d[k] == null ? '' : `${i && V[i-1][k] != null ? 'L' : 'M'}${d.m.toFixed(1)} ${(y(d[k]) + by * (d.hi == null || d.lo == null ? 0 : Math.min(1.5, (y(d.lo) - y(d.hi)) / 2))).toFixed(1)}`).join('')}"/>`;
-    return g + line('hi', 1) + line('lo', -1) + V.filter(some).map(({ m, hi, lo }) => {
+    return g + line('hi') + line('lo') + V.filter(some).map(({ m, hi, lo }) => {
       const y0 = y(hi ?? lo), y1 = y(lo ?? hi), len = Math.max(4, y1 - y0);      // a dot where both are equal or only one is known
       return `<rect x="${(m - 3.5).toFixed(1)}" y="${((y0 + y1 - len) / 2).toFixed(1)}" width="7" height="${len.toFixed(1)}" rx="${Math.min(3.5, len / 2).toFixed(1)}" fill="url(#caps)"/>`;
     }).join('');

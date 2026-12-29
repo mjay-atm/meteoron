@@ -1561,11 +1561,12 @@ const openTemps = (lists, options) => {
   const towns = Object.fromEntries(lists.map((L, i) => [LAB_THREE[i], town(L)]));
   return openLab({ local: { wxLab: lists.map((_, i) => ["桃園市", LAB_THREE[i]]) }, answer: (u) => (u.pathname === "/api/towns" ? Response.json({ fetched: "2026-12-24T12:05:00+08:00", towns }) : undefined), ...options });
 };
-/** A temperature chart: its capsules as [x of the middle, top, bottom], its figures as [x, y, text], and the figures of its scale */
+/** A temperature chart: its capsules as [x of the middle, top, bottom], its figures as [x, y, text], the figures of its scale, and the pieces of the fill as corners "x y" */
 const temps = (p, j) => {
   const r = labRows(p, 2)[j], n = (el, k) => +el.getAttribute(k);
   return { caps: [...r.querySelectorAll('rect[fill="url(#caps)"]')].map((c) => [+(n(c, "x") + n(c, "width") / 2).toFixed(1), n(c, "y"), +(n(c, "y") + n(c, "height")).toFixed(1)]),
     figures: [...r.querySelectorAll("text.t")].map((t) => [n(t, "x"), n(t, "y"), t.textContent]), scale: [...r.querySelectorAll("text[text-anchor=end]")].map((t) => t.textContent),
+    fill: [...r.querySelectorAll(".fill")].flatMap((f) => f.getAttribute("d").split("Z").slice(0, -1).map((d) => d.slice(1).split("L"))),
     lines: [...r.querySelectorAll(".tl")].map((l) => l.getAttribute("d").split("M").slice(1).map((d) => d.split("L").length)), none: r.querySelectorAll(".none").length, height: n(r.querySelector("svg"), "height") };
 };
 const dayX = (p) => [...p.$("labBox").querySelectorAll("section")[2].querySelectorAll(".days text.d")].map((t) => +t.getAttribute("x"));
@@ -1585,6 +1586,11 @@ test("research page: a capsule per day from its lowest to its highest temperatur
   assert.ok(first.figures[0][1] < first.caps[2][1] && first.figures[1][1] > first.caps[1][2] + 9, "above and below the capsule");
   assert.deepEqual([first.lines, first.none, first.scale], [[[7], [7]], 0, ["25°", "10°"]]);
   assert.equal(p.$("labBox").querySelectorAll("#caps").length, 1);
+  // The fill: a piece from each day to the next, its corners on the two lines, in the colours of the capsules and under everything else
+  const row = labRows(p, 2)[0], [hi, lo] = [...row.querySelectorAll(".tl")].map((l) => l.getAttribute("d").slice(1).split("L"));
+  assert.deepEqual(first.fill, X.slice(1).map((_, i) => [hi[i], hi[i+1], lo[i+1], lo[i]]));
+  assert.equal(row.querySelector(".fill").getAttribute("fill"), "url(#caps)");
+  assert.ok(row.querySelector(".fill").nextElementSibling.matches(".gr") && row.querySelector(".lsel").nextElementSibling.matches(".fill"), "over the marked day, under the lines and the capsules");
   assert.deepEqual(p.errors, []);
   p.close();
 });
@@ -1619,6 +1625,7 @@ test("research page: days without a temperature are hatched, and one value alone
   a[2] = a[3] = a[6] = a[7] = null; a[8] = a[9] = [null, 24]; a[12] = a[13] = [9, null];
   const p = await openTemps([a, full, []]), one = temps(p, 0), X = dayX(p);
   assert.deepEqual([one.caps.length, one.none, one.lines], [5, 2, [[1, 1, 2], [1, 1, 2]]], "the lines stop where a day or its value is missing");
+  assert.deepEqual([one.fill.length, labRows(p, 2)[0].querySelectorAll(".fill").length, temps(p, 1).fill.length], [0, 0, 6], "nothing is filled beside a day without both temperatures");
   assert.deepEqual(one.figures.map((f) => [f[0], f[2]]), [[X[4], "24"], [X[6], "9"]]);
   assert.match(labSay(p, 2)[0], /^今天 12–20°C、後天 12–20°C、週一 最高 24°C、週二 12–20°C、週三 最低 9°C$/);
   tapLab(p, 2, 1, X[4]);
