@@ -2140,6 +2140,7 @@ let labList = savedLab() || [];      // [county, township], in the order they we
 let labMore = false, labC = '', labShown = '';      // picker: open, its county, the county whose townships it lists
 let labSel = null, labHeld = null;   // start of the marked period (ms); the one a mouse click holds while the pointer moves
 let labGeo = null;                   // what is drawn: { rows, T: its periods, X: period -> left edge of its column in px, days, scales }
+let labBlock = 0, labTouched = false;      // the block that the row at the top speaks of, counted as in labCharts(), and whether a touch chose it: see labLook()
 let labRain = 'week';                // what the rain section shows: hour, week or pop; not remembered
 const labTips = new Set();           // open info panels: echo, cloud, ws, rain, t; not remembered
 const LAB = new Map();               // county -> { fc: /api/towns, rain: /api/rain with the week, fcErr, rainErr, at: when asked for, left: answers to come }
@@ -2460,7 +2461,7 @@ function drawLab(){
       + (r.P.length ? `<svg viewBox="0 0 ${W} ${h}" height="${h}" role="img">${C.byDay ? '' : nights}<rect class="lsel" y="-2" height="110%"/>${C.draw(r, scales(!j))}<g class="vals"></g></svg>`
         : `<div class="cap" style="height:${h}px">${r.d.left ? '載入中…' : `沒有${esc(r.n)}的預報資料。`}</div>`) + '</div>';
   }).join('')) + '</section>').join('');
-  markLab(labSel);
+  labLook(); markLab(labSel);
 }
 /* Heading of a chart, with an info button for what its marks mean, how far CWA's rain forecasts reach and where the amounts come from. Beside 降雨 stand the buttons for what it shows. */
 function labHead(C, rows, { cols }){
@@ -2506,15 +2507,12 @@ $('labBox').addEventListener('click', e => {
 /* Marks the period that starts at v in every row, or its day on a chart by day, and writes its figures at the marks; null: the extremes of the week */
 function markLab(v){
   if (!labGeo) return;
-  const { rows, T, X, days, scales } = labGeo, i = T.findIndex(p => p.s === v), p = T[i] || null, day = p && days.cols.find(c => c.k === dayOf(p));
+  const { rows, T, X, days, scales } = labGeo, p = T.find(p => p.s === v) || null, day = p && days.cols.find(c => c.k === dayOf(p));
   labSel = p ? v : null;
   const charts = labCharts(), at = r => p && r.P.find(q => halfDay(q) === halfDay(p));
   /* The highest figure of each chart that is worth a plate, 0 without one */
   const most = charts.map(C => C.rank ? Math.max(0, ...rows.map(r => p && !at(r) ? 0 : C.rank(r, at(r)))) : 0);
-  /* Without hours, as those of the rain are others. Of the night that began yesterday only the hours of today are left. */
-  const iso = p && (day.early ? new Date(p.e - 1).toISOString() : p.iso);
-  $('labCap').innerHTML = p ? `<b>${md(iso)}（${wk(iso)}）${dayPart(iso)}</b>` : labNote;
-  $('labPrev').disabled = i <= 0; $('labNext').disabled = i === T.length - 1;
+  labTop();
   for (const el of $('labBox').querySelectorAll('.lr')) {
     const r = rows[el.dataset.r], C = charts[el.dataset.c], own = p && (C.byDay ? p : at(r)), svg = el.querySelector('svg'); if (!svg) continue;
     const sc = scales(el.dataset.r === '0', !!C.rank && !(p && !own) && C.rank(r, own) === most[el.dataset.c]);
@@ -2524,13 +2522,41 @@ function markLab(v){
     svg.setAttribute('aria-label', `${r.c}${r.n}${C.n}：${p && !own ? '—' : C.say(r, own, sc)}`);
   }
 }
-const stepLab = d => { const { T } = labGeo, i = T.findIndex(p => p.s === labSel); labHeld = null; markLab(T[Math.max(0, i + d)].s); };
+/* The steps of the buttons: the periods, or in a block by day the days, each as the list of its periods. at: the marked one, -1 without. */
+function labSteps(){
+  const { T } = labGeo, byDay = !!labCharts()[labBlock].byDay, S = byDay ? [...new Set(T.map(dayOf))].map(k => T.filter(p => dayOf(p) === k)) : T.map(p => [p]);
+  return { byDay, S, at: S.findIndex(Q => Q.some(p => p.s === labSel)) };
+}
+/* The row at the top: what is marked, in the terms of the block in view. A day of which the forecast has one half only is named after that half.
+   Without hours, as those of the rain are others. Of the night that began yesterday only the hours of today are left. */
+function labTop(){
+  const { byDay, S, at } = labSteps(), Q = S[at], iso = Q && (dayDiff(noon(dayOf(Q[0]))) < 0 ? new Date(Q[0].e - 1).toISOString() : Q[0].iso);
+  putHtml('labCap', Q ? `<b>${md(iso)}（${wk(iso)}）${Q.length > 1 ? '整天' : dayPart(iso)}</b>` : labNote);
+  for (const [id, off, name] of [['labPrev', at <= 0, byDay ? '前一天' : '上一個時段'], ['labNext', at === S.length - 1, byDay ? '後一天' : '下一個時段']]) { $(id).disabled = off; $(id).setAttribute('aria-label', name); }
+}
+/* Which block that is: the one touched last, as long as half of it is in view, or else the one in the middle of the screen below the row at the top.
+   The next hour has no periods, so the block nearest to the middle stands in for it. */
+function labLook(){
+  if (!labGeo) return;
+  const y0 = $('labBar').getBoundingClientRect().bottom, y1 = window.innerHeight, mid = (y0 + y1) / 2, charts = labCharts();
+  const L = [...$('labBox').children].map((el, i) => ({ i, b: el.getBoundingClientRect() })).filter(x => !charts[x.i].list);
+  const seen = b => (Math.min(b.bottom, y1) - Math.max(b.top, y0)) / Math.min(b.height, y1 - y0), off = b => Math.max(b.top - mid, mid - b.bottom, 0);
+  if (labTouched && L.some(x => x.i === labBlock && seen(x.b) >= .5)) return;
+  setBlock(L.reduce((a, x) => (off(x.b) < off(a.b) ? x : a)).i, false);
+}
+function setBlock(i, touched){ labTouched = touched; if (i !== labBlock) { labBlock = i; labTop(); } }
+let labDue = 0;
+window.addEventListener('scroll', () => { if (st.view === 'lab') labDue ||= requestAnimationFrame(() => { labDue = 0; labLook(); }); }, { passive: true });
+/* A day is marked by its first period */
+const stepLab = d => { const { S, at } = labSteps(); labHeld = null; markLab(S[Math.max(0, at + d)][0].s); };
 $('labPrev').addEventListener('click', () => stepLab(-1));
 $('labNext').addEventListener('click', () => stepLab(1));
 /* As on the 3-hourly chart: a finger marks the period under it, a mouse previews and a click holds. Tapping or clicking the held one again lets go. */
 let labTap = null;      // the period marked before this touch, while the finger has not moved to another one
+/* The period under the finger or the mouse, whose block is then the one that the row at the top speaks of */
 const labAt = e => {
   const s = e.target.closest('.lr svg'); if (!s || !labGeo) return undefined;
+  setBlock(+s.parentNode.dataset.c, true);
   const x = e.clientX - s.getBoundingClientRect().left, { T, X, days } = labGeo;
   if (!labCharts()[s.parentNode.dataset.c].byDay) return (T.find(p => x < X(p) + days.half) || T.at(-1)).s;
   /* A day stands for its first period, or for the marked one if that is in it */
