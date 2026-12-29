@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import worker from "../src/index.js";
-import { installMockCwa, samples, townAlert, calls as mockCalls, H, start3h, start12h, tIso, week, town3day, TOWNS, texts } from "./fixtures.mjs";
-import { parseTownAlerts } from "../src/cwa.js";
-import { _resetForTests, taipeiDate, townWarnings, parseTownDetail, parseWeek, summarizeWarning, toIso, isAllowedRequest, clientKey } from "../src/api.js";
+import { installMockCwa, samples, townAlert, calls as mockCalls, H, start3h, start12h, tIso, week, town3day, TOWNS, texts, liveStation, gauges } from "./fixtures.mjs";
+import { parseGauges, parseTownAlerts } from "../src/cwa.js";
+import { _resetForTests, guessWeather, taipeiDate, townWarnings, parseTownDetail, parseWeek, summarizeWarning, toIso, isAllowedRequest, clientKey } from "../src/api.js";
 
 const KEY = "FAKE-KEY-FOR-TEST";
 const base = "https://cwa-mcp.example.workers.dev";
@@ -276,7 +276,7 @@ test("氣象署失敗時短暫記住，不會每次重試", async () => {
     const { log } = await muted(async () => {
       for (let i = 0; i < 10; i++) assert.equal((await get("/api/overview")).status, 502);
     });
-    assert.ok(n <= 10, `打了 ${n} 次`);
+    assert.equal(n, 11, "each dataset once");
     assert.match(log, /overview/);
     assert.ok(!log.includes("1.1.1.1") && !log.includes(base), "紀錄不含訪客 IP 和網址");
   } finally { globalThis.fetch = real; }
@@ -337,4 +337,96 @@ test("points: ID and position of every station that reports a temperature, by co
   assert.deepEqual(counties["桃園市"].find(([id]) => id === "467050"), ["467050", 24.98, 121.12]);
   assert.deepEqual(counties["臺北市"].map(([id]) => id), ["C-信義"], "壞站 has no temperature");
   assert.equal((await get("/api/points", {})).status, 403);
+});
+
+const MIN = 60e3;
+
+test("weather word: rain from the station's own newer gauge, the sky from CWA's latest word", () => {
+  const t = Date.parse("2026-12-29T19:00:00+08:00"), now = t + 16 * MIN;
+  const guess = (word, mm, { ahead = 10, id = "C2R170", at = now } = {}) => guessWeather({ station_id: id, weather: word, obs_time: tIso(t) }, { time: tIso(t + ahead * MIN), mm }, at)?.weather ?? null;
+  assert.deepEqual(guessWeather({ station_id: "C2R170", weather: "陰", obs_time: tIso(t) }, { time: tIso(t + 10 * MIN), mm: 0.5 }, now), { weather: "陰有雨", time: tIso(t + 10 * MIN), mm: 0.5 });
+  for (const [word, mm, shown] of [["晴", 0.5, "晴有雨"], ["多雲", 1, "多雲有雨"], ["陰有雨", 0, "陰"], ["多雲有雨", 0, "多雲"], ["陰有靄", 0.5, "陰有雨"], ["晴有霧", 0.5, "晴有雨"]]) assert.equal(guess(word, mm), shown, word);
+  // CWA's word stands when the gauge says the same or has no reading, and when the word holds what a gauge cannot tell
+  for (const [word, mm] of [["陰", 0], ["陰有雨", 0.5], ["陰有靄", 0], ["陰", null], ["陰有雷雨", 0], ["多雲有雷聲", 0.5], ["陰有雪", 0.5], [null, 0.5], ["", 0.5]]) assert.equal(guess(word, mm), null, `${word} ${mm}`);
+  // A gauge that is not newer, or far newer than the word, or old by now; a staffed station
+  for (const o of [{ ahead: 0 }, { ahead: -10 }, { ahead: 40, at: t + 46 * MIN }, { at: t + 41 * MIN }, { id: "467590" }]) assert.equal(guess("陰", 0.5, o), null, JSON.stringify(o));
+  assert.equal(guess("陰", 0.5, { ahead: 30, at: t + 36 * MIN }), "陰有雨");
+  assert.equal(guessWeather({ station_id: "C2R170", weather: "陰", obs_time: tIso(t) }, undefined, now), null, "a station without a gauge");
+  assert.deepEqual(parseGauges(gauges(["A", t, "0.0"], ["B", t, "0.5"], ["C", t, "-99"], ["D", t, "-998.0"], ["E", t, "X"], ["F", t, ""])).map((g) => g.mm), [0, 0.5, null, null, null, null]);
+});
+
+/** Runs f with these stations and gauges in place of the mocked ones */
+async function withGauges(live, rain, f) {
+  const { "O-A0003-001": a, "O-A0002-001": b } = samples;
+  try {
+    samples["O-A0003-001"] = { success: "true", records: { Station: [...a.records.Station, ...live] } }; samples["O-A0002-001"] = rain;
+    _resetForTests(); calls.length = 0;
+    return await f();
+  } finally { samples["O-A0003-001"] = a; samples["O-A0002-001"] = b; _resetForTests(); }
+}
+
+test("weather word: the same in every answer, marked with CWA's own word; no other reading and no other station changes", async () => {
+  const t = Math.floor(Date.now() / (10 * MIN)) * 10 * MIN - 10 * MIN;
+  const ask = async () => {
+    const [a, b, c] = await Promise.all(["/api/overview", `/api/stations?county=${encodeURIComponent("屏東縣")}`, `/api/stations?county=${encodeURIComponent("桃園市")}`].map(async (p) => (await get(p)).json()));
+    return { tile: a.counties["屏東縣"].obs, station: b.stations.find((s) => s.id === "C2R170"), others: c.stations };
+  };
+  const hourly = samples["O-A0001-001"].records.Station[0], staffed = samples["O-A0003-001"].records.Station[0], { ObsTime } = hourly;
+  await withGauges([liveStation("陰", t)], gauges(["C2R170", t + 10 * MIN, "1.5"], [hourly.StationId, t + 10 * MIN, "3.0"], [staffed.StationId, t + 10 * MIN, "3.0"]), async () => {
+    let d;
+    try { hourly.ObsTime = staffed.ObsTime = { DateTime: tIso(t) }; d = await ask(); } finally { hourly.ObsTime = staffed.ObsTime = ObsTime; }
+    for (const s of [d.tile, d.station]) {
+      assert.deepEqual([s.wx, s.guess, s.time, s.rain], ["陰有雨", { wx: "陰", t: tIso(t + 10 * MIN), mm: 1.5 }, tIso(t), 0]);
+    }
+    assert.ok(d.others.every((s) => s.wx === "晴" && !("guess" in s)), "hourly and staffed stations keep CWA's word");
+    const asked = new URL(calls.find((c) => c.url.includes("O-A0002-001")).url).searchParams;
+    assert.deepEqual([asked.get("RainfallElement"), calls.filter((c) => c.url.includes("O-A0002-001")).length], ["Past10Min", 1]);
+  });
+  // CWA's word of the same time is in: shown as written, whatever the gauge
+  await withGauges([liveStation("陰", t + 10 * MIN)], gauges(["C2R170", t + 10 * MIN, "1.5"]), async () => {
+    const { station } = await ask();
+    assert.deepEqual([station.wx, "guess" in station], ["陰", false]);
+  });
+  // Without the gauges everything else still works
+  await withGauges([liveStation("陰", t)], undefined, async () => {
+    const { value, log } = await muted(ask);
+    assert.deepEqual([value.station.wx, value.tile.t], ["陰", 20.5]);
+    assert.match(log, /stations:gauges/);
+  });
+});
+
+test("cache: what holds observations goes with the station list after a minute, in the browser, in memory and in Cloudflare's cache", async () => {
+  const real = Date.now, stored = new Map(), t = Math.floor(real() / (10 * MIN)) * 10 * MIN;
+  let now = t + 5 * MIN;
+  const path = `/api/stations?county=${encodeURIComponent("屏東縣")}`;
+  const ask = async (p = path) => { const r = await get(p, undefined, env, `6.6.6.${now % 200}`), d = await r.json(); return { d, wx: d.stations?.[0].wx, age: +/max-age=(\d+)$/.exec(r.headers.get("Cache-Control"))[1] }; };
+  // Like Cloudflare's cache: an entry goes once its max-age is over
+  globalThis.caches = { default: {
+    match: async (k) => { const e = stored.get(k.url); return e && e.until > now ? new Response(e.body, { headers: e.headers }) : undefined; },
+    put: async (k, r) => { stored.set(k.url, { body: await r.text(), headers: r.headers, until: now + 1000 * /max-age=(\d+)/.exec(r.headers.get("Cache-Control"))[1] }); },
+  } };
+  try {
+    Date.now = () => now;
+    await withGauges([liveStation("陰", t - 10 * MIN)], gauges(["C2R170", t - 10 * MIN, "0.0"]), async () => {
+      assert.deepEqual([(await ask()).wx, (await ask()).age], ["陰", 60]);
+      samples["O-A0002-001"] = gauges(["C2R170", t, "0.5"]);        // the gauges of the next 10 minutes are out
+      now += 50e3;
+      const late = await ask();
+      assert.deepEqual([late.wx, late.age], ["陰", 10], "the browser keeps it no longer than the Worker");
+      _resetForTests();                                             // another instance of the Worker, which finds the result in Cloudflare's cache
+      assert.ok((await ask()).age <= 10);
+      now += 11e3;
+      assert.equal((await ask()).wx, "陰有雨", "61 s after the first look");
+      assert.equal((await ask("/api/overview")).d.counties["屏東縣"].obs.wx, "陰有雨");
+      const n = calls.length;
+      now += 59e3; await ask();
+      assert.equal(calls.length, n, "nothing is asked for within the minute");
+      // CWA's own word, some 6 minutes later
+      samples["O-A0003-001"].records.Station.splice(-1, 1, liveStation("陰有雨", t));
+      now += 2e3;
+      const { d } = await ask();
+      assert.deepEqual([d.stations[0].wx, d.stations[0].guess, d.stations[0].time], ["陰有雨", undefined, tIso(t)]);
+      assert.ok(!calls.slice(n).some((c) => c.url.includes("O-A0001-001") || c.url.includes("F-D0047")), "the hourly stations and the forecasts stay cached");
+    });
+  } finally { Date.now = real; delete globalThis.caches; _resetForTests(); }
 });

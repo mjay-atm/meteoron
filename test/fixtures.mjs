@@ -95,8 +95,13 @@ export const samples = {
     s.WeatherElement.Max10MinAverage = { WindSpeed: "5.2", Occurred_at: { WindDirection: "20.0", DateTime: tIso(start3h - 2 * H) } };
     return s;
   })()] } },
+  "O-A0002-001": { success: "true", records: { Station: [] } },
   "A-B0062-001": { success: "true", records: { locations: { location: [{ CountyName: "桃園市", time: [{ Date: "2026-12-22", SunRiseTime: "06:37", SunSetTime: "17:12" }] }] } } },
 };
+
+/** A station that reports every 10 minutes, with CWA's word of one time (ms), and gauges: [station ID, ms, rain of the last 10 minutes as CWA writes it] */
+export const liveStation = (word, at) => { const s = station("屏東", "屏東縣", "屏東市", 22.660269, 120.494027, 20.5); s.StationId = "C2R170"; s.ObsTime.DateTime = tIso(at); s.WeatherElement.Weather = word; return s; };
+export const gauges = (...list) => ({ success: "true", records: { Station: list.map(([id, at, mm]) => ({ StationName: "x", StationId: id, ObsTime: { DateTime: tIso(at) }, GeoInfo: { CountyName: "屏東縣" }, RainfallElement: { Past10Min: { Precipitation: mm } } })) } });
 
 export const calls = [];
 export function installMockCwa() {

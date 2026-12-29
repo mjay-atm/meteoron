@@ -17,6 +17,7 @@
 - 「未來每三小時」圖表有溫度、降雨機率和風勢。風勢是平均風，不是陣風，圖例開頭有標明；每個時段一個箭頭，指向風吹去的方向，大小和顏色依蒲福風級：5 級以下空心；6、7 級較大、黃色系；8 級以上最大、紅色系，風級越高顏色越深，12 級以上同一色。氣象署的三天預報最強也只寫到 ≥6 級，用 6 級的黃色表示，所以目前不會出現 7 級以上的顏色。
 - 「預報雨量」列出鄉鎮在每個時段的累積雨量（mm）：未來 1 小時、未來 48 小時每 12 小時一段，陸上颱風警報期間另有每 6 小時一段。大字是區內最大雨量，下面是整區平均；沒選鄉鎮時列出縣市裡最大的鄉鎮。地圖的雨量顏色和分級同氣象署的定量降水預報圖，並可切換兩種畫法：「各區最大雨量」每個鄉鎮一個值；「雨量分布」依氣象署的資料把雨區重新畫成色塊，疊上鄉鎮界線，縣市外的部分畫得較淡。不到 0.5 mm 和原圖一樣是白色，只塗在陸地上；沒有資料的地方是深灰色。地圖選單裡的「未來 1 小時雨量」直接顯示雷達外延的下一個小時；這一小時結束或資料讀不到時，地圖會說明，不換成別的時段。算法見[預報雨量的算法](#預報雨量的算法)。
 - 觀測頁把縣市裡的每個測站畫在鄉鎮地圖上，點測站看它的讀數和歷史（溫度、溼度、風、雨量、氣壓、日照、紫外線；24 小時到 30 天）。
+- 測站的天氣描述照氣象署的原文，但每 10 分鐘更新的自動測站會先用較新的雨量推測有沒有下雨，見[測站天氣的推測](#測站天氣的推測)。推測的描述旁邊有資訊鈕，按了說明依據和時間；入口頁的說明在最上面的資訊鈕裡。
 - 研究頁（網址結尾是 `/lab`）比較任意幾個行政區的未來一週，不限縣市。風勢、降雨、溫度各一組圖，每個行政區一列，同一組共用同一個刻度。每一天的寬度都一樣，從 06:00 到隔天 06:00，後半天是晚上，所以三組圖的同一天在同一個位置；已經過去的時段留白。過了午夜，最前面是半天寬的「凌晨」（到 06:00），和今天共用一個日期；氣象署約 05:00 更新預報後就沒有這一欄。每一組圖的標題下面有一列星期和日期，左邊是單位，捲動時留在畫面上方。點圖或左右滑動，每一列的圖上都寫出那個時段的數值。畫面最上面寫出選的是哪一段，跟著畫面中間（或剛點過）的那組圖：風勢、降雨寫「白天」「晚上」，「‹ ›」一次換半天；溫度寫「整天」，一次換一天，只剩半天預報的那天才寫「晚上」或「白天」。溫度每天畫一條膠囊，從當天最低到最高，兩條線分別連起每天的最高和最低，線之間填上同色的淡漸層；平時只寫一週的最高和最低（有幾天相同時寫在最早的那天），點了才寫那一天的，當晚到隔天 06:00 都算同一天。降雨用標題旁的三個按鈕切換：「未來1小時」每區一條橫條，清單中最大的一區是滿條，其餘按比例；「未來一週」是每 12 小時的雨量，打開時先顯示這個；「機率」是降雨機率。「未來1小時」的顏色依雨量分級；另外兩種的長條只用一種藍色，越高越亮，其中雨量的高度依分級，不是等比例。一週的雨量依序取定量降水預報圖、3 公里區域模式、全球模式，長條上方標出每一段用的是哪一種。雨量每段是 08:00–20:00 或 20:00–08:00，比風勢、溫度和機率晚 2 小時，一樣放在那天的白天或晚上。氣象署沒有預報的時段畫斜線，不當成 0。圖例、各產品的時間解析度、模式的起算時間和資料來源收在資訊鈕裡，按了才展開。行政區清單選完就收合，選過的行政區記在這台裝置上。
 - 研究頁最上面是「雷達回波」，氣象署每 10 分鐘更新一次。打開時顯示你周圍 40×40 公里，按鈕可切換到全臺，選單可切換到任一個選過的行政區（整區加上周圍，至少 20×20 公里）。沒有位置，或你的位置附近沒有雷達資料時，先顯示全臺並說明原因。每格約 1.3 公里，照原始格點畫，不內插；顏色和分級同氣象署的雷達圖，0 dBZ 以下不上色；圖上方寫範圍內的最大值，沒有回波時是 0 dBZ；沒有資料的地方是灰色，整個範圍都沒有時寫「沒有雷達資料」，不和「沒有回波」混在一起。頁面一次載入整份網格，在裝置上取要顯示的範圍，所以切換不用等，你的位置也不會傳出去。
 - 雷達回波的 ‹ › 每次移動 10 分鐘，最早到 24 小時前，範圍不變；↻ 回到最新。過去的回波按到時才從氣象署的歷史 API 讀取，讀過的由 Worker 保存一天。畫面上的時間一定是圖的觀測時間：載入中保留原來的圖和時間，氣象署沒有檔案的時間寫明沒有資料，不用別的時間代替。
@@ -120,6 +121,18 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 
 資料存在一個 Durable Object 的 SQLite 裡，保留 400 天。綁定、建立和排程都寫在 `wrangler.toml`，部署時自動完成，不用在 Cloudflare 另外設定。以約 900 個測站計，每天約寫入 4 萬多筆，在免費方案的 10 萬筆以內。
 
+### 測站天氣的推測
+
+氣象署的天氣描述比雨量晚約 5 分鐘公開，所以剛下雨或剛停時，描述還是 10 分鐘前的。比對 2026-12-29 19:00 到 19:30 的檔案：322 個每 10 分鐘更新的自動測站，描述寫「有雨」的，都是該站過去 10 分鐘測到雨的，沒有例外；用前一次的描述加上新的雨量，也都推得出下一次有沒有「有雨」。所以：
+
+- **天空狀況**（晴、多雲、陰）沿用氣象署最近一筆描述。
+- **有沒有雨**看同一個測站較新的 10 分鐘雨量（O-A0002-001）：大於 0 寫「有雨」（取代「有靄」「有霧」「有霾」），0 就拿掉「有雨」。不用其他測站，也不用雷達。
+- 氣象署同一時間的描述進來後，照原文顯示。
+- 只改描述和圖示，其他觀測值留在自己的觀測時間。
+- **不推測的情況**：有人氣象站（代碼 46 開頭，不一定符合這個規則）和每小時更新的測站；描述裡有雷、雪等雨量看不出來的現象；雨量缺測；雨量不比描述新、比描述新超過 30 分鐘，或已經是 30 分鐘前的。
+
+多數雨量計每 0.5 mm 記一次，所以雨很小時，氣象署的描述和這裡的推測都可能沒有「有雨」。
+
 ### 預報雨量的算法
 
 | 時段 | 氣象署資料 | 說明 |
@@ -213,7 +226,7 @@ NOAA 的檔案放在美國東岸。從東亞讀一張要 3 到 15 秒，八成�
 
 1. **來源檢查**：只接受從本站頁面或 `ALLOWED_ORIGINS` 列出的網址發出的請求（看 `Origin`、`Sec-Fetch-Site`、`Referer`）。其他網站不能直接嵌用。
 2. **次數限制**：每個 IP 每分鐘最多 60 次（`wrangler.toml` 的 `RATE_LIMIT_PER_MIN`），IPv6 以 /64 網段計算。
-3. **快取**：整理好的結果快取 5 分鐘，各鄉鎮共用的資料（測站觀測、鄉鎮清單、日出日沒）快取 2 分鐘到 1 小時，抓取失敗也會記住 20 秒（本站自己的錯誤 3 秒）。只有存在的縣市、鄉鎮和測站會被查詢，所以每個 Worker 執行個體打到氣象署的次數有上限。
+3. **快取**：整理好的結果快取 5 分鐘，含有測站觀測的最多 1 分鐘（和測站觀測一起到期，不會一層一層累加）；鄉鎮清單和日出日沒快取 1 小時；抓取失敗也會記住 20 秒（本站自己的錯誤 3 秒）。只有存在的縣市、鄉鎮和測站會被查詢，所以每個 Worker 執行個體打到氣象署的次數有上限。
 
 有心人可以用程式偽造標頭，來源檢查只能擋掉一般的盜用，真正的上限靠次數限制和快取。
 
@@ -300,6 +313,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 - The 3-hourly chart shows temperature, rain chance and wind. The wind is the average wind, not gusts, and the key starts with 平均風 (average wind) to say so. Each slot has an arrow that points where the wind blows to, sized and coloured by Beaufort level: hollow up to 5; larger and yellow for 6 and 7; largest and red from 8, darker with each level, with one colour from 12 up. CWA's 3-day forecast also goes no higher than ≥6, drawn in the yellow of level 6, so the colours from 7 up do not appear at present.
 - "Forecast rain" (預報雨量) lists the township's total rain in mm for each period: the next hour, 12-hour periods over the next 48 hours and, during land typhoon warnings, 6-hour periods too. The large figure is the largest amount within the township, with its average below; without a township it is the county's wettest one. On the map, rain has the colours and classes of CWA's quantitative precipitation forecast map, drawn in either of two ways: "largest per township" (各區最大雨量), one value each, or "distribution" (雨量分布), CWA's rain areas redrawn as colours under the township borders, fainter outside the county. Below 0.5 mm is white as on CWA's map, on land only; places without data are dark grey. "Rain in the next hour" (未來 1 小時雨量) in the map's menu goes straight to the hour extrapolated from radar; when that hour is over or cannot be read, the map says so and does not switch to another period. See [How forecast rain is worked out](#how-forecast-rain-is-worked-out).
 - The observation page puts every station of the county on a township map; tap one for its readings and history (temperature, humidity, wind, rain, pressure, sunshine, UV; 24 hours to 30 days).
+- A station's weather is described in CWA's own words, except that for automatic stations reporting every 10 minutes the newer rain reading tells first whether it is raining, see [Inferred station weather](#inferred-station-weather). An inferred description has an info button beside it that says what it is based on, with the times; on the entry page this stands behind the info button at the top.
 - The research page (its address ends in `/lab`) compares the coming week of any townships, from any county. Wind, rain and temperature each have a set of charts with one row per township, all on the same scale. Every day is equally wide, from 06:00 to 06:00 with the night as its second half, so a day stands in the same place in all three sets; hours that are over are left empty. After midnight the charts begin with 凌晨 (the rest of the night, to 06:00), half as wide as a day, which shares its date with today; it is gone once CWA updates the forecast at about 05:00. Below the heading of each set is a row of weekdays and dates, with the unit on its left, which stays at the top of the screen while you scroll. Tap or slide on a chart to have that period's figures written on every row. The top of the screen names what is marked, in the terms of the set in the middle of the screen, or of the one you just tapped: for wind and rain 白天 (day) or 晚上 (night), and ‹ › move by half a day; for temperature 整天 (the whole day), and they move by a day. A day with only one half left in the forecast is named after that half. Temperature is a capsule per day, from the day's lowest to its highest, with one line joining the highest and one the lowest, and a faint fill in the same colours between them. Only the week's highest and lowest are written (on the earliest day if several are equal) until you tap a day, which then shows its own; the night counts with the day before it, until 06:00. Three buttons beside the rain heading choose what it shows: 未來1小時 (the next hour) is one bar per township, full for the largest amount in your list and in proportion for the others; 未來一週 (the coming week) is the amount in every 12 hours, and what the page opens on; 機率 is the chance of rain. The colour of 未來1小時 goes by the class of the amount; the bars of the other two are one blue, lighter the higher they are, and the height of an amount goes by class and is not proportional. The week's amounts come from the quantitative precipitation forecast maps, then the 3 km regional model, then the global model, and the names above the bars say which one each stretch is from. An amount covers 08:00 to 20:00 or 20:00 to 08:00, 2 hours later than wind, temperature and chance, and stands in the day or the night of its date all the same. Periods without a CWA forecast are hatched, never shown as 0. The keys to the charts, the time resolution of each product, the start times of the model runs and the data sources open from info buttons. The list of townships folds up once you have picked them, and your picks are remembered on this device.
 - The research page opens with the radar echoes (雷達回波), which CWA updates every 10 minutes. The map starts on the 40×40 km around you; a button switches to all of Taiwan and a menu to any township you picked (all of it with some surroundings, at least 20×20 km). Without a position, or when there is no radar data near you, it shows all of Taiwan and says why. Each cell is about 1.3 km, drawn as it is in the grid and not interpolated. The colours and steps are those of CWA's radar map, and nothing below 0 dBZ is coloured; the largest value in the area stands above the map and reads 0 dBZ without an echo. Places without data are grey, and an area without any data is named as such, so neither is taken for a place without an echo. The page loads the whole grid once and picks the area on the device, so switching is instant and your position is never sent.
 - ‹ › on the radar echoes move 10 minutes at a time, up to 24 hours back, and keep the area; ↻ returns to the latest. Past echoes are read from CWA's history API only when asked for, and the Worker keeps those it has read for a day. The time shown is always the observation time of the picture: while another one loads, the last picture and its time stay, and a time without a file at CWA is shown as having no data, never filled with another one.
@@ -403,6 +417,18 @@ CWA's open data has 30 days of hourly history for staffed stations only and just
 
 The data is in the SQLite storage of one Durable Object and is kept for 400 days. The binding, its creation and the schedule are in `wrangler.toml` and take effect on deploy, with nothing to set up in Cloudflare. With about 900 stations it writes some 40,000 rows a day, within the free plan's 100,000.
 
+### Inferred station weather
+
+CWA publishes its weather descriptions about 5 minutes after the rain readings, so when rain has just started or stopped, the description is still that of 10 minutes before. In CWA's files of 2026-12-29, 19:00 to 19:30, the description of the 322 automatic stations that report every 10 minutes holds 有雨 (rain) exactly when the station measured rain in the 10 minutes before, without exception; the previous description with the new rain reading also told every time whether the next one would hold 有雨. So:
+
+- **The sky** (晴 clear, 多雲 cloudy, 陰 overcast) stays that of CWA's latest description.
+- **Rain** follows the same station's newer 10-minute reading (O-A0002-001): above 0 the description gets 有雨 (in place of 有靄, 有霧 or 有霾: mist, fog or haze), at 0 it loses it. No other station is used, and no radar.
+- Once CWA's description of the same time is in, it is shown as written.
+- Only the description and its icon change; the other readings keep their own observation time.
+- **Nothing is inferred** for staffed stations (IDs starting with 46, which do not always follow the rule) and stations reporting every hour; when the description holds something that a rain reading cannot tell, such as thunder or snow; when the rain reading is missing; or when it is not newer than the description, more than 30 minutes newer, or itself 30 minutes old.
+
+Most gauges count in steps of 0.5 mm, so in very light rain neither CWA's description nor this one may say 有雨.
+
 ### How forecast rain is worked out
 
 | Period | CWA data | Notes |
@@ -496,7 +522,7 @@ The data API URL is public, so it has three layers of protection:
 
 1. **Origin check**: only requests from this site's page or origins in `ALLOWED_ORIGINS` are accepted (via `Origin`, `Sec-Fetch-Site`, `Referer`), so other sites cannot embed the API.
 2. **Rate limit**: at most 60 requests per IP per minute (`RATE_LIMIT_PER_MIN` in `wrangler.toml`); IPv6 is counted per /64 network.
-3. **Cache**: parsed results are cached for 5 minutes, data shared between townships (observations, township lists, sunrise/sunset) for 2 minutes to 1 hour, and failed fetches for 20 seconds (3 seconds for an error of this site's own). Only existing counties, townships and stations are looked up, so each Worker instance has a ceiling on CWA traffic.
+3. **Cache**: parsed results are cached for 5 minutes, those with station observations for at most 1 minute (they expire together with the observations, so the waits do not add up), township lists and sunrise/sunset for 1 hour, and failed fetches for 20 seconds (3 seconds for an error of this site's own). Only existing counties, townships and stations are looked up, so each Worker instance has a ceiling on CWA traffic.
 
 Scripts can forge headers, so the origin check only stops casual reuse; the real cap is the rate limit plus caching.
 

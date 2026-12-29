@@ -13,12 +13,13 @@
  *     A client is an IPv4 address or an IPv6 /64 network.
  *     Uses the API_LIMITER binding (Cloudflare Rate Limiting) if set, else an in-memory counter.
  *  3. Cache: results, and the CWA data shared between townships, stay in memory for a few minutes
- *     (and in the Cloudflare cache where available). Failures are remembered briefly too. Only known
- *     county and township names reach CWA, so its traffic stays bounded per Worker instance.
+ *     (and in the Cloudflare cache where available). A result with observations goes together with the
+ *     station list it was made from, within a minute, so the waits do not add up. Failures are remembered
+ *     briefly too. Only known county and township names reach CWA, so its traffic stays bounded per Worker instance.
  */
 import {
   TOWNSHIP_DATASETS, COUNTIES, UserError, cwaFetch, get, arr, num, clean, numClean,
-  normalizeCounty, normalizeName, parseStations, parseCountyHazards, parseHazardDetails,
+  normalizeCounty, normalizeName, parseStations, parseGauges, parseCountyHazards, parseHazardDetails,
   parseTownAlerts, parseCounty36h, distanceKm, round,
 } from "./cwa.js";
 import { stationHistory } from "./archive.js";
@@ -30,7 +31,8 @@ import { pastTime } from "./shared.js";
 const RESULT_TTL = 300; // seconds: parsed API results
 const RADAR_TTL = 60; // seconds: radar echoes. New ones come every 10 minutes, and past ones are kept by the Durable Object
 const CLOUDS_TTL = 60; // seconds: cloud pictures, likewise
-const STATIONS_TTL = 120; // seconds: station observations shared by all townships
+const STATIONS_TTL = 60; // seconds: station observations shared by all townships
+const LIVE_TTL = 30; // seconds: CWA's 10-minute observations and gauges in the Cloudflare cache. The gauges are about 5 minutes ahead of the weather words, so waits must stay short
 const STATIC_TTL = 3600; // seconds: township lists, county forecast points, sunrise/sunset
 const FAIL_TTL = 20; // seconds: a failed build is remembered, so retries do not each reach CWA
 const BREAK_TTL = 3; // seconds: the same for an error of this site's own, so that ↻ soon tries again; the Durable Object was asked twice by then
@@ -39,6 +41,7 @@ const OBS_PARAMS = {
   WeatherElement: ["Weather", "Now", "WindDirection", "WindSpeed", "AirTemperature", "RelativeHumidity", "AirPressure", "DailyHigh", "DailyLow", "GustInfo", "Max10MinAverage", "UVIndex", "VisibilityDescription", "SunshineDuration"],
   GeoInfo: ["Coordinates", "CountyName", "TownName"],
 };
+const GAUGE_PARAMS = { RainfallElement: ["Past10Min"], GeoInfo: ["CountyName"] };
 const WEEK_ELEMENTS = ["天氣現象", "最高溫度", "最低溫度", "12小時降雨機率"];
 const TOWN_WEEK_ELEMENTS = [...WEEK_ELEMENTS, "風向", "風速"];
 const TOWN_ELEMENTS = ["溫度", "天氣現象", "3小時降雨機率", "風向", "風速", "相對濕度"];
@@ -58,11 +61,13 @@ export async function handleApi(request, env, ctx, url) {
   if (!(await underLimit(request, env))) return jsonRes({ error: "請求太頻繁，請稍後再試。" }, 429, { ...cors, "Retry-After": "60" });
 
   const route = url.pathname.replace(/\/+$/, "");
+  const withStations = () => Math.min(RESULT_TTL, Math.max(1, left("stations")));
   try {
     let key, build, ttl = RESULT_TTL;
     if (route === "/api/overview") {
       key = "overview";
       build = () => buildOverview(env, ctx);
+      ttl = withStations;
     } else if (route === "/api/town") {
       const county = normalizeCounty(url.searchParams.get("county") || "");
       if (!county) return jsonRes({ error: "縣市名稱不正確" }, 400, cors);
@@ -75,6 +80,7 @@ export async function handleApi(request, env, ctx, url) {
       }
       key = `town:${county}:${town}`;
       build = () => buildTown(env, ctx, county, town);
+      ttl = withStations;
     } else if (route === "/api/towns") {
       const county = normalizeCounty(url.searchParams.get("county") || "");
       if (!county) return jsonRes({ error: "縣市名稱不正確" }, 400, cors);
@@ -108,6 +114,7 @@ export async function handleApi(request, env, ctx, url) {
       if (!county) return jsonRes({ error: "縣市名稱不正確" }, 400, cors);
       key = `stations:${county}`;
       build = () => buildStations(env, ctx, county);
+      ttl = withStations;
     } else if (route === "/api/points") {
       key = "points";
       build = () => buildPoints(env, ctx);
@@ -123,7 +130,7 @@ export async function handleApi(request, env, ctx, url) {
     }
     const body = await cached(key, build, ctx, ttl);
     return new Response(body, {
-      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "private, max-age=60", ...cors },
+      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": `private, max-age=${Math.min(60, left(key))}`, ...cors },
     });
   } catch (e) {
     const message = e instanceof UserError ? e.message : "伺服器內部錯誤";
@@ -216,7 +223,10 @@ function remember(key, entry, ttl) {
   if (memory.size > 500) memory.delete(memory.keys().next().value);
 }
 
-/** Compute a value once per key: concurrent callers share one build, and results and failures stay in memory for a while */
+/** Seconds until a value in memory is dropped */
+const left = (key) => Math.max(0, Math.floor(((memory.get(key)?.expires ?? 0) - Date.now()) / 1000));
+
+/** Compute a value once per key: concurrent callers share one build, and results and failures stay in memory for a while. ttl: seconds, or a function that gives them once the value is there */
 async function once(key, ttl, build, ctx) {
   const m = memory.get(key);
   if (m && m.expires > Date.now()) {
@@ -229,7 +239,7 @@ async function once(key, ttl, build, ctx) {
   const promise = (async () => {
     try {
       const value = await build();
-      remember(key, { value }, ttl);
+      remember(key, { value }, typeof ttl === "function" ? ttl() : ttl);
       return value;
     } catch (error) {
       logFailure(key, error);
@@ -248,13 +258,13 @@ async function once(key, ttl, build, ctx) {
 async function cached(key, build, ctx, ttl) {
   const m = memory.get(key);
   const cache = typeof caches !== "undefined" && caches.default ? caches.default : null;
-  const cacheKey = new Request(`https://meteoron.internal/api-cache/${encodeURIComponent(key)}?v=3`); // raise v when a result gains or loses fields
+  const cacheKey = new Request(`https://meteoron.internal/api-cache/${encodeURIComponent(key)}?v=4`); // raise v when a result gains or loses fields
   if (cache && !(m && m.expires > Date.now())) {
     try {
       const hit = await cache.match(cacheKey);
       if (hit) {
         const body = await hit.text();
-        remember(key, { value: body }, 60);
+        remember(key, { value: body }, Math.min(60, (Number(hit.headers.get("X-Until")) - Date.now()) / 1000));
         return body;
       }
     } catch { /* recompute when the cache is unavailable */ }
@@ -262,8 +272,9 @@ async function cached(key, build, ctx, ttl) {
   return once(key, ttl, async () => {
     const body = JSON.stringify(await build());
     if (cache) {
+      const seconds = typeof ttl === "function" ? ttl() : ttl;
       const put = cache.put(cacheKey, new Response(body, {
-        headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${ttl}` },
+        headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${seconds}`, "X-Until": String(Date.now() + seconds * 1000) },
       })).catch(() => {});
       if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
     }
@@ -449,22 +460,50 @@ export function townWarnings(alerts) {
   return out;
 }
 
-/** Automatic stations (O-A0001-001) plus staffed stations (O-A0003-001, which add max 10-min mean wind and gust); automatic only if the staffed request fails */
+/**
+ * Every station once: those that report every 10 minutes (O-A0003-001, staffed ones among them, which add max 10-min mean wind and gust), then the
+ * hourly ones (O-A0001-001). One of the two is enough. The rain gauges (O-A0002-001) only bring weather words up to date; without them the words stay CWA's.
+ */
 async function fetchStations(env, ctx) {
-  const [auto, manned] = await Promise.allSettled([
+  const [auto, live, gauges] = await Promise.allSettled([
     cwaFetch(env, ctx, "O-A0001-001", OBS_PARAMS, 300),
-    cwaFetch(env, ctx, "O-A0003-001", OBS_PARAMS, 300),
+    cwaFetch(env, ctx, "O-A0003-001", OBS_PARAMS, LIVE_TTL),
+    cwaFetch(env, ctx, "O-A0002-001", GAUGE_PARAMS, LIVE_TTL),
   ]);
-  if (auto.status !== "fulfilled" && manned.status !== "fulfilled") throw auto.reason;
+  if (auto.status !== "fulfilled" && live.status !== "fulfilled") throw auto.reason;
+  if (gauges.status !== "fulfilled") logFailure("stations:gauges", gauges.reason);
+  const rain = new Map(gauges.status === "fulfilled" ? parseGauges(gauges.value).map((g) => [g.id, g]) : []);
   const seen = new Set(), out = [];
-  for (const r of [manned, auto]) {
+  for (const r of [live, auto]) {
     if (r.status !== "fulfilled") continue;
     for (const s of parseStations(r.value)) {
       if (s.lat == null || s.lon == null || seen.has(s.station_id)) continue;
-      seen.add(s.station_id); out.push(s);
+      seen.add(s.station_id);
+      out.push(r === live ? { ...s, guess: guessWeather(s, rain.get(s.station_id)) } : s);
     }
   }
   return out;
+}
+
+const GUESS_MAX_MS = 30 * 60000; // how much newer than the word a gauge may be, and how old
+
+/**
+ * The weather word that CWA will write next for a station that reports every 10 minutes, as far as the station's own gauge tells it.
+ *
+ * CWA's word is the sky (晴, 多雲 or 陰), then 有雨 exactly when the station's gauge caught rain in the 10 minutes before (seen on CWA's files of
+ * 2026-12-29). The gauges are published about 5 minutes before the words, so 有雨 is known earlier; the sky stays that of the latest word.
+ *
+ * Returns { weather, time, mm }: the word, and the time and amount of the gauge. Null when CWA's word stands as written: the gauge has nothing
+ * newer or no reading, says the same, or one of the two is old; the station is staffed (46...), where the rule does not hold; or the word holds
+ * something that a gauge cannot tell, such as thunder.
+ */
+export function guessWeather(station, gauge, now = Date.now()) {
+  const [, sky, more] = /^(晴|多雲|陰)(有雨|有靄|有霧|有霾)?$/.exec(station.weather || "") || [];
+  if (!sky || !gauge || gauge.mm == null || String(station.station_id).startsWith("46")) return null;
+  const at = Date.parse(gauge.time), ahead = at - Date.parse(station.obs_time);
+  if (!(ahead > 0 && ahead <= GUESS_MAX_MS && now - at <= GUESS_MAX_MS)) return null;
+  const weather = gauge.mm > 0 ? `${sky}有雨` : more === "有雨" ? sky : station.weather;
+  return weather === station.weather ? null : { weather, time: gauge.time, mm: gauge.mm };
 }
 
 const stationList = (env, ctx) => once("stations", STATIONS_TTL, () => fetchStations(env, ctx), ctx);
@@ -475,10 +514,10 @@ function windOf(s, kind) {
     : (s.max10_wind_ms != null ? { ms: s.max10_wind_ms, wd: s.max10_direction_deg, t: s.max10_time } : null);
 }
 
-/** One station's own readings, in the short field names the page uses; null when missing */
+/** One station's own readings, in the short field names the page uses; null when missing. wx is the word to show; guess is there only when it is not CWA's own: { wx: CWA's word, t, mm: the gauge that changed it } */
 const shapeStation = (s) => ({
   st: s.station_name, id: s.station_id, county: s.county, tw: s.township,
-  wx: s.weather || null, t: s.air_temperature_c, rh: s.relative_humidity_pct,
+  wx: s.guess?.weather || s.weather || null, ...(s.guess && { guess: { wx: s.weather, t: s.guess.time, mm: s.guess.mm } }), t: s.air_temperature_c, rh: s.relative_humidity_pct,
   ws: s.wind_speed_ms, wd: s.wind_direction_deg, p: s.air_pressure_hpa,
   rain: s.precipitation_today_mm, hi: s.daily_high_c, lo: s.daily_low_c,
   hiT: s.daily_high_time, loT: s.daily_low_time,
