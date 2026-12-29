@@ -1604,7 +1604,9 @@ test("research page: after midnight the rest of the night has a column of its ow
   p.$("labNext").click();
   assert.equal(p.$("labCap").textContent, "12/24（四）白天", "one step further is the day");
   tapLab(p, 2, 0, X[0]);
-  assert.equal(p.$("labCap").textContent, "12/24（四）凌晨");
+  assert.equal(p.$("labCap").textContent, "12/24（四）凌晨", "not a whole day");
+  p.$("labNext").click();
+  assert.equal(p.$("labCap").textContent, "12/24（四）整天");
   assert.deepEqual(p.errors, []);
   p.close();
 });
@@ -1678,21 +1680,25 @@ test("research page: a capsule per day from its lowest to its highest temperatur
   p.close();
 });
 
-test("research page: a tap on a temperature chart marks the day in every chart; half a day further its figures stay", async () => {
+test("research page: a tap on a temperature chart marks the whole day; the charts by 12 hours mark its first half, and go on by halves once they are tapped", async () => {
   const p = await openTemps([Array.from({ length: 14 }, (_, i) => [10 + i % 3, 15 + i]), Array(14).fill([12, 20])]), X = dayX(p), cap = () => p.$("labCap").textContent;
   const mark = (i) => { const b = labRows(p, i)[0].querySelector(".lsel"); return [+b.getAttribute("x"), +b.getAttribute("width")]; };
   assert.deepEqual(labFigures(p, 2), [["28", "10"], ["20", "12"]]);
   tapLab(p, 2, 1, X[2]);
-  assert.equal(cap(), "12/26（六）白天");
+  assert.equal(cap(), "12/26（六）整天");
   assert.deepEqual([labFigures(p, 2), labSay(p, 2)], [[["20", "11"], ["20", "12"]], ["後天 11–20°C", "後天 12–20°C"]]);
   assert.ok(Math.abs(mark(2)[0] + mark(2)[1] / 2 - X[2]) < .11, "the column of the day");
   const wind = mark(0);
   assert.ok(wind[1] > 0 && wind[1] < mark(2)[1]);
+  assert.ok(Math.abs(wind[0] + wind[1] - X[2]) < .11, "the first half of it");
   p.$("labNext").click();
-  assert.deepEqual([cap(), labFigures(p, 2)], ["12/26（六）晚上", [["20", "11"], ["20", "12"]]]);
-  assert.ok(mark(0)[0] > wind[0], "the charts by 12 hours move on");
-  tapLab(p, 2, 0, X[3]);
-  assert.equal(cap(), "12/27（日）白天");
+  assert.deepEqual([cap(), labFigures(p, 2)[0]], ["12/27（日）整天", ["22", "10"]], "the buttons go by day");
+  assert.ok(Math.abs(mark(0)[0] - wind[0] - (X[3] - X[2])) < .11, "to the same half in the charts by 12 hours");
+  p.$("labPrev").click();
+  tapLab(p, 0, 0, X[2] + 5);
+  assert.deepEqual([cap(), labFigures(p, 2)], ["12/26（六）晚上", [["20", "11"], ["20", "12"]]], "half a day further the figures of the day stay");
+  p.$("labNext").click();
+  assert.equal(cap(), "12/27（日）白天", "and the buttons go by halves");
   p.$("labNext").click();
   tapLab(p, 2, 0, X[3]);
   assert.match(cap(), /更新$/, "a second tap on the day lets go, whichever half is marked");
@@ -1701,6 +1707,63 @@ test("research page: a tap on a temperature chart marks the day in every chart; 
   assert.deepEqual([cap(), labSay(p, 2)[0]], ["12/30（三）晚上", "週三 10–28°C"], "a tap on the wind marks the day of that night");
   assert.deepEqual(p.errors, []);
   p.close();
+});
+
+test("research page: the row at the top names the period or the whole day, whichever the block in view shows, and its buttons go by the same", async () => {
+  const p = await openTemps([Array.from({ length: 13 }, (_, i) => [10, 15 + i])]), X = dayX(p), top = () => [p.$("labCap").textContent, p.$("labPrev").getAttribute("aria-label"), p.$("labNext").getAttribute("aria-label")];
+  // The blocks are 300, 320 and 400 px high, the first one below the row at the top (48 px) until the page is scrolled; the middle of the screen is at 398 px
+  let y = 0; const tops = [48, 348, 668, 1068];
+  p.w.innerHeight = 748;
+  p.w.Element.prototype.getBoundingClientRect = function () { const i = [...p.$("labBox").children].indexOf(this), [a, b] = this.id === "labBar" ? [0, 48] : i < 0 ? [0, 0] : [tops[i] - y, tops[i+1] - y]; return { left: 0, right: 0, width: 0, top: a, bottom: b, height: b - a }; };
+  const scroll = (to) => new Promise((done) => { y = to; p.w.dispatchEvent(new p.w.Event("scroll")); p.w.requestAnimationFrame(() => done()); });
+  const halves = ["上一個時段", "下一個時段"], days = ["前一天", "後一天"];
+  p.$("labNext").click(); p.$("labNext").click();
+  assert.deepEqual(top(), ["12/24（四）晚上", ...halves]);
+  await scroll(300);
+  assert.deepEqual(top(), ["12/24（四）整天", ...days], "temperatures in the middle of the screen");
+  await scroll(0);
+  assert.deepEqual(top(), ["12/24（四）晚上", ...halves], "scrolling alone does not change what is marked");
+  await scroll(300);
+  p.$("labNext").click();
+  assert.equal(top()[0], "12/25（五）整天");
+  await scroll(0);
+  assert.equal(top()[0], "12/25（五）白天", "another day begins with its first half");
+  // The last day has no night in this forecast
+  await scroll(300);
+  for (let i = 0; i < 4; i++) p.$("labNext").click();
+  assert.deepEqual([top()[0], p.$("labNext").disabled], ["12/29（二）整天", false]);
+  p.$("labNext").click();
+  assert.deepEqual([top()[0], p.$("labNext").disabled, labSay(p, 2)], ["12/30（三）白天", true, ["週三 10–27°C"]], "a day with one half only is named after it");
+  // A touch chooses its block, until less than half of that is in view
+  await scroll(200);
+  assert.equal(top()[1], halves[0], "the rain is in the middle");
+  tapLab(p, 2, 0, X[1]);
+  await scroll(190);
+  assert.equal(top()[0], "12/25（五）整天");
+  await scroll(100);
+  assert.equal(top()[0], "12/25（五）白天");
+  // The next hour has no periods: the block nearest to the middle
+  await scroll(150);
+  showRain(p, "hour");
+  assert.deepEqual(top(), ["12/25（五）整天", ...days]);
+  await scroll(20);
+  assert.deepEqual(top(), ["12/25（五）白天", ...halves]);
+  tapLab(p, 0, 0, X[1] - 5);
+  assert.match(top()[0], /更新$/);
+  await scroll(300);
+  assert.match(top()[0], /更新$/, "nothing is marked");
+  p.$("labNext").click();
+  assert.deepEqual([top()[0], p.$("labPrev").disabled], ["12/24（四）整天", true]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+  // By the evening today has its night only
+  const q = await openTemps([Array(14).fill([12, 20])], { now: () => tpe("2026-12-24T18:10") });
+  tapLab(q, 2, 0, X[0]);
+  assert.equal(q.$("labCap").textContent, "12/24（四）晚上");
+  q.$("labNext").click();
+  assert.equal(q.$("labCap").textContent, "12/25（五）整天");
+  assert.deepEqual(q.errors, []);
+  q.close();
 });
 
 test("research page: days without a temperature are hatched, and one value alone is a dot with its own figure", async () => {
