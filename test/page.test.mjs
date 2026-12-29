@@ -1343,23 +1343,26 @@ test("research page: opened by its own address, it loads only what it shows; the
 /** The view that is shown, and the links at its end as [words, whether it is the page shown] */
 const shownView = (p) => ["vMain", "vLab", "vSources", "vPrivacy"].filter((id) => !p.$(id).hidden).join();
 const footLinks = (p) => { const f = p.w.document.querySelector("footer"); assert.equal(f.closest("[hidden]"), null); return [...f.children].map((a) => [a.textContent, a.getAttribute("aria-current") === "page"]); };
+const ISSUES = "https://github.com/mjay-atm/meteoron/issues";
 const foot = (p, view) => p.w.document.querySelector(`footer [data-go="${view}"]`).click();
 const backButton = (p) => p.w.document.querySelector(".doc:not([hidden]) .back");
 /** The browser's Back, by itself or from the page's button */
 const goBack = async (p, press = () => p.w.history.back()) => { const was = p.w.location.href; press(); await p.until(() => p.w.location.href !== was); };
 
-test("sources and privacy: every page ends with the two links; the way back leads to the page they were opened from, where it was", async () => {
+test("sources and privacy: every page ends with the links to them and to the issues; the way back leads to the page they were opened from, where it was", async () => {
   const p = openPage({ local: { ...LAB_PICKS, wxPick: { c: "桃園市", town: "中壢區" } }, now: () => LAB_NOW, answer: labAnswer(both) });
   const scrolls = []; p.w.scrollTo = (...a) => scrolls.push(a);
   await p.until(() => p.$("obT").textContent !== "—");
-  const plain = [["資料來源", false], ["隱私政策", false]];
+  const plain = [["資料來源", false], ["隱私政策", false], ["問題回報", false]];
   assert.deepEqual(footLinks(p), plain);
+  // Reports go to a tab of their own, so the page with the problem stays open; the policy names the same place
+  for (const a of [p.w.document.querySelector("footer a:last-child"), p.w.document.querySelector(`#vPrivacy a[href="${ISSUES}"]`)]) assert.deepEqual([a.href, a.target, a.rel], [ISSUES, "_blank", "noopener"]);
   p.$("goObs").click();
   assert.deepEqual(footLinks(p), plain);
   Object.defineProperty(p.w, "scrollY", { value: 640, configurable: true });
   foot(p, "privacy");
   assert.deepEqual([shownView(p), p.w.location.href, p.w.document.title, backButton(p).textContent], ["vPrivacy", `${base}/privacy`, "隱私政策 · metéōron", "‹ 返回"]);
-  assert.deepEqual(footLinks(p), [["資料來源", false], ["隱私政策", true]]);
+  assert.deepEqual(footLinks(p), [["資料來源", false], ["隱私政策", true], ["問題回報", false]]);
   assertNotice(p, "privacy policy");
   foot(p, "sources");
   assert.deepEqual([shownView(p), p.w.location.href, p.w.document.title], ["vSources", `${base}/sources`, "資料來源 · metéōron"]);
