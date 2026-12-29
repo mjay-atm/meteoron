@@ -1,7 +1,7 @@
 // Page start-up tests: load public/index.html in jsdom against the Worker with mocked CWA data
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { JSDOM, VirtualConsole } from "jsdom";
 import worker from "../src/index.js";
@@ -1330,19 +1330,102 @@ test("research page: opened by its own address, it loads only what it shows; the
   assert.equal(p.w.location.href, `${base}/lab`);
   assert.deepEqual([p.$("vLab").hidden, p.$("vMain").hidden], [false, true]);
   assert.match(p.w.document.title, /研究/);
-  assert.deepEqual([p.$("srcBar").hidden, p.$("tip-src").hidden], [false, true]);
-  p.$("srcTip").click();
-  assert.deepEqual([p.$("tip-src").hidden, p.$("srcTip").getAttribute("aria-expanded")], [false, "true"]);
-  p.$("srcTip").click();
   assert.deepEqual(p.requests.filter((u) => u.includes("/api/")).sort(), [`${base}/api/radar`,
     `${base}/api/rain?county=宜蘭縣&week=1`, `${base}/api/rain?county=桃園市&week=1`, `${base}/api/towns?county=宜蘭縣`, `${base}/api/towns?county=桃園市`]);
   p.$("labHome").click();
   await p.until(() => p.towns().length === TAOYUAN.length);
   assert.equal(p.w.location.href, `${base}/`);
   assert.deepEqual([p.$("vLab").hidden, p.$("vMain").hidden, p.$("vHome").hidden], [true, false, false]);
-  assert.deepEqual([p.$("srcBar").hidden, p.$("tip-src").hidden], [true, false], "the other pages show the sources in full");
   assert.deepEqual(p.errors, []);
   p.close();
+});
+
+/** The view that is shown, and the links at its end as [words, whether it is the page shown] */
+const shownView = (p) => ["vMain", "vLab", "vSources", "vPrivacy"].filter((id) => !p.$(id).hidden).join();
+const footLinks = (p) => { const f = p.w.document.querySelector("footer"); assert.equal(f.closest("[hidden]"), null); return [...f.children].map((a) => [a.textContent, a.getAttribute("aria-current") === "page"]); };
+const ISSUES = "https://github.com/mjay-atm/meteoron/issues";
+const foot = (p, view) => p.w.document.querySelector(`footer [data-go="${view}"]`).click();
+const backButton = (p) => p.w.document.querySelector(".doc:not([hidden]) .back");
+/** The browser's Back, by itself or from the page's button */
+const goBack = async (p, press = () => p.w.history.back()) => { const was = p.w.location.href; press(); await p.until(() => p.w.location.href !== was); };
+
+test("sources and privacy: every page ends with the links to them and to the issues; the way back leads to the page they were opened from, where it was", async () => {
+  const p = openPage({ local: { ...LAB_PICKS, wxPick: { c: "桃園市", town: "中壢區" } }, now: () => LAB_NOW, answer: labAnswer(both) });
+  const scrolls = []; p.w.scrollTo = (...a) => scrolls.push(a);
+  await p.until(() => p.$("obT").textContent !== "—");
+  const plain = [["資料來源", false], ["隱私政策", false], ["問題回報", false]];
+  assert.deepEqual(footLinks(p), plain);
+  // Reports go to a tab of their own, so the page with the problem stays open; the policy names the same place
+  for (const a of [p.w.document.querySelector("footer a:last-child"), p.w.document.querySelector(`#vPrivacy a[href="${ISSUES}"]`)]) assert.deepEqual([a.href, a.target, a.rel], [ISSUES, "_blank", "noopener"]);
+  p.$("goObs").click();
+  assert.deepEqual(footLinks(p), plain);
+  Object.defineProperty(p.w, "scrollY", { value: 640, configurable: true });
+  foot(p, "privacy");
+  assert.deepEqual([shownView(p), p.w.location.href, p.w.document.title, backButton(p).textContent], ["vPrivacy", `${base}/privacy`, "隱私政策 · metéōron", "‹ 返回"]);
+  assert.deepEqual(footLinks(p), [["資料來源", false], ["隱私政策", true], ["問題回報", false]]);
+  assertNotice(p, "privacy policy");
+  foot(p, "sources");
+  assert.deepEqual([shownView(p), p.w.location.href, p.w.document.title], ["vSources", `${base}/sources`, "資料來源 · metéōron"]);
+  assertNotice(p, "data sources");
+  await goBack(p, () => backButton(p).click());
+  assert.equal(shownView(p), "vPrivacy");
+  scrolls.length = 0;
+  await goBack(p, () => backButton(p).click());
+  assert.deepEqual([shownView(p), p.w.location.href, p.w.document.title, p.$("vDetail").hidden, p.$("pObs").hidden, scrolls], ["vMain", `${base}/`, "metéōron", false, false, [[0, 640]]]);
+  p.$("toHome").click();
+  p.$("goLab").click();
+  await labReady(p);
+  assert.deepEqual(footLinks(p), plain);
+  foot(p, "sources");
+  await goBack(p);
+  assert.deepEqual([shownView(p), p.w.location.href], ["vLab", `${base}/lab`]);
+  await goBack(p);
+  assert.deepEqual([shownView(p), p.$("vHome").hidden], ["vMain", false]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("sources and privacy: opened by their own address, they ask for no data and no position; the entry page comes on request", async () => {
+  for (const [path, view] of [["privacy/?v=abc", "vPrivacy"], ["sources", "vSources"]]) {
+    const p = openPage({ path, pos: [24.965, 121.225], version: { page: "a", served: "a" } });
+    await p.settle();
+    assert.deepEqual([shownView(p), p.w.location.href, backButton(p).textContent], [view, `${base}/${path.split("/")[0]}`, "‹ 入口"]);
+    assert.deepEqual(p.requests.map((u) => new URL(u).pathname), ["/version.json"]);
+    backButton(p).click();
+    await p.until(() => p.$("town").value === "中壢區");
+    assert.deepEqual([shownView(p), p.w.location.href], ["vMain", `${base}/`]);
+    assert.deepEqual(p.errors, []);
+    p.close();
+  }
+});
+
+test("sources: the page lists exactly the datasets that the Worker reads for it", () => {
+  const read = new Set();
+  for (const f of readdirSync(new URL("../src/", import.meta.url))) {
+    if (f === "mcp.js") continue;      // the connector, not the page
+    for (const [id] of readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8").matchAll(/\b[A-Z]-[A-Z]\d{4}(-\d{3})?\b/g)) if (/-\d{3}$/.test(id) || id.startsWith("M-")) read.add(id);
+  }
+  const doc = new JSDOM(html.replace(/<script>[^]*<\/script>/, "<script></script>"), { url: base, virtualConsole: new VirtualConsole(), beforeParse() {} }).window.document;
+  const listed = new Set();
+  // "F-C0035-015、-017" are two codes; "F-C0041-001 到 -008" are all from the one to the other
+  for (const [, id, rest] of doc.getElementById("vSources").textContent.matchAll(/([A-Z]-[A-Z]\d{4}(?:-\d{3})?)((?:(?:、| 到 )-\d{3})*)/g)) {
+    listed.add(id);
+    for (const [, by, n] of rest.matchAll(/(、| 到 )-(\d{3})/g)) for (let i = by === "、" ? +n : +id.slice(-3); i <= +n; i++) listed.add(id.slice(0, -3) + String(i).padStart(3, "0"));
+  }
+  // The townships' forecasts have every second number: 001 and 003 are the first county's, 005 and 007 the next one's
+  const skipped = [...listed].filter((id) => /^F-D0047-0\d[02468]$/.test(id));
+  assert.deepEqual([...listed].filter((id) => !skipped.includes(id)).sort(), [...read].sort());
+  assert.match(doc.getElementById("vSources").textContent, /AHI-L2-FLDK-ISatSS/);
+});
+
+test("privacy: the policy names all that the page stores on the device, and every other host that it loads from", () => {
+  const doc = new JSDOM(html.replace(/<script>[^]*<\/script>/, "<script></script>"), { url: base, virtualConsole: new VirtualConsole(), beforeParse() {} }).window.document, policy = doc.getElementById("vPrivacy");
+  const keys = [...policy.querySelectorAll("[data-key]")].flatMap((x) => x.dataset.key.split(" "));
+  const script = html.slice(html.indexOf("<script>")), used = new Set([...script.matchAll(/['"`](wx[A-Z]\w*)/g)].map((m) => m[1]));
+  assert.deepEqual(keys.sort(), [...used].sort());
+  assert.doesNotMatch(script, /document\.cookie|indexedDB/);
+  assert.deepEqual([...new Set([...doc.head.querySelectorAll("link")].map((x) => new URL(x.href).host))], ["fonts.googleapis.com", "fonts.gstatic.com"]);
+  assert.match(policy.textContent, /Google Fonts/);
 });
 
 test("research page: from the entry page, with any number of townships from any county, which are kept", async () => {
@@ -2334,7 +2417,6 @@ test("true colour: at night it stays chosen, and what red means stands behind th
   cloudPress(p, "全臺"); cloudPress(p, "真實色");
   await p.until(() => cloudCap(p) === "18:20 觀測 約 20 分鐘前 / 全臺");
   assert.match(p.$("tip-cloud").textContent, /晚上沒有陽光，改畫 10\.4 微米紅外線.*夜間的紅色可能是低雲或霧/s);
-  assert.match(p.$("tip-src").textContent, /白天用頻道 1 到 4，夜間用 7 和 13/);
   assert.deepEqual([cloudOn(p), cloudSource(p), p.$("cloudMap").className, p.$("cloudLeg").textContent], [["全臺", "真實色"], "來源：NOAA、日本氣象廳", "", ""]);
   // The highest bits do not change the colours: grey in the west, red in the east
   const at = cloudColour(p, 270);

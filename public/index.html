@@ -31,7 +31,7 @@ select option{color:var(--ink);background:var(--card)}
 /* Panes reach further out than text and buttons, as do the warnings */
 .card,.pane,.sum,.mapbox,.warn,.tipX,#labMore{margin:0 -8px 8px;border-radius:12px}
 /* Heading of a section: a band from edge to edge */
-.lh,#vDetail h2{min-height:40px;margin:18px -16px 8px;padding:0 16px;border-top:1px solid rgba(214,234,255,.42);border-bottom:1px solid rgba(214,234,255,.1);background:var(--band)}
+.lh,#vDetail h2,.doc h2{min-height:40px;margin:18px -16px 8px;padding:0 16px;border-top:1px solid rgba(214,234,255,.42);border-bottom:1px solid rgba(214,234,255,.1);background:var(--band)}
 .bar{--pl:12px;--pr:22px;display:flex;gap:8px;align-items:center;margin-bottom:10px}
 .bar select,.bar .btn{height:44px;border-radius:12px;border:1px solid var(--ctl-line);background:var(--ctl);padding:0 12px;font-size:16px}
 /* appearance:none because iOS Safari sets its own min-height and padding on natively drawn selects. Below 16px text it would zoom in on focus. */
@@ -386,12 +386,26 @@ h2 small{font-size:13px;color:#d0dde9;font-weight:500}
 .byday .tl{fill:none;stroke:var(--soft);stroke-width:1.5;stroke-opacity:.7;stroke-linejoin:round}
 .byday .fill{fill-opacity:.3}
 .lr text.t{font-size:13px;font-weight:700;fill:#fff}
-#srcBar{display:flex;align-items:center}
 .pick{font-size:14px;margin:8px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .pick svg{width:22px;height:22px}
 .pick b{margin-right:6px}
-footer{margin-top:22px;border-top:1px solid var(--line);padding-top:14px;color:var(--soft);font-size:13px}
-footer p{margin:0 0 6px}
+/* The pages 資料來源 and 隱私政策: a heading, then a pane with a list. An entry has its name, a code or a provider at the right where there is room, and a line about it. */
+.doc .card{font-size:14px;color:var(--soft)}
+.doc b{color:var(--ink)}
+.doc li b{font-size:16px}
+.doc p{margin:0}
+.doc p+p,.doc ul+p{margin-top:8px}
+.doc ul{list-style:none;margin:0;padding:0}
+.doc li{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.doc li:first-child{padding-top:0}
+.doc li:last-child{padding-bottom:0;border-bottom:0}
+.doc p+ul{margin-top:10px}
+.doc ul+p{padding-top:9px;border-top:1px solid var(--line)}
+.doc li span{color:#d0dde9;font-variant-numeric:tabular-nums}
+.doc li p{flex:0 0 100%}
+footer{display:flex;justify-content:center;gap:12px;margin-top:22px;border-top:1px solid var(--line);padding-top:6px;font-size:14px}
+footer a{display:flex;align-items:center;min-height:44px;padding:0 12px}
+footer a[aria-current]{color:var(--soft);text-decoration:none}
 .err{background:#3a1d1d;border:1px solid #7a3232;border-radius:12px;padding:10px 12px;font-size:14px;margin:0 0 10px}
 [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
@@ -439,7 +453,7 @@ body::before{display:none}
       <div class="big"><svg id="obIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div><div class="t" id="obT">—</div><div class="m" id="obM"></div></div></div>
       <div class="ft" id="obF"></div>
     </button>
-    <a class="card" id="goLab" href="lab">
+    <a class="card" id="goLab" href="lab" data-go="lab">
       <div class="hd"><b>研究</b><span>›</span></div>
       <div class="big"><svg viewBox="0 0 64 64" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8v48h48" stroke="#8fa3b5"/><path d="M16 26l11-9 11 10 15-13" stroke="#f0a35a"/><path d="M19 48V38M31 48V34M43 48v-6" stroke="#6fb7ef"/></svg><div class="m">自選全台行政區，一起比較未來一週的風勢、降雨和溫度</div></div>
       <div class="ft" id="labF"></div>
@@ -560,11 +574,92 @@ body::before{display:none}
     </div>
   </div>
 
-  <footer>
-    <p id="srcBar" hidden>資料來源：中央氣象署開放資料平臺<button class="tip" id="srcTip" type="button" data-tip="src" aria-label="資料來源和位置的說明" aria-expanded="false" aria-controls="tip-src"></button></p>
-    <div id="tip-src"><p>資料來源：中央氣象署開放資料平臺。縣市一週預報（F-D0047-091）、今明 36 小時預報（F-C0032-001）、鄉鎮三天與一週預報（F-D0047）、定量降水預報圖（F-C0035-015、-017、-023、-024）、未來 1 小時雷達降雨預報（F-B0046-001，搭配 O-B0045-001）、颱風警報期間 6 小時定量降水預報（F-C0041）、數值預報模式的雨量（3 公里區域模式 M-A0064、全球模式 M-A0060）、雷達整合回波（O-A0059-001）、向日葵九號頻道 13 亮溫（O-A0043-004）、氣象站觀測（O-A0001-001、O-A0003-001、雨量 O-A0002-001）、有人氣象站過去 30 天觀測（C-B0024-001）、天氣警特報（W-C0033-001 到 -006，含低溫特報和高溫資訊）、日出日沒（A-B0062-001）。鄉鎮界線：內政部鄉鎮市區界線（政府資料開放授權條款第 1 版），經 taiwan-atlas 轉檔後簡化。衛星雲圖的海岸線：Natural Earth（公眾領域），經 world-atlas 轉檔後簡化。衛星雲圖的亮溫也取自美國 NOAA 公開的向日葵九號資料（AHI-L2-FLDK-ISatSS，衛星屬於日本氣象廳），真實色全部取自這裡（白天用頻道 1 到 4，夜間用 7 和 13），都經本站處理，不是原始資料。</p>
-    <p>你的座標只在瀏覽器裡用來找你所在的縣市、鄉鎮和最近的測站，以及決定雷達回波圖和衛星雲圖的範圍，不會傳出去；找到或你選的縣市、鄉鎮和測站會送到本站的資料服務取得天氣資料，縣市和鄉鎮也會記在這台裝置上。</p></div>
-  </footer>
+  <!-- test/page.test.mjs compares the codes here with those that src/ reads -->
+  <div class="doc" id="vSources" hidden>
+    <div class="lhd"><button class="btn back" type="button">‹ 入口</button><h1>資料來源</h1></div>
+    <div class="card"><p>天氣資料來自中央氣象署的<a href="https://opendata.cwa.gov.tw/">氣象資料開放平臺</a>，衛星雲圖另外使用美國 NOAA 公開的資料。圖表都由本站整理、換算後重新繪製，不是原始資料。</p></div>
+    <h2>預報</h2>
+    <div class="card"><ul>
+        <li><b>鄉鎮三天與一週預報</b><span>F-D0047-001 到 -087</span><p>三天的每 3 小時一段，用在入口和預報頁；一週的每 12 小時一段，用在預報頁的地圖和研究頁。</p></li>
+        <li><b>縣市一週預報</b><span>F-D0047-091</span><p>用在入口和預報頁的天氣概況。</p></li>
+        <li><b>縣市今明 36 小時預報</b><span>F-C0032-001</span><p>一週預報沒有降雨機率時，用來補上。</p></li>
+        <li><b>日出日沒</b><span>A-B0062-001</span><p>用在觀測頁。</p></li>
+      </ul></div>
+    <h2>雨量預報</h2>
+    <div class="card"><ul>
+        <li><b>未來 1 小時雷達降雨預報</b><span>F-B0046-001</span><p>另外用過去 1 小時雨量（O-B0045-001）分辨沒有雨和沒有資料。</p></li>
+        <li><b>定量降水預報圖</b><span>F-C0035-015、-017、-023、-024</span><p>未來 48 小時，每 12 小時一段，由圖上的顏色讀出雨量分級。</p></li>
+        <li><b>颱風警報期間定量降水預報</b><span>F-C0041-001 到 -008</span><p>每 6 小時一段，只在陸上颱風警報期間發布。</p></li>
+        <li><b>區域模式（3 公里）</b><span>M-A0064</span><p>用在研究頁的一週雨量，是模式的計算結果。</p></li>
+        <li><b>全球模式（0.25 度）</b><span>M-A0060</span><p>用在研究頁的一週雨量，接在區域模式之後。</p></li>
+      </ul></div>
+    <h2>雷達和衛星</h2>
+    <div class="card"><ul>
+        <li><b>雷達整合回波</b><span>O-A0059-001</span><p>用在研究頁，每 10 分鐘一張，一格約 1.3 公里。</p></li>
+        <li><b>向日葵九號（NOAA）</b><span>AHI-L2-FLDK-ISatSS</span><p>研究頁的雲圖平常取自這裡：色調強化和紅外光用頻道 13；真實色白天用頻道 1 到 4，夜間用 7 和 13。衛星屬於日本氣象廳（JMA）。</p></li>
+        <li><b>向日葵九號頻道 13 亮溫</b><span>O-A0043-004</span><p>氣象署提供，NOAA 太久沒更新時改用。</p></li>
+      </ul></div>
+    <h2>觀測</h2>
+    <div class="card"><ul>
+        <li><b>氣象站觀測</b><span>O-A0001-001、O-A0003-001</span><p>用在現況和測站地圖。</p></li>
+        <li><b>雨量觀測</b><span>O-A0002-001</span><p>用在歷史圖的每小時雨量。</p></li>
+        <li><b>有人氣象站過去 30 天觀測</b><span>C-B0024-001</span><p>補上歷史圖缺少的時段。</p></li>
+      </ul><p>歷史圖用本站每小時存下的觀測繪製，沒有觀測的時段留空。</p></div>
+    <h2>警特報</h2>
+    <div class="card"><ul>
+        <li><b>各縣市的特報和原文</b><span>W-C0033-001、-002</span></li>
+        <li><b>豪（大）雨、陸上強風的鄉鎮燈號</b><span>W-C0033-003、-006</span></li>
+        <li><b>低溫特報、高溫資訊</b><span>W-C0033-004、-005</span></li>
+      </ul></div>
+    <h2>地圖</h2>
+    <div class="card"><ul>
+        <li><b>鄉鎮市區界線（TWD97經緯度）</b><span>內政部國土測繪中心</span><p>經 taiwan-atlas（2021.9.20 版）轉檔，再由本站簡化。</p></li>
+        <li><b>雲圖的海岸線</b><span>Natural Earth</span><p>公眾領域，經 world-atlas 轉檔，再由本站簡化。</p></li>
+      </ul></div>
+    <h2>授權</h2>
+    <div class="card"><ul>
+        <li><b>交通部中央氣象署、內政部國土測繪中心</b><p>資料名稱如上。此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。見<a href="https://data.gov.tw/license">政府資料開放授權條款第 1 版</a>。</p></li>
+        <li><b>日本氣象廳（JMA）、NOAA</b><p>向日葵九號的資料由 JMA 製作，<a href="https://registry.opendata.aws/noaa-himawari/">NOAA 公開提供</a>。本站和這兩個機關沒有關係，它們也沒有為本站背書。</p></li>
+      </ul></div>
+  </div>
+
+  <!-- What the page and src/ do with visitors' data: change it here when they change. data-key: the names in the browser's storage, which test/page.test.mjs compares with the script. -->
+  <div class="doc" id="vPrivacy" hidden>
+    <div class="lhd"><button class="btn back" type="button">‹ 入口</button><h1>隱私政策</h1></div>
+    <div class="card"><p>不用註冊或登入。本站的程式不設定 cookie，也沒有安裝流量分析、廣告或追蹤工具。</p></div>
+    <h2>你的位置</h2>
+    <div class="card"><p>瀏覽器會先問你要不要提供位置；不提供也能用選單選地點。</p><p>座標用來找你所在的縣市、鄉鎮和最近的測站，以及決定雷達回波圖和衛星雲圖的範圍。這些都在瀏覽器裡算，<b>本站不會儲存座標，也不會把它傳出去</b>。</p></div>
+    <h2>傳給資料服務的內容</h2>
+    <div class="card"><p>頁面向本站的資料服務取得天氣資料時，會傳出：</p><ul>
+        <li><b>地點</b><p>你選的或定位找到的縣市和鄉鎮、附近測站所在的縣市，以及觀測頁顯示的測站代碼。研究頁只傳縣市。</p></li>
+        <li><b>圖的時間和範圍</b><p>雷達回波圖的時間；衛星雲圖的時間、種類和範圍（東亞或臺灣）。</p></li>
+        <li><b>連線資訊</b><p>IP 位址和來源網站，每次連線都會附上。IP 位址用來限制每分鐘的查詢次數，只放在記憶體，不寫進資料庫。</p></li>
+      </ul></div>
+    <h2>資料服務保留的內容</h2>
+    <div class="card"><ul>
+        <li><b>天氣資料</b><p>依縣市、鄉鎮或測站存放，不記錄是誰查的。</p></li>
+        <li><b>最近一次有人看雲圖的時間</b><p>只有時間，用來決定要不要預先準備雲圖。</p></li>
+        <li><b>錯誤紀錄</b><p>讀取失敗時，程式會記下時間、原因和查詢的項目（可能有縣市、鄉鎮或測站代碼），不寫入 IP 位址。Cloudflare 最多保留 7 天。</p></li>
+      </ul></div>
+    <h2>存在你裝置上的內容</h2>
+    <div class="card"><ul>
+        <li data-key="wxPick"><b>上次選的縣市和鄉鎮</b><p>下次打開時沿用。</p></li>
+        <li data-key="wxLab"><b>研究頁選的行政區</b><p>下次打開時沿用。</p></li>
+        <li data-key="wxHist"><b>看過的鄉鎮預報</b><p>天氣和降雨機率，用來顯示今天已經過去的時段。</p></li>
+        <li data-key="wxResume wxReloadTo"><b>更新到新版時的暫存</b><p>當時的頁面、捲動位置和測站，關閉分頁後清除。</p></li>
+      </ul><p>要清除的話，在瀏覽器的設定裡刪除本站的網站資料。</p></div>
+    <h2>會連線的其他服務</h2>
+    <div class="card"><p>打開頁面時，瀏覽器會連到這些服務。對方會收到你的 IP 位址等連線資訊，並依自己的政策處理：</p><ul>
+        <li><b>GitHub</b><p>存放網頁和各縣市的界線檔，所以也會知道頁面讀了哪些縣市的界線。GitHub 說明會<a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages">為了安全記錄訪客的 IP 位址</a>。</p></li>
+        <li><b>Cloudflare</b><p>執行本站的資料服務，處理連線時會用到 IP 位址，見<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare 的隱私政策</a>。</p></li>
+        <li><b>Google Fonts</b><p>提供網頁字型。Google 說明不設定 cookie，也不用來建立個人檔案或投放目標式廣告，見<a href="https://fonts.google.com/faq#privacy">Google Fonts 的說明</a>。</p></li>
+      </ul><p>氣象署和 NOAA 的資料由資料服務讀取，瀏覽器不會直接連到它們。</p></div>
+    <h2>聯絡方式</h2>
+    <div class="card"><p>對這份政策有疑問，或要回報問題，請到<a href="https://github.com/mjay-atm/meteoron/issues" target="_blank" rel="noopener">本站的 GitHub Issues 頁</a>留言。</p><p>留言需要 GitHub 帳號，而且任何人都看得到，請不要寫個人資料。留言存在 GitHub，由 GitHub 依自己的政策處理。</p></div>
+    <p class="cap">最後更新：2026 年 12 月 29 日</p>
+  </div>
+
+  <footer><a href="sources" data-go="sources">資料來源</a><a href="privacy" data-go="privacy">隱私政策</a><a href="https://github.com/mjay-atm/meteoron/issues" target="_blank" rel="noopener">問題回報</a></footer>
 </div>
 <script>
 {
@@ -881,12 +976,18 @@ async function checkVersion(){
 }
 
 /* ---------- View switching ---------- */
-/* The research page has an address of its own, ending in /lab; the other views share the entry page's address */
-const atLab = () => /\/lab\/?$/.test(location.pathname);
-const ROOT = location.pathname.replace(/(lab\/?|[^/]*)$/, '');
+/* These pages have an address of their own, which ends in their name: { name: [title, element] }. The other views share the entry page's address. */
+const PAGES = { lab: ['研究', 'vLab'], sources: ['資料來源', 'vSources'], privacy: ['隱私政策', 'vPrivacy'] };
+const NAMES = Object.keys(PAGES).join('|');
+const pageOf = view => (PAGES[view] ? view : '');
+const atPage = () => (location.pathname.match(`/(${NAMES})/?$`) || [])[1] || '';
+const ROOT = location.pathname.replace(new RegExp(`((${NAMES})/?|[^/]*)$`), '');
 function go(view, tab){
-  const lab = view === 'lab';
-  if (lab !== (st.view === 'lab')) history.pushState(null, '', ROOT + (lab ? 'lab' : ''));
+  if (pageOf(view) !== pageOf(st.view)) {
+    /* Written down in the history: what is shown now, for the way back, and that there is a way back */
+    history.replaceState({ ...history.state, view: st.view, tab: st.tab, y: Math.round(window.scrollY) }, '');
+    history.pushState({ back: true }, '', ROOT + pageOf(view));
+  }
   show(view, tab); window.scrollTo({top:0});
 }
 function show(view, tab){
@@ -894,10 +995,21 @@ function show(view, tab){
   dropFailed();
   if (view === 'lab') openLab(); else if (!ovReady) start(); else render();
 }
-window.addEventListener('popstate', () => { if (atLab() !== (st.view === 'lab')) show(atLab() ? 'lab' : 'home'); });
+window.addEventListener('popstate', e => {
+  const page = atPage(), was = e.state || {};
+  if (page === pageOf(st.view)) return;
+  show(page || (was.view === 'detail' ? 'detail' : 'home'), was.tab);
+  if (was.y != null) window.scrollTo(0, was.y);
+});
+/* Links to pages of this site change the view; with a key held they open as links */
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[data-go]');
+  if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault(); go(a.dataset.go);
+});
+for (const b of document.querySelectorAll('.doc .back')) b.addEventListener('click', () => { if (history.state?.back) history.back(); else go('home'); });
 $('goFc').addEventListener('click', () => go('detail','fc'));
 $('goObs').addEventListener('click', () => go('detail','obs'));
-$('goLab').addEventListener('click', e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); go('lab'); });      // with a key held it opens as a link
 $('toHome').addEventListener('click', () => go('home'));
 $('labHome').addEventListener('click', () => go('home'));
 $('tabFc').addEventListener('click', () => go('detail','fc'));
@@ -1740,11 +1852,14 @@ $('warnHome').addEventListener('click', e => {
 });
 
 function render(){
-  const lab = st.view === 'lab';
-  $('vLab').hidden = !lab; $('vMain').hidden = lab;
-  document.title = lab ? '研究 · metéōron' : 'metéōron';
-  $('srcBar').hidden = !lab; $('tip-src').hidden = lab && !labTips.has('src');      // the other pages show the sources in full
-  if (lab) return drawLab();
+  const page = PAGES[st.view];
+  $('vMain').hidden = !!page;
+  for (const [view, [, id]] of Object.entries(PAGES)) $(id).hidden = view !== st.view;
+  document.title = page ? `${page[0]} · metéōron` : 'metéōron';
+  for (const a of document.querySelectorAll('footer a')) if (a.dataset.go === st.view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  for (const b of document.querySelectorAll('.doc .back')) b.textContent = history.state?.back ? '‹ 返回' : '‹ 入口';
+  if (st.view === 'lab') return drawLab();
+  if (page) return;
   $('labF').textContent = labList.length ? `已選 ${labList.length} 區：${labList.map(x => { const { c, n } = labName(x); return c + n; }).join('、')}` : '';
   fillSelects();
   $('vHome').hidden = st.view !== 'home'; $('seg').hidden = $('vDetail').hidden = st.view === 'home';
@@ -2026,7 +2141,7 @@ let labMore = false, labC = '', labShown = '';      // picker: open, its county,
 let labSel = null, labHeld = null;   // start of the marked period (ms); the one a mouse click holds while the pointer moves
 let labGeo = null;                   // what is drawn: { rows, T: its periods, X: period -> left edge of its column in px, days, scales }
 let labRain = 'week';                // what the rain section shows: hour, week or pop; not remembered
-const labTips = new Set();           // open info panels: echo, cloud, ws, rain, t, src; not remembered
+const labTips = new Set();           // open info panels: echo, cloud, ws, rain, t; not remembered
 const LAB = new Map();               // county -> { fc: /api/towns, rain: /api/rain with the week, fcErr, rainErr, at: when asked for, left: answers to come }
 let labOpened = false;
 function openLab(){
@@ -2377,8 +2492,8 @@ function labHead(C, rows, { cols }){
   return `<div class="lh"><h2>${C.n}${C.sub ? ` <small>${C.sub}</small>` : ''}</h2>${pick}${tip ? `<button class="tip" type="button" data-tip="${C.k}" aria-label="${C.n}圖的說明" aria-expanded="${open}" aria-controls="tip-${C.k}">${INFO_ICON}</button>` : ''}</div>`
     + (tip ? `<div class="tipX" id="tip-${C.k}"${open ? '' : ' hidden'}>${tip}</div>` : '') + note;
 }
-$('srcTip').innerHTML = $('echoTip').innerHTML = $('cloudTip').innerHTML = INFO_ICON;
-for (const id of ['labEcho', 'labCloud', 'labBox', 'srcBar']) $(id).addEventListener('click', e => {
+$('echoTip').innerHTML = $('cloudTip').innerHTML = INFO_ICON;
+for (const id of ['labEcho', 'labCloud', 'labBox']) $(id).addEventListener('click', e => {
   const b = e.target.closest('.tip'); if (!b) return;
   const x = $(b.getAttribute('aria-controls')), open = x.hidden;
   x.hidden = !open; b.setAttribute('aria-expanded', String(open));
@@ -2942,7 +3057,7 @@ if (saved && ORDER.includes(saved.c)) { st.c = saved.c; st.town = saved.town || 
 /* After an auto-reload for a new version: restore the previous view and tab, and skip geolocation to keep the chosen county and township */
 const resume = ss.get('wxResume');
 if (resume) { try { sessionStorage.removeItem('wxResume'); } catch(e) {} if (['home','detail'].includes(resume.view)) st.view = resume.view; if (['fc','obs'].includes(resume.tab)) st.tab = resume.tab; }
-if (atLab()) { st.view = 'lab'; history.replaceState(null, '', ROOT + 'lab'); }      // drops the ?v= of a version reload and a closing slash
+if (atPage()) { st.view = atPage(); history.replaceState(history.state, '', ROOT + st.view); }      // drops the ?v= of a version reload and a closing slash
 checkVersion();
 /* The entry, forecast and observation pages; opening /lab leaves this until one of them is shown */
 function start(){
@@ -2963,8 +3078,8 @@ ovReady.then(async () => {
 if (resume && saved) $('stat').textContent = '已更新到新版 · 沿用你選的地點';
 else locate();
 }
-if (st.view === 'lab') {
-  openLab();
+if (atPage()) {
+  if (st.view === 'lab') openLab(); else render();
   if (resume && resume.y) requestAnimationFrame(() => window.scrollTo(0, resume.y));
 } else start();
 }
