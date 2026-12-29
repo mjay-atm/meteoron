@@ -9,6 +9,7 @@
 用中央氣象署開放資料做的天氣頁面，和 Claude 的「CWA-MCP」連接器放在同一個 Cloudflare Worker 裡。
 
 - 每一頁最上方都有一行聲明：「資訊請以中央氣象署為準，本平台僅供參考」。它寫在頁面本身，資料還在載入或載入失敗時也看得到；往下捲會跟著內容離開畫面。
+- 每一頁最下方有兩個連結：「資料來源」（`/sources`）列出用到的每一種資料、用途和授權；「隱私政策」（`/privacy`）說明位置怎麼用、傳出和保留哪些內容、裝置上存了什麼，以及瀏覽器會連到哪些服務。兩頁都可以按左上角回到原來的頁面。
 - 每個區塊是半透明的玻璃，透出後面不動的深藍色漸層；地圖和警特報的底不透明，顏色才不會變。每份清單最該注意的數字放在白底上：風力最強（6 級以上）、雨量最多（10 mm 以上）、降雨機率最高（50% 以上），同樣高的都標；雷達回波的最大值在 40 dBZ 以上也標。沒有到這個程度就不標。裝置設定成減少透明度或提高對比時，全部改成不透明的底。
 - 打開頁面會詢問你的位置：預報取你所在的縣市和鄉鎮（依鄉鎮界線判斷），現況取離你最近的測站（在有氣溫觀測的測站裡挑，可能在隔壁鄉鎮或縣市）。用選單或地圖選地點時，現況取離那裡預報點最近的測站。選過的地點記在這台裝置上；位置只在瀏覽器裡比對，不會傳出去。
 - 入口頁列出所選縣市的警特報：颱風、豪（大）雨、陸上強風、濃霧、低溫特報和高溫資訊。平常只有標題（名稱、燈號、結束時間），按標題右邊的資訊鈕（或標題本身）展開氣象署的原文，再按一次收合。豪（大）雨、強風、低溫和高溫有逐鄉鎮的燈號：標題寫所選鄉鎮的燈號，圓點用同一個顏色；所選鄉鎮不在發布範圍的特報不顯示，沒選鄉鎮時整個縣市的都顯示；過了結束時間的特報也不顯示；展開後另外列出縣市內各燈號的鄉鎮。白色圓點表示沒有鄉鎮資料可用，這時縣市有特報就會顯示：颱風、濃霧，或氣象署的鄉鎮資料和目前這則特報不是同一次發布。
@@ -30,6 +31,7 @@
 | `https://mjay-atm.github.io/meteoron/` | 天氣頁面（GitHub Pages） |
 | `https://cwa-mcp.<你的名稱>.workers.dev/` | 同一個天氣頁面（Worker 直接提供） |
 | `…/lab` | 研究頁，接在上面兩個網址後面 |
+| `…/sources`、`…/privacy` | 資料來源和隱私政策，同樣接在後面 |
 | `/api/overview` | 全台各縣市預報、觀測、警特報（頁面用） |
 | `/api/town?county=桃園市&town=桃園區` | 鄉鎮逐三小時預報、附近測站、日出日沒（頁面用） |
 | `/api/towns?county=桃園市` | 縣市內各鄉鎮的一週逐 12 小時預報（各行政區地圖用） |
@@ -65,7 +67,7 @@ src/contours.js     把網格變成各級雨量的輪廓（雨量分布用）
 src/mcp.js          Claude 連接器（MCP）
 src/cwa.js          氣象署 API 用戶端與資料整理（兩邊共用）
 test/               用模擬資料的測試（npm test）
-scripts/build-pages.mjs        產生 GitHub Pages 版頁面和 /lab（加上 Worker 網址、版本號和安全政策）
+scripts/build-pages.mjs        產生 GitHub Pages 版頁面和 /lab、/sources、/privacy（加上 Worker 網址、版本號和安全政策）
 scripts/csp.mjs                計算頁面程式的雜湊，更新 public/_headers（npm run csp）
 scripts/build-geo.mjs          產生 public/geo/ 的界線檔（界線資料更新時才需要重跑）
 scripts/build-coast.mjs        產生 public/geo/coast.json（雲圖的範圍改變時才需要重跑）
@@ -219,6 +221,7 @@ NOAA 的檔案放在美國東岸。從東亞讀一張要 3 到 15 秒，八成�
 
 - 連接器每個請求最多 10 則訊息。
 - 頁面的安全政策只允許頁面自己的程式執行。改過 `public/index.html` 的程式後要執行 `npm run csp`，否則測試不會過。
+- 增減資料、裝置上存的內容、伺服器保留的內容或外部服務時，同時改 `public/index.html` 裡的資料來源和隱私政策。測試會核對資料代碼、裝置上存的項目和頁首載入的外部網址，其他的要自己核對。
 - Cloudflare 只記錄錯誤，不記錄請求網址和訪客 IP（`wrangler.toml` 的 `invocation_logs = false`）。
 
 想改用 Cloudflare 內建、跨機房的次數限制時，把 `wrangler.toml` 最下面 `[[ratelimits]]` 那幾行的 `#` 拿掉再推上來（先確認你的方案支援 Rate Limiting）。
@@ -289,6 +292,7 @@ npx wrangler dev         # 先跑測試再於本機執行；需要 .dev.vars 裡
 A weather page built on the Central Weather Administration (CWA) open data, served from the same Cloudflare Worker as Claude's CWA-MCP connector.
 
 - A one-line notice stands at the top of every page: 「資訊請以中央氣象署為準，本平台僅供參考」 (the CWA's information prevails; this site is for reference only). It is part of the page itself, so it shows while data loads or when loading fails, and it scrolls away with the content.
+- Every page ends with two links. 資料來源 (data sources, `/sources`) lists each dataset with its use and licence; 隱私政策 (privacy policy, `/privacy`) says how the position is used, what is sent and kept, what is stored on the device and which services the browser connects to. The button at the top left of both leads back to the page they were opened from.
 - Every section is a pane of translucent glass over a dark blue gradient that stays still behind it; maps and warnings have an opaque ground, so that their colours do not change. The figure to notice first in each list stands on a white label: the strongest wind (from level 6), the most rain (from 10 mm) and the highest chance of rain (from 50%), with all that tie; so does the strongest radar echo from 40 dBZ. Below that nothing is labelled. On a device set to reduce transparency or to increase contrast, every ground is opaque.
 - On open, the page asks for your location: forecasts are for the county and township you are in (by the township boundaries), current conditions come from the station nearest to you (among those reporting a temperature; it can be in a neighbouring township or county). For a place picked from the menus or a map, current conditions come from the station nearest to its forecast point. Your pick is remembered on this device; your position is only compared in the browser and never sent.
 - The entry page lists the county's warnings: typhoon, heavy rain, strong wind on land, dense fog, low temperature and high temperature. Each shows only its title (name, lamp colour, end time); the info button on the right, or the title itself, opens CWA's original text, and a second press closes it. Heavy rain, strong wind, low and high temperature have a lamp colour per township: the title gives the chosen township's, with the dot in the same colour. A warning that does not cover the chosen township is not shown; without a township, all of the county's are. Nor is one past its end time. The opened part also lists the county's townships by lamp colour. A white dot means that there is no township data, and the warning then shows for the whole county: typhoon, dense fog, or CWA's township data is not from the same issue as the warning.
@@ -310,6 +314,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 | `https://mjay-atm.github.io/meteoron/` | Weather page (GitHub Pages) |
 | `https://cwa-mcp.<your-subdomain>.workers.dev/` | Same page, served by the Worker |
 | `…/lab` | Research page, after either address above |
+| `…/sources`, `…/privacy` | Data sources and privacy policy, likewise |
 | `/api/overview` | Nationwide county forecasts, observations and warnings (for the page) |
 | `/api/town?county=桃園市&town=桃園區` | Township 3-hourly forecast, nearby stations, sunrise/sunset (for the page) |
 | `/api/towns?county=桃園市` | 12-hourly week forecast for every township in a county (for the map) |
@@ -345,7 +350,7 @@ src/contours.js     Turns a grid into outlines per rain class (for the distribut
 src/mcp.js          Claude connector (MCP)
 src/cwa.js          CWA API client and parsing (shared)
 test/               Tests with mocked data (npm test)
-scripts/build-pages.mjs        Builds the GitHub Pages site with /lab (adds the Worker URL, version and security policy)
+scripts/build-pages.mjs        Builds the GitHub Pages site with /lab, /sources and /privacy (adds the Worker URL, version and security policy)
 scripts/csp.mjs                Hashes the page script and updates public/_headers (npm run csp)
 scripts/build-geo.mjs          Builds public/geo/ (rerun only when boundary data changes)
 scripts/build-coast.mjs        Builds public/geo/coast.json (rerun only when the cloud picture's areas change)
@@ -499,6 +504,7 @@ Also:
 
 - The connector accepts at most 10 messages per request.
 - The page's security policy allows only its own script to run. After changing the script in `public/index.html`, run `npm run csp`, or the tests fail.
+- When a dataset, something stored on the device, something the server keeps or an outside service is added or removed, change the data sources and privacy policy in `public/index.html` with it. The tests compare the dataset codes, the items stored on the device and the outside addresses loaded by the page head; the rest has to be checked by hand.
 - Cloudflare logs errors only, not request URLs or visitor IPs (`invocation_logs = false` in `wrangler.toml`).
 
 To use Cloudflare's built-in rate limiter across data centres, uncomment the `[[ratelimits]]` lines at the end of `wrangler.toml` and push (check that your plan supports Rate Limiting first).

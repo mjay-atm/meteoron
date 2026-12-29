@@ -2,7 +2,7 @@
  * metéōron: CWA open-data weather page + MCP connector (Cloudflare Worker).
  *
  *   /                 Weather page (public/index.html, served by Workers Static Assets)
- *   /lab              The same file, which opens on its research page
+ *   /lab, /sources, /privacy  The same file, which opens on its research page, the data sources or the privacy policy
  *   /api/overview     Nationwide county forecasts, observations and warnings (for the page)
  *   /api/town         3-hourly forecast and nearby stations for one township (for the page)
  *   /api/towns        Week forecast for every township in a county (for the page's map)
@@ -45,7 +45,7 @@ export default {
 
     if (parts[0] === "api") return handleApi(request, env, ctx, url);
 
-    if (parts[0] === "lab" && parts.length === 1 && env.ASSETS) return env.ASSETS.fetch(new Request(new URL("/", url), request));
+    if (["lab", "sources", "privacy"].includes(parts[0]) && parts.length === 1 && env.ASSETS) return env.ASSETS.fetch(new Request(new URL("/", url), request));
 
     // Anything else goes to static assets (the page); 404 when no file matches.
     if (env.ASSETS) return env.ASSETS.fetch(request);
