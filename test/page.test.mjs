@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { JSDOM, VirtualConsole } from "jsdom";
 import worker from "../src/index.js";
-import { installMockCwa, samples, texts, townAlert, H, start3h, tIso } from "./fixtures.mjs";
+import { installMockCwa, samples, texts, townAlert, H, start3h, tIso, liveStation, gauges } from "./fixtures.mjs";
 import { _resetForTests } from "../src/api.js";
 import { AREAS, cut, gridPoint } from "../src/clouds.js";
 import { readEcho } from "../src/echo.js";
@@ -862,6 +862,90 @@ test("observation page: the caption says when station times differ and counts ga
     assert.deepEqual(p.errors, []);
     p.close();
   } finally { Object.assign(s, { ObsTime, WeatherElement }); }
+});
+
+/** Opens 屏東縣 with a station that reports every 10 minutes: its word is of `at` (ms), its gauge ten minutes newer. set(word, at, mm) changes what CWA has */
+async function openGauge(word, mm, f, more = {}) {
+  const { "O-A0003-001": live, "O-A0002-001": rain } = samples, at = Math.floor(Date.now() / 600e3) * 600e3 - 600e3;
+  const set = (w, t, v) => { samples["O-A0003-001"] = { success: "true", records: { Station: [...live.records.Station, liveStation(w, t)] } }; samples["O-A0002-001"] = gauges(["C2R170", at + 600e3, v]); _resetForTests(); };
+  try {
+    set(word, at, mm);
+    const p = openPage({ local: { wxPick: { c: "屏東縣", town: "" } }, ...more });
+    set(word, at, mm);
+    await p.until(() => p.$("obM").textContent.includes("屏東測站"));
+    await f(p, { at, hm: (ms) => tIso(ms).slice(11, 16), set });
+    assert.deepEqual(p.errors, []);
+    p.close();
+  } finally { samples["O-A0003-001"] = live; samples["O-A0002-001"] = rain; _resetForTests(); }
+}
+const drops = (el) => el.innerHTML.includes("#6fb7ef");      // the icon has rain
+
+test("weather word: a guess from the newer gauge is shown everywhere, with an info button that says what it is made of", async () => {
+  await openGauge("陰", "1.5", async (p, { at, hm }) => {
+    const note = `「陰有雨」是推測的：氣象署 ${hm(at)} 的描述是「陰」，但這個測站 ${hm(at + 600e3)} 的 10 分鐘雨量是 1.5 mm。其他觀測值都是 ${hm(at)} 的。`;
+    assert.equal(p.$("obM").textContent, `${hm(at)} 屏東測站 · 陰有雨`);
+    assert.ok(drops(p.$("obIcon")) && p.$("info").textContent.startsWith(`觀測的${note}\n`), "the entry card is a button, so its note stands in the panel at the top");
+    p.$("goFc").click();
+    assert.ok(!p.$("info").textContent.includes("推測"));
+    assert.deepEqual([p.$("nWx").textContent, drops(p.$("nIcon")), p.$("nTip").hidden, p.$("nGuess").hidden, p.$("nTip").getAttribute("aria-expanded")], ["陰有雨", true, false, true, "false"], "closed at first");
+    assert.match(p.$("nM").textContent, new RegExp(`^${hm(at)} 於`), "the other readings keep their time");
+    assert.match(p.$("nKv").textContent, /今日雨量0\.0 mm/);
+    p.$("nTip").click();
+    assert.deepEqual([p.$("nGuess").hidden, p.$("nGuess").textContent, p.$("nTip").getAttribute("aria-expanded")], [false, note, "true"]);
+    p.$("tabObs").click();
+    await p.until(() => p.$("oName").textContent === "屏東測站");
+    assert.deepEqual([p.$("oWx").textContent, drops(p.$("oIcon")), p.$("oTip").hidden, p.$("oGuess").textContent], ["陰有雨", true, false, note]);
+    assert.ok(drops(p.$("obsBody").querySelector('[data-c="屏東縣"] svg')));
+    p.$("oTip").click();
+    assert.ok(p.$("oGuess").hidden && p.$("nGuess").hidden);
+  });
+  await openGauge("多雲有雨", "0.0", async (p, { at, hm }) => {
+    p.$("goFc").click();
+    assert.deepEqual([p.$("nWx").textContent, drops(p.$("nIcon"))], ["多雲", false], "a dry gauge takes the rain away");
+    assert.match(p.$("nGuess").textContent, new RegExp(`^「多雲」是推測的：氣象署 ${hm(at)} 的描述是「多雲有雨」，但這個測站 ${hm(at + 600e3)} 的 10 分鐘雨量是 0\\.0 mm。`));
+  });
+  await openGauge("陰", "0.0", async (p) => {
+    p.$("goFc").click();
+    assert.deepEqual([p.$("nWx").textContent, p.$("nTip").hidden, p.$("nGuess").hidden, p.$("nGuess").textContent], ["陰", true, true, ""], "CWA's own word has no button");
+    assert.ok(!p.$("info").textContent.includes("推測"));
+  });
+});
+
+test("weather word: an answer that came later brings every copy of a station up to date", async () => {
+  await openGauge("陰", "0.0", async (p, { at, hm, set }) => {
+    assert.equal(p.$("obM").textContent, `${hm(at)} 屏東測站 · 陰`);
+    set("陰", at, "0.5");
+    p.$("goObs").click();
+    await p.until(() => p.$("oWx").textContent === "陰有雨");
+    assert.ok(drops(p.$("obsBody").querySelector('[data-c="屏東縣"] svg')), "the tile");
+    p.$("toHome").click();
+    assert.equal(p.$("obM").textContent, `${hm(at)} 屏東測站 · 陰有雨`);
+    // CWA's own word of the same minute ends the guess, everywhere
+    set("陰有雨", at + 600e3, "0.5");
+    p.$("again").click();
+    await p.until(() => p.$("obM").textContent === `${hm(at + 600e3)} 屏東測站 · 陰有雨`);
+    p.$("goFc").click();
+    assert.deepEqual([p.$("nTip").hidden, p.$("nGuess").textContent], [true, ""]);
+  });
+  await openGauge("陰", "0.5", async (p, { at, hm, set }) => {
+    p.$("infoBtn").click();
+    assert.match(p.$("info").textContent, /是推測的/);
+    set("陰有雨", at + 600e3, "0.5");
+    p.$("goObs").click();
+    await p.until(() => p.$("oTime").textContent === `${hm(at + 600e3)} 觀測`);
+    p.$("toHome").click();
+    assert.equal(p.$("obM").textContent, `${hm(at + 600e3)} 屏東測站 · 陰有雨`);
+    assert.ok(!p.$("info").textContent.includes("推測"), "the entry page's older answer is no guess any more either");
+  });
+});
+
+test("weather word: looked at again after 5 minutes, the page asks for new observations", async () => {
+  let late = 0;
+  await openGauge("陰", "0.0", async (p) => {
+    const asked = () => p.requests.filter((u) => u.endsWith("/api/overview")).length, look = async (ms) => { late = ms; p.w.document.dispatchEvent(new p.w.Event("visibilitychange")); await p.settle(); };
+    await look(4 * 60e3); assert.equal(asked(), 1);
+    await look(6 * 60e3); assert.equal(asked(), 2);
+  }, { now: () => Date.now() + late });
 });
 
 test("observation history: the line breaks at missing hours and nothing is filled in", async () => {

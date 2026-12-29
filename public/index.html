@@ -89,6 +89,11 @@ button.warnT{cursor:pointer}
 .now .t{font-size:64px;font-weight:300;line-height:1}
 .now .t small{font-size:.4em;vertical-align:top}
 .now .m{font-size:13px;color:var(--soft)}
+.now .wx{display:flex;align-items:center;justify-content:center}
+.now .wx .tip{margin:-10px -13px -10px -9px;padding:13px}
+.now .wx .tip svg,#oCard .now .wx .tip svg{width:18px;height:18px;margin:0}
+.pane>.cap{margin-left:8px;margin-right:8px}
+#info{white-space:pre-line}
 .toggle{display:flex;justify-content:center;margin:6px 0 14px}
 .toggle button{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--ctl-line);background:var(--ctl);border-radius:999px;min-height:36px;padding:0 16px;color:#b8e0fb;font-size:14px;cursor:pointer}
 /* One arrow for both states, turned over when open. It is centred in its box, so turning does not move it.
@@ -462,7 +467,8 @@ body::before{display:none}
 
   <div id="vDetail" hidden>
     <div id="pFc">
-      <div class="pane"><div class="now"><div class="ic"><svg id="nIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><span id="nWx"></span></div><div><div class="t" id="nT"></div><div class="m" id="nM"></div></div></div>
+      <div class="pane"><div class="now"><div class="ic"><svg id="nIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div class="wx"><span id="nWx"></span><button class="tip" id="nTip" type="button" aria-expanded="false" aria-controls="nGuess" hidden></button></div></div><div><div class="t" id="nT"></div><div class="m" id="nM"></div></div></div>
+      <p class="cap" id="nGuess" hidden></p>
       <div class="fold" id="nWrap"><div class="kv" id="nKv"></div></div>
       <div class="toggle wide"><button type="button" id="nTog" aria-expanded="false" aria-controls="nWrap"><span>展開</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4 6 8l4-4"/></svg></button></div></div>
 
@@ -507,7 +513,8 @@ body::before{display:none}
       <div class="card" id="oCard">
         <div class="hd"><b id="oName" style="font-size:18px">—</b><span id="oTime" style="font-size:13px"></span></div>
         <p class="cap" id="oSub" style="margin:2px 0 0"></p>
-        <div class="now"><div class="ic"><svg id="oIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><span id="oWx"></span></div><div class="t" id="oT"></div></div>
+        <div class="now"><div class="ic"><svg id="oIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div class="wx"><span id="oWx"></span><button class="tip" id="oTip" type="button" aria-expanded="false" aria-controls="oGuess" hidden></button></div></div><div class="t" id="oT"></div></div>
+        <p class="cap" id="oGuess" hidden></p>
         <div class="kv" id="oKv"></div>
         <hr>
         <div class="hh"><b>歷史觀測</b><div class="chips" id="hRange" role="group" aria-label="時間範圍"></div></div>
@@ -602,7 +609,7 @@ body::before{display:none}
     <h2>觀測</h2>
     <div class="card"><ul>
         <li><b>氣象站觀測</b><span>O-A0001-001、O-A0003-001</span><p>用在現況和測站地圖。</p></li>
-        <li><b>雨量觀測</b><span>O-A0002-001</span><p>用在歷史圖的每小時雨量。</p></li>
+        <li><b>雨量觀測</b><span>O-A0002-001</span><p>用在歷史圖的每小時雨量。每 10 分鐘更新的自動測站，雨量比天氣描述早幾分鐘公開，所以也用來推測現在有沒有雨。</p></li>
         <li><b>有人氣象站過去 30 天觀測</b><span>C-B0024-001</span><p>補上歷史圖缺少的時段。</p></li>
       </ul><p>歷史圖用本站每小時存下的觀測繪製，沒有觀測的時段留空。</p></div>
     <h2>警特報</h2>
@@ -946,10 +953,10 @@ $('again').addEventListener('click', () => { checkVersion(); refresh(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   checkVersion();
-  if (st.view === 'lab') { loadLab(); drawLab(); loadEcho(); loadClouds(); } else if (OV && oldData(loadedAt)) refresh();
+  if (st.view === 'lab') { loadLab(); drawLab(); loadEcho(); loadClouds(); } else if (OV && oldData(loadedAt, 5)) refresh();       // something new comes every 5 minutes or so: the gauges, then the weather words
 });
-/* Loaded more than 10 minutes ago or before midnight, so that 今天 and 明天 match the date */
-const oldData = at => Date.now() - at > 10*60e3 || dayDiff(new Date(at).toISOString()) !== 0;
+/* Loaded more than some minutes ago or before midnight, so that 今天 and 明天 match the date */
+const oldData = (at, minutes = 10) => Date.now() - at > minutes*60e3 || dayDiff(new Date(at).toISOString()) !== 0;
 window.addEventListener('pageshow', e => { if (e.persisted) checkVersion(); });
 
 /* ---------- Version check: read version.json bypassing caches; reload with the new ?v= if it differs ---------- */
@@ -1590,7 +1597,7 @@ function drawObs(){
   $('oName').textContent = `${cur.st}測站`; $('oTime').textContent = `${hm(cur.time)} 觀測`;
   const near = me && me.at ? { km: dist(me.at, [cur.lat, cur.lon]) } : nearestTo([cur], st.town);
   $('oSub').textContent = `${cur.county || c}${cur.tw || ''}` + (near ? ` · 離${me && me.at ? '你' : `${st.town || c}預報點`}約 ${near.km.toFixed(1)} 公里` : '');
-  $('oIcon').innerHTML = cur.wx ? icon(cur.wx, isNight(cur.time || nowIso())) : ''; $('oWx').textContent = cur.wx || '';
+  drawWx('o', cur);
   $('oT').innerHTML = `${fx(cur.t)}<small>°C</small>`;
   $('oKv').innerHTML = obsRows(cur);
   if (!SER.has(cur.id)) loadSeries(cur.id).then(() => { const now = curStation(); if (now && now.id === cur.id) drawHistory(); });
@@ -1804,6 +1811,32 @@ window.addEventListener('resize', () => {
   if ((w && Math.abs(w - oW) > 24) || Math.abs(h - hW) > 8) { hW = h; drawObs(); }
 });
 
+const INFO_ICON = $('infoBtn').innerHTML;
+/* A station's weather word is CWA's, or a guess (guess: CWA's word and the station's own newer 10-minute rain, which changed it; see src/api.js) */
+const guessTxt = o => o && o.guess ? `「${o.wx}」是推測的：氣象署 ${hm(o.time)} 的描述是「${o.guess.wx}」，但這個測站 ${hm(o.guess.t)} 的 10 分鐘雨量是 ${fx(o.guess.mm)} mm。其他觀測值都是 ${hm(o.time)} 的。` : '';
+let guessOpen = false;       // the note under the word; closed at first
+/* The word and its icon; a guess has an info button beside it, which opens the note. k: n on the forecast page, o on the observation page */
+function drawWx(k, o){
+  const wx = (o && o.wx) || '', note = guessTxt(o), b = $(k + 'Tip');
+  $(k + 'Icon').innerHTML = wx ? icon(wx, isNight(o.time || nowIso())) : ''; $(k + 'Wx').textContent = wx;
+  b.hidden = !note; b.setAttribute('aria-label', `「${wx}」是推測的，看說明`); b.setAttribute('aria-expanded', String(guessOpen));
+  $(k + 'Guess').hidden = !note || !guessOpen; $(k + 'Guess').textContent = note;
+}
+for (const id of ['nTip', 'oTip']) { $(id).innerHTML = INFO_ICON; $(id).addEventListener('click', () => { guessOpen = !guessOpen; drawWx('n', mainObs()); if (st.tab === 'obs') drawWx('o', curStation()); }); }
+/* The same station can be in several answers, asked for minutes apart: every copy gets its latest reading, so that no two places disagree */
+function alignStations(){
+  const answers = [{ fetched: OV.fetched, stations: Object.values(OV.counties).map(c => c.obs) }, ...TOWN.values(), ...[...STN.values()].map(m => m.d)].filter(d => d && d.stations);
+  const latest = new Map();
+  for (const d of answers.sort((a, b) => Date.parse(a.fetched) - Date.parse(b.fetched))) for (const s of d.stations) if (s) latest.set(s.id, s);
+  for (const s of [...answers.flatMap(d => d.stations), mySta]) {
+    const n = s && latest.get(s.id);
+    if (!n || n === s) continue;
+    const { km, lat, lon, ...reading } = n;      // the distance and the position belong to the answer
+    if (!n.guess) delete s.guess;
+    Object.assign(s, reading);
+  }
+}
+
 const placeName = () => st.c + (st.town || '');
 /* The one station behind the entry card and the current-conditions block */
 const mainObs = () => { const t = TD(); return mySta || (t && t.stations && t.stations[0]) || (OV && OV.counties[st.c] && OV.counties[st.c].obs) || null; };
@@ -1811,7 +1844,6 @@ const mainObs = () => { const t = TD(); return mySta || (t && t.stations && t.st
 /* One warning of the county: a title line, and a panel with CWA's own text that opens on a press. It can come with a
    lamp colour per township (levels, highest first): the title has the chosen township's own, the panel all of them. */
 const LAMP = { '黃色': 'yellow', '橙色': 'orange', '紅色': 'red' }; // no lamp colour: a white dot
-const INFO_ICON = $('infoBtn').innerHTML;
 const openWarns = new Set(); // county + warning name; not remembered, so every visit starts with titles only
 let warnShown = '', warnTimer = 0;
 const ownLevel = w => st.town ? w.levels?.find(l => l.towns.includes(st.town)) : undefined;
@@ -1866,11 +1898,13 @@ function render(){
   $('place').textContent = placeName();
   if (!OV) return;
   const C = OV.counties[st.c]; if (!C) return;
+  alignStations();
   const P = C.periods, p0 = P[0] || {}, t = TD(), o = mainObs(), p36 = C.p36 || [];
   const s0 = t && FUT(t)[0];
 
   $('homeSub').innerHTML = `選擇要看預報、測站的觀測，或到研究頁比較各地。<br>預報 ${stamp(t ? t.issued : OV.issued)} 起 · 觀測 ${o ? hm(o.time) : '—'} · 更新於 ${hm(OV.fetched)}`;
-  $('info').textContent = `每次打開頁面都會向中央氣象署抓最新資料（伺服器會快取幾分鐘），按右上的 ↻ 可以重新整理。最後更新：${stamp(OV.fetched)}。「定位」會依鄉鎮界線選你所在的縣市與鄉鎮，現況用離你最近的測站；換了地方請再按一次。沒有允許定位時請用選單；用選單或地圖選的地點，現況用離它的預報點最近的測站。`;
+  const note = st.view === 'home' ? guessTxt(o) : '';      // the entry card is a button itself, so its note stands here
+  $('info').textContent = (note && `觀測的${note}\n`) + `每次打開頁面都會向中央氣象署抓最新資料（伺服器會快取幾分鐘），按右上的 ↻ 可以重新整理。最後更新：${stamp(OV.fetched)}。「定位」會依鄉鎮界線選你所在的縣市與鄉鎮，現況用離你最近的測站；換了地方請再按一次。沒有允許定位時請用選單；用選單或地圖選的地點，現況用離它的預報點最近的測站。`;
   drawWarns();
 
   /* Entry cards */
@@ -1898,14 +1932,12 @@ function render(){
   $('pFc').hidden = st.tab !== 'fc'; $('pObs').hidden = st.tab !== 'obs';
 
   /* Forecast page header: observations from the nearest station only, always 11 rows, "-" where the station has none; never mix stations */
-  const night0 = isNight(o && o.time || nowIso());
   $('nKv').innerHTML = obsRows(o);
+  drawWx('n', o);
   if (o) {
-    $('nIcon').innerHTML = o.wx ? icon(o.wx, night0) : ''; $('nWx').textContent = o.wx || '';
     $('nT').innerHTML = `${fx(o.t)}<small>°C</small>`;
     $('nM').textContent = `${hm(o.time)} 於（${o.county && o.county !== st.c ? o.county : ''}${o.tw || st.c}）${o.st}測站`;
   } else {
-    $('nIcon').innerHTML = ''; $('nWx').textContent = '';
     $('nT').innerHTML = `—<small>°C</small>`; $('nM').textContent = '附近目前沒有測站觀測資料';
   }
   setFold(false);

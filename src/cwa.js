@@ -279,6 +279,14 @@ export function parseStations(data) {
   });
 }
 
+/** O-A0002-001 -> [{ id, time, mm }], the rain of the 10 minutes before that time; mm is null when missing: negative values are CWA's codes */
+export function parseGauges(data) {
+  return arr(get(data, "records", "Station")).map((s) => {
+    const mm = numClean(get(s, "RainfallElement", "Past10Min", "Precipitation"));
+    return { id: get(s, "StationId") ?? null, time: get(s, "ObsTime", "DateTime") ?? null, mm: mm < 0 ? null : mm };
+  });
+}
+
 export function distanceKm(lat1, lon1, lat2, lon2) {
   const R = 6371, toRad = (d) => (d * Math.PI) / 180;
   const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
