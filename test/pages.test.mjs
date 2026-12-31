@@ -27,6 +27,19 @@ test("the research page, the data sources and the privacy policy have addresses 
   for (const file of ["lab", "sources", "privacy"].flatMap((page) => [`${page}.html`, `${page}/index.html`])) assert.equal(readFileSync(join(out, file), "utf8"), html, file);
 });
 
+test("the page can be installed: the manifest, its icons and the service worker are published beside it", () => {
+  const out = mkdtempSync(join(tmpdir(), "pages-"));
+  execFileSync("node", ["scripts/build-pages.mjs", "https://cwa-mcp.example.workers.dev", out]);
+  const html = readFileSync(join(out, "index.html"), "utf8"), side = (png) => [png.readUInt32BE(16), png.readUInt32BE(20)].join("x");      // width and height in the header of a PNG
+  const { name, short_name, display, start_url, scope, icons } = JSON.parse(readFileSync(join(out, "manifest.webmanifest"), "utf8"));
+  assert.deepEqual({ name, short_name, display, start_url, scope }, { name: "metéōron", short_name: "metéōron", display: "standalone", start_url: "./", scope: "./" });
+  for (const { src, sizes } of icons) assert.equal(side(readFileSync(join(out, src))), sizes, src);
+  assert.deepEqual([icons.filter((x) => !x.purpose).map((x) => x.sizes), icons.some((x) => x.purpose === "maskable")], [["192x192", "512x512"], true]);
+  for (const [, href] of html.matchAll(/<link rel="(?:manifest|icon|apple-touch-icon)" href="([^"]+)"/g)) assert.ok(readFileSync(join(out, href)).length, href);
+  assert.equal(side(readFileSync(join(out, "icons/apple-touch-icon.png"))), "180x180");
+  assert.equal(readFileSync(join(out, "sw.js"), "utf8"), readFileSync("public/sw.js", "utf8"));
+});
+
 test("安全政策只允許頁面自己的程式", () => {
   const hash = scriptHash(readFileSync("public/index.html", "utf8"));
   const headers = readFileSync("public/_headers", "utf8");

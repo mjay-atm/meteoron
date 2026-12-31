@@ -1,5 +1,5 @@
 // Build the GitHub Pages site: copy public/index.html to _site/ (also as /lab, /sources and /privacy) and add
-// the data API (Worker) URL plus a matching security policy.
+// the data API (Worker) URL plus a matching security policy. The files beside it are copied: the county outlines, the icons, manifest and service worker.
 // Usage: node scripts/build-pages.mjs https://cwa-mcp.<your-subdomain>.workers.dev [out-dir]
 import { readFileSync, writeFileSync, mkdirSync, cpSync } from "node:fs";
 import { scriptHash } from "./csp.mjs";
@@ -47,6 +47,6 @@ for (const page of ["lab", "sources", "privacy"]) {
   for (const file of [`${page}.html`, `${page}/index.html`]) writeFileSync(`${out}/${file}`, html);
 }
 writeFileSync(`${out}/.nojekyll`, "");
-cpSync("public/geo", `${out}/geo`, { recursive: true });   // Township boundaries per county (for the map)
+for (const name of ["geo", "icons", "manifest.webmanifest", "sw.js"]) cpSync(`public/${name}`, `${out}/${name}`, { recursive: true });
 writeFileSync(`${out}/version.json`, JSON.stringify({ v: version }));
 console.log(`已產生 ${out}/index.html，資料來源：${api}，版本：${version}`);
