@@ -270,7 +270,7 @@ test("workerd: with everything asked for at once, the memory stays below the 128
     }
   };
   // Which steps meet and when garbage is collected is left to chance, so the middle one of three runs counts.
-  // Single runs until 2026-12-31: 54 to 104 MB. The code from before large files were read in turn (PR #26) took 113 to 192 MB, even without the true colour pictures.
+  // Single runs until 2026-12-31: some 55 to 110 MB. The code from before large files were read in turn (PR #26) took 113 to 192 MB, even without the true colour pictures.
   const all = [];
   for (let k = 0; k < 3; k++) all.push(await measure([...paths, ...colour]));
   const middle = all.sort((a, b) => a - b)[1];
