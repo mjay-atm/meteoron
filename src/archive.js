@@ -14,7 +14,7 @@
  * estimated or taken from another station.
  */
 import { UserError, arr, cwaFetch, cwaHistoryFile, cwaHistoryTimes, get, numClean, parseStations } from "./cwa.js";
-import { Refused, STEP_MS, gustFile } from "./gusts.js";
+import { NotThere, PACE, Refused, STEP_MS, WHOLE, gustFile, nextPace } from "./gusts.js";
 
 const HOUR_MS = 3600000;
 const TAIPEI_H = 8; // Taiwan is UTC+8 all year
@@ -28,9 +28,7 @@ const FILE_RECENT_H = 24; // other users saw CWA list about this many hourly fil
 const FILE_BATCH = 4; // files per run while recent hours are missing; one file holds every station
 const TRACE = -1; // rain below 0.1 mm
 const STEPS = HOUR_MS / STEP_MS; // 10-minute readings in an hour
-const GUST_DELAY = 30; // minutes after a reading before its file is asked for, unless the site has said when it writes them
-const GUST_KNOWN = 6, GUST_RECENT = 36; // how many files have to say so, and of how many the latest one counts (6 hours)
-const GUST_MARGIN = 1; // minutes added to that, so that the file is there the first time
+const STEP_MIN = STEP_MS / 60e3;
 const GUST_PAUSE = 5; // minutes between two requests at least
 const GUST_KEEP = HISTORY_H * STEPS; // 10-minute gusts are kept this long, their hourly maximum as long as all readings
 const GUST_SHOWN = 26 * STEPS; // 10-minute gusts returned: those of the page's 24 hours
@@ -48,13 +46,15 @@ const RAIN_PARAMS = { RainfallElement: ["Past1hr"], GeoInfo: ["CountyName"] };
 // gs, gd, ga: speed and direction of the highest gust in the past hour, and how long before the full hour it blew.
 const COLS = ["ta", "rh", "ws", "wd", "pa", "uv", "r1", "rd", "s1", "sd", "gs", "gd", "ga"];
 const GUST_COLS = ["gs", "gd", "ga"]; // added on 2026-12-31: an older table gets them when the object starts
+const PACE_COLS = Object.keys(PACE);
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS obs (sid TEXT NOT NULL, h INTEGER NOT NULL, ${COLS.map((c) => `${c} INTEGER`).join(", ")}, PRIMARY KEY (sid, h)) WITHOUT ROWID`,
   "CREATE TABLE IF NOT EXISTS done (job TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (job, at)) WITHOUT ROWID",
   // One row per 10-minute reading for all stations, { station: [gs, gd, ga] }: a row for each would come close to the free plan's daily write limit
   "CREATE TABLE IF NOT EXISTS gust10 (t INTEGER PRIMARY KEY, v TEXT NOT NULL)",
-  // The files of the last hours: the minute each was read, and how many minutes after its reading the site had written it
-  "CREATE TABLE IF NOT EXISTS gust_file (t INTEGER PRIMARY KEY, at INTEGER NOT NULL, lag INTEGER)",
+  // One row: the minute of the last request, and how soon files are asked for (PACE in gusts.js)
+  `CREATE TABLE IF NOT EXISTS gust_pace (one INTEGER PRIMARY KEY CHECK (one = 1), asked INTEGER NOT NULL, ${PACE_COLS.map((c) => `${c} INTEGER NOT NULL`).join(", ")})`,
+  "DROP TABLE IF EXISTS gust_file", // of 2026-12-31: the wait learnt from Last-Modified, which did not get shorter
 ];
 
 /** Insert or merge one row. NULL never replaces a value, and an unchanged row is not written again. */
@@ -296,50 +296,73 @@ export class ObservationArchive {
   }
 
   /**
-   * Run every minute. Ask for one file of 10-minute gusts at most: the newest one due, or else the newest one missing since the
-   * first. So while all goes well that is one request in 10 minutes, and never two within 5. After a failure the wait doubles,
-   * from 10 minutes up to 6 hours.
+   * Run every minute. Ask for one file of 10-minute gusts at most: the newest one due, else the newest one missing since the
+   * first, else one to be checked. So while all goes well that is one request in 10 minutes, and never two within 5.
    *
-   * A file is due shortly after the time the site needs to write one, learnt from the files that were read anyway. After a
-   * failure it is due late again: otherwise each file of a site that has become slower would be asked for too early.
+   * When the newest file is not there yet it is asked for once more, 5 minutes later. Any other failure, a second one in a row
+   * too, doubles the wait, from 10 minutes up to 6 hours, and until a file is read again none is asked for early.
    */
   async collectGusts(now = Date.now()) {
-    const minute = Math.floor(now / 60e3), step = Math.floor(now / STEP_MS);
-    const [last] = this.sql.exec("SELECT COUNT(*) AS fails, MAX(at) AS at FROM done WHERE job = 'gust-fail'").toArray();
-    const [file] = this.sql.exec("SELECT MAX(at) AS at, COUNT(lag) AS known, MAX(lag) AS lag FROM gust_file").toArray();
-    const delay = last.fails || file.known < GUST_KNOWN ? GUST_DELAY : Math.min(GUST_DELAY, file.lag + GUST_MARGIN);
-    const due = Math.floor((minute - delay) / (STEP_MS / 60e3));
-    const [no] = this.sql.exec("SELECT MAX(at) AS at FROM done WHERE job = 'gust-refused'").toArray();
-    if (no.at != null && now < no.at * 60e3 + REFUSED_MS) return { gusts: "refused" };
-    if (last.fails && minute < last.at + Math.min(360, 10 * 2 ** (last.fails - 1))) return { gusts: "waiting" };
-    if (file.at != null && minute < file.at + GUST_PAUSE) return { gusts: "waiting" };
+    const minute = Math.floor(now / 60e3), ageOf = (t) => minute - t * STEP_MIN, dueAfter = (wait) => Math.floor((minute - wait) / STEP_MIN);
+    const marks = (job) => this.sql.exec("SELECT COUNT(*) AS n, MIN(at) AS first, MAX(at) AS last FROM done WHERE job = ?", job).toArray()[0];
+    const [{ asked, ...pace } = { asked: -Infinity, ...PACE }] = this.sql.exec(`SELECT asked, ${PACE_COLS.join(", ")} FROM gust_pace`).toArray();
+    const fail = marks("gust-fail"), no = marks("gust-refused");
+    if (no.n && now < no.last * 60e3 + REFUSED_MS) return { gusts: "refused" };
+    if (fail.n && minute < fail.last + Math.min(360, 10 * 2 ** (fail.n - 1))) return { gusts: "waiting" };
+    if (minute < asked + GUST_PAUSE) return { gusts: "waiting" };
+    const due = dueAfter(fail.n ? WHOLE : pace.wait);
     const got = new Set(this.sql.exec("SELECT at FROM done WHERE job = 'gust' AND at > ?", due - GUST_SITE).toArray().map((r) => r.at));
-    const first = got.size ? Math.min(...got) : due;
+    const first = got.size ? Math.min(...got) : due, check = marks("gust-again");
     let t = due;
     while (t >= first && got.has(t)) t--;
-    if (t < first) return { gusts: 0 };
-    let read;
-    try { read = await gustFile(t, now); } catch (e) {
-      if (e instanceof Refused) this.setDone("gust-refused", minute);
-      else this.setDone("gust-fail", minute);
-      if (step - t > GUST_GIVE_UP && !(e instanceof Refused)) { this.setDone("gust", t); this.saveHourlyGust(Math.ceil(t / STEPS)); }
-      console.error({ where: "archive:gusts", message: String((e && e.message) || e) });
+    const again = t < first;
+    if (again) {
+      if (!check.n || check.first > dueAfter(WHOLE)) return { gusts: 0 };
+      t = check.first;
+      this.sql.exec("DELETE FROM done WHERE job = 'gust-again' AND at = ?", t); // once, whatever the answer
+    }
+    let rows;
+    try { rows = await gustFile(t); } catch (e) {
+      console.error({ where: "archive:gusts", age: ageOf(t), message: String((e && e.message) || e) });
+      if (e instanceof Refused) {
+        this.setDone("gust-refused", minute);
+        this.setPace(minute, { ...pace, wait: WHOLE, sure: WHOLE, files: 0, found: 1 }); // perhaps for asking early
+      } else if (e instanceof NotThere && ageOf(t) < WHOLE && !fail.n && !marks("gust-early").n) {
+        this.setDone("gust-early", minute);
+        this.setPace(minute, nextPace(pace, { age: ageOf(t) })[0]);
+      } else {
+        this.setDone("gust-fail", minute);
+        if (dueAfter(0) - t > GUST_GIVE_UP) { this.setDone("gust", t); this.saveHourlyGust(Math.ceil(t / STEPS)); }
+      }
       return { gusts: "failed" };
     }
-    this.saveGusts(read.rows, t, Math.max(t, ...got));
-    this.sql.exec("INSERT OR REPLACE INTO gust_file (t, at, lag) VALUES (?, ?, ?)", t, minute, read.lag);
-    this.sql.exec("DELETE FROM gust_file WHERE t <= ?", Math.max(t, ...got) - GUST_RECENT);
-    return { gusts: read.rows.length };
+    const changed = this.saveGusts(rows, t, Math.max(t, ...got), again);
+    const [next, recheck] = nextPace(pace, { age: ageOf(t), stations: rows.filter((r) => r.t === t).length, changed, again, pending: check.n > 0 });
+    this.setPace(minute, next);
+    if (recheck) this.setDone("gust-again", t);
+    return { gusts: rows.length, wait: next.wait };
   }
 
-  /** Save the gusts in the file of reading t, then the hourly maximum of the hours that are over at the newest reading */
-  saveGusts(rows, t, newest) {
+  setPace(asked, pace) {
+    this.sql.exec(`INSERT OR REPLACE INTO gust_pace (one, asked, ${PACE_COLS.join(", ")}) VALUES (1, ?, ${PACE_COLS.map(() => "?").join(", ")})`, asked, ...PACE_COLS.map((c) => pace[c]));
+  }
+
+  /** Save the gusts in the file of reading t, then the hourly maximum of the hours that are over at the newest reading. Returns how many stations are new or different at t. */
+  saveGusts(rows, t, newest, again) {
+    let changed = 0;
     this.storage.transactionSync(() => {
       const over = Math.floor((newest - 1) / STEPS), hours = new Set([over]); // one reading later, as a few stations report late
       for (const [at, list] of Map.groupBy(rows, (r) => r.t)) {
-        const [old] = this.sql.exec("SELECT v FROM gust10 WHERE t = ?", at).toArray(), v = old ? JSON.parse(old.v) : {}, n = Object.keys(v).length;
-        for (const r of list) v[r.sid] ??= [r.gs, r.gd, r.ga];
-        if (Object.keys(v).length === n) continue;
+        const [old] = this.sql.exec("SELECT v FROM gust10 WHERE t = ?", at).toArray(), v = old ? JSON.parse(old.v) : {};
+        let n = 0;
+        for (const r of list) {
+          const gust = [r.gs, r.gd, r.ga];
+          if (v[r.sid] && !(again && at === t && String(v[r.sid]) !== String(gust))) continue; // only the reading's own file, read again, replaces a value
+          v[r.sid] = gust;
+          n++;
+        }
+        if (at === t) changed = n;
+        if (!n) continue;
         this.sql.exec("INSERT OR REPLACE INTO gust10 (t, v) VALUES (?, ?)", at, JSON.stringify(v));
         if (Math.ceil(at / STEPS) <= over) hours.add(Math.ceil(at / STEPS));
       }
@@ -347,8 +370,9 @@ export class ObservationArchive {
       for (const h of hours) this.saveHourlyGust(h);
       this.sql.exec("DELETE FROM gust10 WHERE t < ?", t - GUST_KEEP);
       this.sql.exec("DELETE FROM done WHERE job = 'gust' AND at < ?", t - GUST_SITE);
-      this.sql.exec("DELETE FROM done WHERE job IN ('gust-fail', 'gust-refused')");
+      this.sql.exec("DELETE FROM done WHERE job IN ('gust-early', 'gust-fail', 'gust-refused')");
     });
+    return changed;
   }
 
   /** The highest of the 10-minute gusts measured in the hour that ends at h, once each of its files is here or given up; readings a station lacks are left out */
@@ -358,7 +382,7 @@ export class ObservationArchive {
     const best = new Map();
     for (const { t, v } of this.sql.exec("SELECT t, v FROM gust10 WHERE t > ? AND t <= ? ORDER BY t", (h - 1) * STEPS, h * STEPS).toArray()) {
       for (const [sid, [gs, gd, ga]] of Object.entries(JSON.parse(v))) {
-        if (!(best.get(sid)?.[0] >= gs)) best.set(sid, [gs, gd, ga == null ? null : (h * STEPS - t) * (STEP_MS / 60e3) + ga]);
+        if (!(best.get(sid)?.[0] >= gs)) best.set(sid, [gs, gd, ga == null ? null : (h * STEPS - t) * STEP_MIN + ga]);
       }
     }
     for (const [sid, gust] of best) this.sql.exec(UPSERT_GUST, sid, h, ...gust);

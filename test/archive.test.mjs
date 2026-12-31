@@ -296,16 +296,24 @@ let clock = 0; // the time of the run, for what the mock site answers
 /** A row of QPEplus, with only the fields that are read. ago: how many minutes before the reading the gust blew */
 const gauge10 = (id, ms, speed, ago = 3, deg = 40) => ({ type: "Feature", properties: {
   STID: id, WS15M: String(speed), WD15M: String(deg), WS15T: tw(ms - ago * 60e3).slice(11, 16).replace(":", ""), OBS_TIME: tw(ms).slice(0, 16).replace("T", "_").replace(":", "") } });
-/** Mock QPEplus: reading (ms) -> its rows, or a status. Returns the readings asked for, as "HH:mm". head: reading (ms) -> response headers */
-function mockQpe(answer, name = (ms) => tw(ms).slice(11, 16), head = () => ({})) {
+/** 100 more stations, so that one that is missing does not make a file look unfinished. share: how many of them are in the file */
+const others = (ms, share = 1) => Array.from({ length: 100 * share }, (_, i) => gauge10(`C1X${String(i).padStart(3, "0")}`, ms, 2));
+/** Mock QPEplus: reading (ms) -> its rows, or a status. Returns the readings asked for, as "HH:mm" */
+function mockQpe(answer, name = (ms) => tw(ms).slice(11, 16)) {
   const asked = [];
   globalThis.fetch = async (url) => {
     const [, y, mo, d, h, mi] = /^https:\/\/qpeplus\.cwa\.gov\.tw\/static\/data\/station\/15M_json\/\d{4}\/\d\d\/\d\d\/\d\d\/(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)\.QPESUMS_STATION\.15M\.geojson$/.exec(url);
     const ms = Date.UTC(y, mo - 1, d, h, mi), a = answer(ms);
     asked.push(name(ms));
-    return typeof a === "number" ? new Response("", { status: a }) : Response.json({ type: "FeatureCollection", features: a }, { headers: head(ms) });
+    return typeof a === "number" ? new Response("", { status: a }) : Response.json({ type: "FeatureCollection", features: a });
   };
   return asked;
+}
+/** A site that writes each file `lag(ms)` minutes after its reading. Returns [reading, minutes after it, whether the file was there] of each request */
+function slowQpe(lag, rows = (ms) => [gauge10("C0C700", ms, 5)]) {
+  const at = [], age = (ms) => (clock - ms) / 60e3;
+  mockQpe((ms) => { const there = age(ms) >= lag(ms); at.push([tw(ms).slice(11, 16), age(ms), there]); return there ? rows(ms, age(ms)) : 404; });
+  return at;
 }
 /** The runs of the cron trigger, every minute, from one time (ms) to another */
 const runGusts = (a, from, to) => quiet(async () => { for (let t = from; t <= to; t += 60e3) { clock = t; await a.collectGusts(t); } });
@@ -318,26 +326,26 @@ test("QPEplus: the address is in UTC; missing codes and a clock that runs ahead"
   assert.equal(rows[0].t, T10 / STEP);
 });
 
-test("QPEplus: one request for each file, 30 minutes after its time; the hour's highest is saved when the hour is over", needsSqlite, async () => {
+test("QPEplus: one request for each file; the hour's highest is saved when the hour is over", needsSqlite, async () => {
   const { a, s } = make(), speeds = { "10:10": 5, "10:20": 9.3, "10:30": 4, "10:50": 9.3, "11:00": 2 }; // none at 10:40
   const asked = mockQpe((ms) => {
-    const at = tw(ms).slice(11, 16), rows = [gauge10("C0C480", ms, 1)];
+    const at = tw(ms).slice(11, 16), rows = [gauge10("C0C480", ms, 1), ...others(ms)];
     if (speeds[at]) rows.push(gauge10("C0C700", ms, speeds[at], 4));
     if (at !== "11:00") rows.push(gauge10("C0C999", at === "11:10" ? ms - STEP : ms, at === "11:10" ? 7 : 3)); // its reading of 11:00 comes with the next file
     return rows;
   });
   a.save([{ sid: "C0C700", time: tw(T10 + HOUR), ta: 210, ws: 20 }], a.constructor.UPSERT);
-  await runGusts(a, T10 + 32 * 60e3, T10 + 99 * 60e3);
-  assert.deepEqual(asked, ["10:00", "10:10", "10:20", "10:30", "10:40", "10:50", "11:00"], "68 runs, one request in 10 minutes");
+  await runGusts(a, T10 + 32 * 60e3, T10 + 93 * 60e3);
+  assert.deepEqual(asked, ["10:00", "10:10", "10:20", "10:30", "10:40", "10:50", "11:00"], "62 runs, one request for each file");
   assert.equal(a.history("C0C700", T10 + 2 * HOUR).v.gs[0], null, "a few stations report late, so the hour waits for one more file");
-  await runGusts(a, T10 + 100 * 60e3, T10 + 107 * 60e3);
+  await runGusts(a, T10 + 94 * 60e3, T10 + 102 * 60e3);
   const { v, g10 } = a.history("C0C700", T10 + 2 * HOUR);
   assert.deepEqual([v.t[0], v.gs[0], v.gd[0], v.ga[0]], [21, 9.3, 40, 44], "the first of two equal ones, 10:16, beside the readings of the hour");
   assert.deepEqual([g10.from, g10.gs, g10.ga], ["2026-12-23T10:10:00+08:00", [5, 9.3, 4, null, 9.3, 2], [4, 4, 4, null, 4, 4]], "the reading that is missing stays empty");
   assert.equal(a.history("C0C999", T10 + 2 * HOUR).v.gs[0], 7, "with the late reading");
   assert.equal(a.history("C0C480", T10 + 2 * HOUR).v.gs.length, 1, "not of the hour before, of which only one file was read");
   const before = s.writes;
-  await runGusts(a, T10 + 107 * 60e3, T10 + 107 * 60e3);
+  await runGusts(a, T10 + 102 * 60e3, T10 + 102 * 60e3);
   assert.deepEqual([asked.length, s.writes], [8, before], "nothing new: no request");
 });
 
@@ -350,13 +358,13 @@ test("QPEplus: a gust from the open data stays unless a 10-minute one of the sam
   assert.deepEqual([of("C0C700"), of("C0C480")], [[9, 10, 1], [6, 40, 53]]);
 });
 
-test("QPEplus: a missed file is asked for again between two others; after failures the wait grows; an old one is given up", needsSqlite, async () => {
+test("QPEplus: after failures the wait grows; a missed file is asked for again between two others; an old one is given up", needsSqlite, async () => {
   const { a } = make();
   let bad = (at) => at === "10:20";
-  const asked = mockQpe((ms) => (bad(tw(ms).slice(11, 16)) ? 404 : [gauge10("C0C700", ms, 5)]));
-  await runGusts(a, T10 + 42 * 60e3, T10 + 57 * 60e3);
+  const asked = mockQpe((ms) => (bad(tw(ms).slice(11, 16)) ? 503 : [gauge10("C0C700", ms, 5)]));
+  await runGusts(a, T10 + 42 * 60e3, T10 + 61 * 60e3);
   bad = () => false;
-  await runGusts(a, T10 + 58 * 60e3, T10 + 72 * 60e3);
+  await runGusts(a, T10 + 62 * 60e3, T10 + 72 * 60e3);
   assert.deepEqual(asked, ["10:10", "10:20", "10:30", "10:20", "10:40"], "the newest first, then the gap");
   bad = () => true; asked.length = 0;
   await runGusts(a, T10 + 73 * 60e3, T10 + 24 * HOUR);
@@ -367,24 +375,55 @@ test("QPEplus: a missed file is asked for again between two others; after failur
   assert.ok(later.length > 20 && later.length <= 37 && new Set(later).size === later.length, "no file twice, one request a run at most");
 });
 
-test("QPEplus: a file is asked for shortly after the site needs to write one, once it has said so for an hour", needsSqlite, async () => {
-  const { a } = make(), at = []; // [reading, minutes after it when it was asked for]
-  let lag = () => 8.2, tells = true;
-  const gone = (ms) => clock < ms + lag(ms) * 60e3;
-  mockQpe((ms) => { at.push([tw(ms).slice(11, 16), Math.round((clock - ms) / 60e3)]); return gone(ms) ? 404 : [gauge10("C0C700", ms, 5)]; }, undefined,
-    (ms) => (tells ? { Date: new Date(clock - 7 * 60e3).toUTCString(), "Last-Modified": new Date(ms + (lag(ms) - 7) * 60e3).toUTCString() } : {})); // its clock is 7 minutes slow
-  const run = async (from, to) => { at.length = 0; await runGusts(a, T10 + from * 60e3, T10 + to * 60e3); return at; };
-  assert.deepEqual(await run(30, 80), [["10:00", 30], ["10:10", 30], ["10:20", 30], ["10:30", 30], ["10:40", 30], ["10:50", 30]]);
-  assert.deepEqual(await run(81, 105), [["11:10", 15], ["11:20", 10], ["11:00", 35], ["11:30", 10]], "the newest first, never two requests within 5 minutes");
-  assert.deepEqual(await run(106, 160), [["11:40", 10], ["11:50", 10], ["12:00", 10], ["12:10", 10], ["12:20", 10], ["12:30", 10]], "9 minutes and one more");
-  lag = () => 14; // the site becomes slower
-  assert.deepEqual(await run(161, 230), [["12:40", 10], ["12:40", 30], ["13:00", 15], ["12:50", 30], ["13:10", 15], ["13:20", 15], ["13:30", 15]], "one failure, then the longer time");
-  tells = false;
-  const later = await run(231, 231 + 7 * 60);
-  assert.deepEqual([later[0][1], later.at(-1)[1], later.length <= 43], [15, 30, true], "without it, 30 minutes again");
+test("QPEplus: each file is asked for a minute sooner, until one is not there; then the wait stays for a day", needsSqlite, async () => {
+  const { a } = make(), at = slowQpe(() => 26.5);
+  await runGusts(a, T10 + 30 * 60e3, T10 + 110 * 60e3);
+  assert.deepEqual(at, [["10:00", 30, true], ["10:10", 29, true], ["10:20", 28, true], ["10:30", 27, true],
+    ["10:40", 26, false], ["10:40", 31, true], // once more, 5 minutes later
+    ["10:50", 27, true], ["10:50", 32, true], // read again to see whether it was whole
+    ["11:00", 27, true], ["11:10", 27, true], ["11:20", 27, true]]);
+  at.length = 0;
+  await runGusts(a, T10 + 111 * 60e3, T10 + 111 * 60e3 + 24 * HOUR);
+  assert.deepEqual([at.length, at.filter((r) => !r[2]).length, at.at(-1)[1]], [145, 1, 27], "144 files; after a day 26 minutes are tried again, once");
 });
 
-test("QPEplus: when refused it stops for a day", needsSqlite, async () => {
+test("QPEplus: an archive of 2026-12-31, without a pace, goes on with the next file", needsSqlite, async () => {
+  const db = new sqlite.DatabaseSync(":memory:"), open = () => new ObservationArchive({ storage: storage(db) }, {}), at = slowQpe(() => 9);
+  await runGusts(open(), T10 + 30 * 60e3, T10 + 41 * 60e3);
+  db.exec("DROP TABLE gust_pace; CREATE TABLE gust_file (t INTEGER PRIMARY KEY, at INTEGER NOT NULL, lag INTEGER); INSERT INTO gust_file VALUES (1, 1, NULL)");
+  at.length = 0;
+  await runGusts(open(), T10 + 42 * 60e3, T10 + 59 * 60e3);
+  assert.deepEqual(at, [["10:20", 30, true], ["10:30", 29, true]]);
+});
+
+test("QPEplus: a file with too few stations is read again when it is whole, and the wait goes back", needsSqlite, async () => {
+  // A file is there after 25 minutes with half of its stations, the others follow a minute later
+  const { a } = make(), at = slowQpe(() => 25, (ms, age) => [...others(ms, age < 26 ? 0.5 : 1), ...(age < 26 ? [] : [gauge10("C0C700", ms, 5)])]);
+  await runGusts(a, T10 + 30 * 60e3, T10 + 3 * HOUR);
+  assert.deepEqual(at.slice(0, 10), [["10:00", 30, true], ["10:10", 29, true], ["10:20", 28, true], ["10:30", 27, true], ["10:40", 26, true], ["10:50", 25, true], ["10:50", 30, true],
+    ["11:00", 26, true], ["11:00", 31, true], ["11:10", 26, true]]);
+  assert.ok(at.every((r) => r[2]) && at.slice(9).every((r) => r[1] === 26), "26 minutes from then on");
+  assert.ok(a.gusts("C0C700", T10 + 3 * HOUR).gs.every((v) => v === 5), "no reading is lost");
+  // Many stations are silent: each of the next files is read again, until the first one shows that there are no more
+  const quietAt = slowQpe(() => 1, (ms) => others(ms, 0.8));
+  await runGusts(a, T10 + 3 * HOUR + 60e3, T10 + 9 * HOUR);
+  assert.ok(quietAt.length <= 36 + 3, `${quietAt.length} requests for 36 files`);
+});
+
+test("QPEplus: a slower site is not asked again and again", needsSqlite, async () => {
+  const { a } = make(); let lag = 26.5;
+  const at = slowQpe(() => lag);
+  await runGusts(a, T10 + 30 * 60e3, T10 + 2 * HOUR);
+  lag = 29.5; at.length = 0;
+  await runGusts(a, T10 + 2 * HOUR + 60e3, T10 + 14 * HOUR);
+  assert.ok(at.filter((r) => !r[2]).length <= 3, "a minute later after each file that was not there");
+  assert.deepEqual(at.slice(-5).map((r) => r[1]), [30, 30, 30, 30, 30]);
+  lag = 1e6; at.length = 0; // no more files
+  await runGusts(a, T10 + 14 * HOUR + 60e3, T10 + 26 * HOUR);
+  assert.ok(at.length <= 8, `${at.length} requests in 12 hours`);
+});
+
+test("QPEplus: when refused it stops for a day, and then does not ask early", needsSqlite, async () => {
   for (const status of [401, 403, 429]) {
     const { a } = make(), asked = mockQpe(() => status);
     await runGusts(a, T10, T10 + 23 * HOUR);
@@ -393,6 +432,14 @@ test("QPEplus: when refused it stops for a day", needsSqlite, async () => {
     assert.equal(asked.length, 2);
     assert.equal(a.history("C0C700", T10).since, null);
   }
+  // A site that refuses a file that is not there yet
+  const { a } = make(), at = [];
+  mockQpe((ms) => { const age = (clock - ms) / 60e3; at.push(age); return age < 26 ? 403 : [gauge10("C0C700", ms, 5)]; });
+  await runGusts(a, T10 + 30 * 60e3, T10 + 20 * HOUR);
+  assert.deepEqual(at, [30, 29, 28, 27, 26, 25]);
+  at.length = 0;
+  await runGusts(a, T10 + 25 * HOUR + 20 * 60e3, T10 + 30 * HOUR);
+  assert.ok(at.length > 25 && at.every((age) => age >= 30));
 });
 
 test("/api/history: known stations only, same protection as the other endpoints", needsSqlite, async () => {
