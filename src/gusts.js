@@ -17,6 +17,18 @@ export const STEP_MS = 600e3; // readings are counted in these steps since the U
 
 /** The site answered that it does not want this request */
 export class Refused extends Error {}
+/** There is no such file, or only a part of one: early on that means that it is not written yet */
+export class NotThere extends Error {}
+
+// When the site writes a file could not be learnt from its answers (Last-Modified, 2026-12-31). So each file is asked for a minute sooner than the last, until one is not there.
+export const WHOLE = 30; // minutes after a reading by which its file is there with all stations
+const LEAST = 3; // minutes, no sooner than this
+const DAY = 144; // files in a row that have to be there before another minute is tried, once the limit was found
+const SHORT = 0.03; // a file with this share of the usual stations missing may be unfinished; whole ones differ by less
+const GREW = 0.01; // more stations than this new or changed when a file is read again: it was not whole
+/** wait: minutes from a reading to asking for its file; files: read in a row at that wait; found: 1 once a file was not there;
+ *  sure: a file read after this wait was whole; usual: how many stations a whole file has */
+export const PACE = { wait: WHOLE, files: 0, found: 0, sure: WHOLE, usual: 0 };
 
 /** Reading (step) -> address of its file; the path is in UTC */
 export function gustUrl(t) {
@@ -43,19 +55,36 @@ export function gustRows(file) {
   });
 }
 
-/** Minutes from reading t until the site had written its file, null if it does not say. The file's age is taken by the site's own clock. */
-function fileLag(t, headers, now) {
-  const age = (Date.parse(headers.get("Date")) || now) - Date.parse(headers.get("Last-Modified"));
-  const lag = Math.ceil((now - age - t * STEP_MS) / 60e3);
-  return age >= 0 && lag > 0 ? lag : null;
-}
-
-/** The file of reading t: { rows: its gusts, lag: see fileLag }. Throws Refused, or another error when there is no such file or no answer. */
-export async function gustFile(t, now = Date.now()) {
+/** The gusts in the file of reading t. Throws Refused, NotThere, or another error when there is no answer. */
+export async function gustFile(t) {
   const res = await fetch(gustUrl(t), { headers: { "User-Agent": "weather-archive (automated, one file per 10 minutes)" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if ([401, 403, 429, 451].includes(res.status)) throw new Refused(`QPEplus: HTTP ${res.status}`);
+  if (res.status === 404) throw new NotThere("QPEplus: HTTP 404");
   if (!res.ok) throw new Error(`QPEplus: HTTP ${res.status}`);
-  const lag = fileLag(t, res.headers, now), rows = gustRows(await res.json()).filter((r) => r.t <= t && r.t > t - LATE);
-  if (!rows.length) throw new Error("QPEplus: no gusts in the file");
-  return { rows, lag };
+  const file = await res.json().catch((e) => { throw e instanceof SyntaxError ? new NotThere(`QPEplus: ${e.message}`) : e; });
+  const rows = gustRows(file).filter((r) => r.t <= t && r.t > t - LATE);
+  if (!rows.length) throw new NotThere("QPEplus: no gusts in the file");
+  return rows;
+}
+
+/**
+ * The pace after asking for a file `age` minutes after its reading. stations: how many it had, null when it was not there.
+ * again: it was read before, and `changed` stations are new or different now. pending: another file is still to be read again.
+ * Returns [pace, whether to read this file again when it is WHOLE minutes old].
+ */
+export function nextPace(pace, { age, stations = null, changed = 0, again = false, pending = false }) {
+  const p = { ...pace }, onTime = age <= p.wait + 1; // a run of the cron trigger may be left out
+  const later = () => { p.wait = Math.min(WHOLE, p.wait + 1); p.files = 0; p.found = 1; };
+  if (stations == null) { if (onTime) later(); return [p, false]; }
+  if (again) {
+    if (changed > p.usual * GREW) later(); else p.sure = p.wait;
+    p.usual = stations;
+    return [p, false];
+  }
+  if (age >= WHOLE || stations > p.usual) p.usual = stations;
+  if (age < WHOLE && stations < p.usual * (1 - SHORT)) return [p, true];
+  if (!onTime || pending) return [p, false];
+  if (p.found && p.wait < p.sure) return [p, true]; // before a wait is kept, one of its files is checked
+  if (++p.files >= (p.found ? DAY : 1)) { p.wait = Math.max(LEAST, p.wait - 1); p.files = 0; }
+  return [p, false];
 }
