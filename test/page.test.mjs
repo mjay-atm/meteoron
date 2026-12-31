@@ -1414,7 +1414,7 @@ test("research page: opened by its own address, it loads only what it shows; the
   assert.equal(p.w.location.href, `${base}/lab`);
   assert.deepEqual([p.$("vLab").hidden, p.$("vMain").hidden], [false, true]);
   assert.match(p.w.document.title, /研究/);
-  assert.deepEqual(p.requests.filter((u) => u.includes("/api/")).sort(), [`${base}/api/radar`,
+  assert.deepEqual(p.requests.filter((u) => u.includes("/api/")).sort(), [`${base}/api/overview`, `${base}/api/radar`,
     `${base}/api/rain?county=宜蘭縣&week=1`, `${base}/api/rain?county=桃園市&week=1`, `${base}/api/towns?county=宜蘭縣`, `${base}/api/towns?county=桃園市`]);
   p.$("labHome").click();
   await p.until(() => p.towns().length === TAOYUAN.length);
@@ -1913,8 +1913,8 @@ test("research page: explanations open from the info buttons and stay open while
   assert.match(key, /每 12 小時一段：白天 08:00–20:00，晚上 20:00–08:00。時間解析度 各產品不同：區域、全球模式：6 小時一筆，合成 12 小時定量降水：12 小時一張圖風勢、溫度、機率：12 小時一筆，同一格比雨量早 2 小時/);
   assert.match(key, /3 公里區域模式（12\/24 02:00 起算）、約 25 公里全球模式（12\/24 02:00 起算），是計算結果，不是鄉鎮預報/);
   assert.doesNotMatch(key, /實心|空心/);
-  assert.match(panel("ws").textContent, /^平均風 每 12 小時一筆：白天 06:00–18:00，晚上 18:00–06:00。箭頭指向風吹去的方向。5 級以下6 級7 級8 級以上一週預報最高只寫「≥6 級」，圖上用 6 級的顏色。$/, "every group of levels, also those that this forecast never writes");
-  assert.equal(new Set([...panel("ws").querySelectorAll("svg")].map((x) => x.innerHTML)).size, 4, "each with its own mark");
+  assert.match(panel("ws").textContent, /^平均風 每 12 小時一筆：白天 06:00–18:00，晚上 18:00–06:00。箭頭指向風吹去的方向。5 級以下6 級7 級8 級以上一週預報最高只寫「≥6 級」，圖上用 6 級的顏色。特報燈號 /, "every group of levels, also those that this forecast never writes");
+  assert.equal(new Set([...panel("ws").querySelectorAll(".marks svg")].map((x) => x.innerHTML)).size, 4, "each with its own mark");
   assert.equal(panel("t").textContent, "溫度 每 12 小時一筆：白天 06:00–18:00，晚上 18:00–06:00。所以一天的最低和最高從 06:00 算到隔天 06:00。");
   assert.doesNotMatch(p.$("labBox").textContent, /讀不到/);
   p.$("labAgain").click();
@@ -1982,6 +1982,91 @@ test("research page: what failed is said once, with the counties it failed for",
   delete bad.宜蘭縣; delete bad.桃園市;
   p.$("labAgain").click();
   await p.until(() => p.$("labErr").hidden);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+/** /api/overview with strong wind warnings: by county, a list of [lamp, ...townships], or null where CWA names no township */
+const galeAnswer = (s, e, counties, sources = { warnings: true }) => Response.json({ fetched: "2026-12-24T12:00:00+08:00", sources, warnText: {}, counties: Object.fromEntries(["桃園市", "宜蘭縣", "臺北市"].map((c) => [c, { periods: [], warnings: counties[c] === undefined ? [] : [
+  { name: "低溫特報", start: s, end: e, lamp: "紅色", levels: [{ lamp: "紅色", start: s, end: e, towns: LAB_THREE }] },
+  { name: "陸上強風特報", start: s, end: e, ...(counties[c] && { lamp: counties[c][0][0], levels: counties[c].map(([lamp, ...towns]) => ({ lamp, start: s, end: e, towns })) }) }] }])) });
+const withGales = (overview) => { const rest = labAnswer(both); return (u) => (u.pathname === "/api/overview" ? overview() : rest(u)); };
+/** The lamps of the wind chart by row: [colour, left edge, width, its name and whether that stands inside, what is written beside it], or null */
+const labLamps = (p) => labRows(p, 0).map((r) => { const b = r.querySelector("rect.lamp"), t = r.querySelector("text.on,text.by"); return b && [b.classList[1], +b.getAttribute("x"), +b.getAttribute("width"), t.textContent, t.matches(".on"), r.querySelector("text.gale")?.textContent ?? ""]; });
+const windNotes = (p) => [...p.$("labBox").querySelector("section").querySelectorAll(":scope > .cap")].map((x) => x.textContent);
+
+test("research page: the strong wind warning is a bar over its hours with the township's own lamp, in the wind chart alone", async () => {
+  const near = (a, b) => Math.abs(a - b) < .11, wxLab = [["桃園市", "大溪區"], ["桃園市", "中壢區"], ["宜蘭縣", "蘇澳鎮"], ["桃園市", "新屋區"]];
+  const answer = withGales(() => galeAnswer("2026-12-24T10:00:00+08:00", "2026-12-25T23:00:00+08:00", { 桃園市: [["橙色", "中壢區"], ["黃色", "新屋區"]], 宜蘭縣: [["紅色", "蘇澳鎮"]] }));
+  const p = await openLab({ local: { wxLab }, answer: (u) => (u.pathname === "/api/towns" && u.searchParams.get("county") === "桃園市" ? Response.json({ fetched: "2026-12-24T12:05:00+08:00", towns: Object.fromEntries(LAB_THREE.map((n) => [n, labWeek(10)])) }) : answer(u)) });
+  await p.until(() => p.$("labBox").querySelector("svg .lamp.red"));
+  const [[x0, half]] = labColumns(p), L = labLamps(p);
+  assert.deepEqual(L.map((l) => l && [l[0], ...l.slice(3)]), [null, ["orange", "橙燈", true, "強風特報 到 12/25 23:00"], ["red", "紅燈", true, ""], ["yellow", "黃燈", true, ""]], "the end stands once for all rows that share it");
+  for (const [, x, w] of L.slice(1)) assert.ok(near(x, x0 + half * 4 / 12) && near(w, half * 37 / 12), "from 10:00 to 23:00 of the next day, by the hour");
+  assert.deepEqual(labRows(p, 0).map((r) => r.querySelector("svg").getAttribute("height")), ["60", "78", "78", "78"], "a row without a lamp stays as it is");
+  assert.equal(p.$("labBox").querySelectorAll(".lr .lamp").length, 3, "none in the other charts");
+  assert.deepEqual(labSay(p, 0).slice(0, 3), ["最強 2 級", "最強 2 級，強風特報橙燈到 12/25 23:00", "最強 ≥6 級，強風特報紅燈到 12/25 23:00"]);
+  p.$("labNext").click();
+  assert.deepEqual(labLamps(p).map((l) => l && l[5]), [null, "平均 9 或陣風 11 級以上", "平均 12 或陣風 14 級以上", "平均 6 或陣風 8 級以上"], "what the lamp means, while a period of the warning is marked");
+  const svg = labRows(p, 0)[2].querySelector("svg");
+  assert.equal(svg.getAttribute("aria-label"), "宜蘭縣蘇澳鎮風勢：東北風 ≥11 m/s（≥6 級），強風特報紅燈：平均 12 或陣風 14 級以上");
+  for (let i = 0; i < 4; i++) p.$("labNext").click();
+  assert.equal(p.$("labCap").textContent, "12/26（六）白天");
+  assert.deepEqual(labLamps(p).map((l) => l && l[5]), [null, "強風特報 到 12/25 23:00", "", ""], "after its end the forecast stands alone");
+  assert.equal(labSay(p, 0)[2], "東北風 ≥11 m/s（≥6 級）");
+  assert.match(p.$("tip-ws").textContent, /橫條是陸上強風特報的時段，只在發布期間出現。平均風或陣風有一項可能達到就算，是整段時間的最高燈號，不是每個時段的預報。黃燈平均 6 或陣風 8 級以上橙燈平均 9 或陣風 11 級以上紅燈平均 12 或陣風 14 級以上$/);
+  assert.deepEqual([windNotes(p), p.errors], [[], []]);
+  p.close();
+});
+
+test("research page: a short warning has its lamp named beside the bar, and after midnight the bar starts with the hours that are left", async () => {
+  const near = (a, b) => Math.abs(a - b) < .11, wxLab = [["桃園市", "中壢區"]];
+  const open = async (now, s, e, periods = labWeek(10).periods) => {
+    const p = await openLab({ local: { wxLab }, now: () => tpe(now), answer: (u) => (u.pathname === "/api/towns" ? Response.json({ fetched: later(tpe(now) - 3e5), towns: { 中壢區: { periods } } }) : withGales(() => galeAnswer(`${s}:00+08:00`, `${e}:00+08:00`, { 桃園市: [["黃色", "中壢區"]] }))(u)) });
+    await p.until(() => p.$("labBox").querySelector(".lr .lamp"));
+    return p;
+  };
+  // Not begun yet: three hours of tomorrow evening
+  const a = await open("2026-12-24T12:10", "2026-12-25T19:00", "2026-12-25T22:00"), C = labColumns(a), [[, x, w, ...words]] = labLamps(a);
+  assert.ok(near(x, C[3][0] + C[3][1] / 12) && near(w, C[3][1] / 4));
+  assert.deepEqual(words, ["黃燈", false, "強風特報 到 12/25 22:00"]);
+  // 凌晨 is the six hours from midnight, and the warning began before it
+  const night = { ...labWeek(8).periods[0], s: "2026-12-24T00:00:00+08:00", e: "2026-12-24T06:00:00+08:00" };
+  const b = await open("2026-12-24T01:10", "2026-12-23T22:00", "2026-12-24T03:00", [night, ...labWeek(10).periods]), [[x1, half]] = labColumns(b), [[, x2, w2, , , until]] = labLamps(b);
+  assert.ok(near(x2, x1) && near(w2, half / 2));
+  assert.equal(until, "強風特報 到 03:00");
+  for (const p of [a, b]) { assert.deepEqual(p.errors, []); p.close(); }
+});
+
+test("research page: a strong wind warning that is over goes, also while the page stays open", async () => {
+  let clock = LAB_NOW; const end = later(LAB_NOW + 1000), answer = withGales(() => galeAnswer("2026-12-24T10:00:00+08:00", end, { 桃園市: [["黃色", "中壢區"]] }));
+  const p = await openLab({ now: () => clock, answer });
+  await p.until(() => labLamps(p)[0]);
+  assert.equal(labLamps(p)[1], null, "not for a county without the warning");
+  clock = Date.parse(end) + 50;
+  await p.until(() => !labLamps(p)[0]);
+  const q = await openLab({ now: () => clock, answer });
+  await q.settle();
+  assert.deepEqual([labLamps(q), windNotes(q)], [[null, null], []], "CWA can go on listing it");
+  assert.deepEqual([...p.errors, ...q.errors], []);
+  p.close(); q.close();
+});
+
+test("research page: where the lamps cannot be known the wind chart says so, and a failure keeps the last ones", async () => {
+  const s = "2026-12-24T10:00:00+08:00", e = "2026-12-25T23:00:00+08:00", bad = () => Response.json({ error: "測試" }, { status: 500 });
+  let overview = bad;
+  const p = await openLab({ answer: withGales(() => overview()) }), again = async (f, done) => { overview = f; p.$("labAgain").click(); await p.until(done); await labReady(p); };
+  await p.until(() => windNotes(p).length);
+  assert.deepEqual([windNotes(p), labLamps(p), p.$("labErr").hidden], [["目前讀不到強風特報。"], [null, null], true], "the forecast is there all the same");
+  await again(() => galeAnswer(s, e, { 桃園市: [["黃色", "中壢區"]], 宜蘭縣: null }), () => labLamps(p)[0]);
+  assert.deepEqual([windNotes(p), labLamps(p)[1]], [[], null], "a county in the warning of which CWA names no township");
+  await again(bad, () => windNotes(p).length);
+  assert.deepEqual([windNotes(p), labLamps(p)[0][0]], [["強風特報更新失敗，用的是 12:00 的資料。"], "yellow"]);
+  await again(() => galeAnswer(s, e, { 桃園市: null }), () => /燈號/.test(windNotes(p)[0]));
+  assert.deepEqual([windNotes(p), labLamps(p)], [["有陸上強風特報，但目前讀不到鄉鎮的燈號。"], [null, null]], "no list of townships at all");
+  await again(() => galeAnswer(s, e, { 臺北市: null }), () => !windNotes(p).length);
+  await again(() => galeAnswer(s, e, {}, { warnings: false }), () => windNotes(p).length);
+  assert.deepEqual(windNotes(p), ["強風特報更新失敗，用的是 12:00 的資料。"], "CWA's list of warnings could not be read");
   assert.deepEqual(p.errors, []);
   p.close();
 });
