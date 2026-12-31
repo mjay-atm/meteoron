@@ -156,7 +156,7 @@ test("control bar: the location button reports the township and the station dist
   const near = /^定位 · 桃園市中壢區，現況用最近的測站（約 0\.8 公里）$/;
   assert.match(p.$("stat").textContent, near);
   p.$("again").click();
-  await p.until(() => /^資料更新於 \d\d:\d\d$/.test(p.$("stat").textContent));
+  await p.until(() => p.$("stat").textContent === "資料已更新");
   assert.equal(p.$("here").textContent, "定位");
   assert.match(p.$("here").getAttribute("aria-label"), /^定位/, "the accessible name starts with the visible label");
   p.$("here").click();
@@ -329,7 +329,7 @@ test("location: current conditions come from the station nearest to the device, 
 
   // Refreshing keeps it; the position itself is never part of a request or stored
   p.$("again").click();
-  await p.until(() => /^資料更新於 \d\d:\d\d$/.test(p.$("stat").textContent));
+  await p.until(() => p.$("stat").textContent === "資料已更新");
   assert.deepEqual(await shownStations(p), mine);
   const kept = JSON.stringify([p.requests, { ...p.w.localStorage }, { ...p.w.sessionStorage }]);
   assert.ok(p.requests.some((u) => u.endsWith("/api/points")));
@@ -394,9 +394,48 @@ test("location: long after the page was opened, locating or picking a place load
   p.$("town").value = "桃園區"; p.$("town").dispatchEvent(new p.w.Event("change"));
   await p.settle();
   assert.deepEqual([updated(p), asked()], [hhmm(at), 3], "after picking");
-  assert.match(p.$("stat").textContent, new RegExp(`手動選定 · 資料更新於 ${hhmm(at)}`));
   assert.deepEqual(p.errors, []);
   p.close();
+});
+
+test("status line: the time of the data stands in it on the forecast and observation pages only, as the entry page has it under the place", async () => {
+  const at = Date.now(), now = () => at;
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "桃園區" } }, now, answer: loadedNow(now) });
+  await p.until(() => p.$("obT").textContent !== "—");
+  pickIn(p, "town", "中壢區");
+  await p.settle();
+  const seen = () => p.$("stat").textContent, onAll = () => [seen(), (p.$("goFc").click(), seen()), (p.$("tabObs").click(), seen()), (p.$("toHome").click(), seen())];
+  assert.deepEqual([onAll(), updated(p)], [["手動選定", `手動選定 · 資料更新於 ${hhmm(at)}`, `手動選定 · 資料更新於 ${hhmm(at)}`, "手動選定"], hhmm(at)]);
+  p.$("again").click();
+  await p.until(() => seen() === "資料已更新");
+  await p.settle();
+  assert.deepEqual(onAll(), ["資料已更新", `資料更新於 ${hhmm(at)}`, `資料更新於 ${hhmm(at)}`, "資料已更新"]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("entry page: one date leads the times under the place, and a time on another day has its own", async () => {
+  const shown = async (loaded, from, seen, town = "桃園區") => {
+    const time = (s) => `${s}:00+08:00`, now = () => Date.parse(time(loaded));
+    const p = openPage({ local: { wxPick: { c: "桃園市", town } }, now, answer: async (u) => {
+      const res = await loadedNow(now)(u);
+      if (!["/api/overview", "/api/town"].includes(u.pathname)) return res;
+      const d = await res.json();
+      for (const o of [...Object.values(d.counties || {}).map((c) => c.obs), ...(d.stations || [])]) if (o) o.time = seen && time(seen);
+      return Response.json({ ...d, issued: from && time(from) });
+    } });
+    await p.until(() => /更新於/.test(p.$("homeSub").textContent));
+    await p.settle();
+    const line = p.$("homeSub").textContent;
+    assert.deepEqual(p.errors, []);
+    p.close();
+    return line;
+  };
+  assert.equal(await shown("2027-01-01T06:52", "2027-01-01T06:00", "2027-01-01T06:00"), "1/1（五）預報 06:00 起 · 觀測 06:00 · 更新於 06:52");
+  assert.equal(await shown("2027-01-01T06:52", "2027-01-01T06:00", "2027-01-01T06:00", ""), "1/1（五）預報 06:00 起 · 觀測 06:00 · 更新於 06:52", "a whole county");
+  assert.equal(await shown("2027-01-01T00:05", "2026-12-31T18:00", "2026-12-31T23:50"), "1/1（五）預報 12/31 18:00 起 · 觀測 12/31 23:50 · 更新於 00:05", "just after midnight");
+  assert.equal(await shown("2026-12-31T23:40", "2027-01-01T00:00", "2026-12-31T23:30"), "12/31（四）預報 1/1 00:00 起 · 觀測 23:30 · 更新於 23:40", "just before midnight");
+  assert.equal(await shown("2027-01-01T06:52", null, null), "1/1（五）預報 — 起 · 觀測 — · 更新於 06:52", "a missing time stays missing");
 });
 
 test("location: the county and township are the ones the position lies in, not those with the nearest forecast point", async () => {
@@ -453,10 +492,10 @@ test("location: without the station data the township's station is shown and the
   await p.until(() => /^定位 · 桃園市中壢區，/.test(p.$("stat").textContent) && p.$("obM").textContent.includes("中壢"));
   assert.equal(p.$("stat").textContent, "定位 · 桃園市中壢區，最近的測站暫時抓不到，現況先用這一區的代表測站");
   p.$("again").click();
-  await p.until(() => /^資料更新於 \d\d:\d\d · 最近的測站暫時抓不到/.test(p.$("stat").textContent));
+  await p.until(() => p.$("stat").textContent === "資料已更新 · 最近的測站暫時抓不到，現況先用這一區的代表測站");
   down = false;
   p.$("again").click();
-  await p.until(() => /^資料更新於 \d\d:\d\d$/.test(p.$("stat").textContent));
+  await p.until(() => p.$("stat").textContent === "資料已更新");
   assert.equal((await shownStations(p)).block, "（新屋區）新屋測站");
   assert.deepEqual(p.errors, []);
   p.close();
@@ -2952,7 +2991,7 @@ test("offline: the page opens on the forecast loaded last, says when that was, a
   assert.match(p.$("offNote").textContent, new RegExp(`^連不上網路，這是 .+${hhmm(at)} 載入的預報。警特報和觀測連上網路才會顯示。$`));
   assert.equal(p.$("place").textContent, "桃園市中壢區");
   assert.match(p.$("goFc").textContent, /\d°C/);
-  assert.doesNotMatch(p.$("homeSub").textContent, /觀測 \d|更新於/);
+  assert.match(p.$("homeSub").textContent, /^\d+\/\d+（.）預報 \d\d:\d\d 起$/, "the date of the forecast, no observation and no time of loading: that is in the note above");
   assert.deepEqual([p.$("goObs").disabled, p.$("obM").textContent, p.$("warnHome").innerHTML, p.$("stat").textContent], [true, "連上網路才會顯示", "", "先顯示上次選的地點"]);
   p.$("goFc").click();
   await p.until(() => /10/.test(p.$("rList").textContent) && /載入/.test(p.$("mCap").textContent));
