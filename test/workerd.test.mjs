@@ -1,5 +1,5 @@
 // Runs the Worker in Cloudflare's own runtime (workerd, installed with wrangler) to check what Node cannot:
-// the Durable Object bindings, their storage, the cron handler, the redirect of a history file, unpacking a rain map, handing on compressed bytes and the memory in use.
+// the Durable Object bindings, their storage, the cron handler, the redirect of a history file, unpacking a rain map, handing on compressed bytes and how much memory it takes.
 // Skipped in Workers Builds, so a problem starting the runtime there cannot block a deploy; GitHub's test always runs it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -218,7 +218,7 @@ test("workerd: after a visitor's look, and with the cron trigger every minute, t
   }
 });
 
-test("workerd: with everything asked for at once, the memory in use stays far below the 128 MB that Cloudflare allows", { skip: miniflare ? false : "miniflare is not available" }, async (t) => {
+test("workerd: with everything asked for at once, the memory stays below the 128 MB that Cloudflare allows", { skip: miniflare ? false : "miniflare is not available" }, async (t) => {
   // Files of the same size as CWA's and NOAA's
   const now = Date.now(), run = Math.floor(now / (6 * HOUR)) * 6 * HOUR - 6 * HOUR, scan = Math.floor((now - 13 * 60e3) / 600e3) * 600e3, png = readFileSync(new URL("rain-map.png", import.meta.url));
   const grid = (nx, ny, step, unit, value) => JSON.stringify({ cwaopendata: { dataset: { datasetInfo: { parameterSet: { StartPointLongitude: "118", StartPointLatitude: "20", GridResolution: String(step), DateTime: tw(Math.floor(now / 600e3) * 600e3), GridDimensionX: String(nx), GridDimensionY: String(ny), ...unit } }, contents: { content: Array.from({ length: nx * ny }, (_, k) => value(k)).join(",") } } } });
@@ -242,8 +242,11 @@ test("workerd: with everything asked for at once, the memory in use stays far be
     return new Response(files[name] || "", { status: files[name] ? 200 : 404, headers: { ETag: `"${name}"` } });
   };
   const paths = [...["宜蘭縣", "新北市", "桃園市", "彰化縣", "屏東縣"].map((c) => `rain?county=${encodeURIComponent(c)}&week=1`), `rain?county=${encodeURIComponent("桃園市")}`, "radar", "clouds?area=asia"], colour = ["taiwan", "asia"].map((area) => `clouds?area=${area}&look=colour&time=${encodeURIComponent(tw(dusk))}`);
-  /** The most memory while a new runtime answers what is asked for: what is still in use after collecting the garbage, looked at between the steps of the work, or all of it */
-  const measure = async (asks, collect) => {
+  /**
+   * The most memory while a new runtime answers what is asked for, looked at between the steps of the work, with the garbage that is not collected yet.
+   * Collecting it before each look gives chance figures: a whole step can run between the two, and what it drops is counted.
+   */
+  const measure = async (asks) => {
     const mf = start(reply, { inspectorPort: 9340 });
     try {
       await mf.ready;
@@ -251,7 +254,7 @@ test("workerd: with everything asked for at once, the memory in use stays far be
       let going = true, most = 0;
       const watch = (async () => {
         while (going) {
-          if (collect) await ask("HeapProfiler.collectGarbage"); else await new Promise((r) => setTimeout(r, 5));
+          await new Promise((r) => setTimeout(r, 5));
           const { usedSize, backingStorageSize } = await ask("Runtime.getHeapUsage");
           most = Math.max(most, usedSize + backingStorageSize);
         }
@@ -260,14 +263,17 @@ test("workerd: with everything asked for at once, the memory in use stays far be
       const took = Date.now() - from;
       going = false; await watch; close();
       assert.deepEqual(got, asks.map(() => 200));
-      t.diagnostic(`${asks.length} requests: ${(most / 1e6).toFixed(0)} MB ${collect ? "in use" : "with garbage"}, ${(took / 1e3).toFixed(1)} s`);
+      t.diagnostic(`${asks.length} requests: ${(most / 1e6).toFixed(0)} MB, ${(took / 1e3).toFixed(1)} s`);
       return most;
     } finally {
       await mf.dispose();
     }
   };
-  // 61 MB when all files were read at once, 29 MB in turn, 36 MB with the true colour pictures of noon (2026-12-27); those of dusk need all six bands. Garbage that is not collected yet comes on top: 121, 64 and 61 MB.
-  const most = await measure([...paths, ...colour], true);
-  assert.ok(most > 10e6 && most < 45e6, `${most} bytes`);
-  await measure([...paths, ...colour], false);
+  // Which steps meet and when garbage is collected is left to chance, so the middle one of three runs counts.
+  // Single runs until 2026-12-31: 54 to 104 MB. The code from before large files were read in turn (PR #26) took 113 to 192 MB, even without the true colour pictures.
+  const all = [];
+  for (let k = 0; k < 3; k++) all.push(await measure([...paths, ...colour]));
+  const middle = all.sort((a, b) => a - b)[1];
+  t.diagnostic(`middle one: ${(middle / 1e6).toFixed(0)} MB, limit 115 MB`);
+  assert.ok(middle > 10e6 && middle < 115e6, `${middle} bytes`);
 });
