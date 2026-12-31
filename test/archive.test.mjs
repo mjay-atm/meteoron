@@ -5,6 +5,7 @@ import { ObservationArchive, importRows, rainRows, toColumns, weatherRows } from
 import worker from "../src/index.js";
 import { _resetForTests } from "../src/api.js";
 import { parseXml } from "../src/cwa.js";
+import { gustRows, gustUrl } from "../src/gusts.js";
 import { installMockCwa } from "./fixtures.mjs";
 
 const HOUR = 3600e3;
@@ -12,14 +13,13 @@ const sqlite = await import("node:sqlite").catch(() => null);
 const needsSqlite = { skip: sqlite ? false : "this Node version has no node:sqlite" };
 
 /** The parts of Durable Object storage the archive uses, on Node's own SQLite */
-function storage() {
-  const db = new sqlite.DatabaseSync(":memory:");
+function storage(db = new sqlite.DatabaseSync(":memory:")) {
   let writes = 0;
   return {
     sql: {
       exec(sql, ...params) {
         const st = db.prepare(sql);
-        if (/^\s*SELECT/i.test(sql)) { const rows = st.all(...params); return { toArray: () => rows }; }
+        if (/^\s*(SELECT|PRAGMA)/i.test(sql)) { const rows = st.all(...params); return { toArray: () => rows }; }
         writes += Number(st.run(...params).changes);
         return { toArray: () => [] };
       },
@@ -256,6 +256,127 @@ test("history keeps at most 31 days and leaves unknown stations empty", needsSql
   assert.deepEqual(a.history("C0C701", T10), { station: "C0C701", since: null, from: null, hours: 0, v: {} });
 });
 
+const gust = (ms, speed, deg = 40) => ({ GustInfo: { PeakGustSpeed: String(speed), Occurred_at: { WindDirection: String(deg), DateTime: ms == null ? "-99" : tw(ms) } } });
+
+test("gusts: the reading on the hour gives the highest gust of the hour before it, and only of that hour", () => {
+  const of = (extra) => { const [r] = weatherRows({ records: { Station: [station("467590", T10, 20, extra)] } }); return [r.gs ?? null, r.gd ?? null, r.ga ?? null]; };
+  assert.deepEqual(of(gust(T10 - 24 * 60e3, "11.4")), [114, 40, 24]);
+  assert.deepEqual(of(gust(T10, "0.0", 0)), [0, 0, 0], "no wind at all is a reading");
+  assert.deepEqual(of(gust(T10 - 59 * 60e3, "7", -99)), [70, null, 59]);
+  for (const [why, g] of [["the hour before", gust(T10 - HOUR, "9")], ["later", gust(T10 + 60e3, "9")], ["no time", gust(null, "9")], ["none", gust(null, "-99", -99)], ["no field", {}]]) assert.deepEqual(of(g), [null, null, null], why);
+});
+
+test("gusts: saved with the hour, and a station in both datasets is written once", needsSqlite, async () => {
+  const { a, s } = make();
+  const calls = mockCwa({
+    "O-A0001-001": () => ({ Station: [station("467590", T10, 20), station("C0C700", T10, 21, gust(T10 - 5 * 60e3, "8.1"))] }),
+    "O-A0003-001": () => ({ Station: [station("467590", T10, 20, { UVIndex: "3", ...gust(T10 - 24 * 60e3, "11.4") })] }),
+    "C-B0024-001": () => new Response("", { status: 500 }),
+  });
+  await quiet(() => a.collect(T10 + 10 * 60e3));
+  assert.equal(s.writes, 2);
+  assert.ok(calls.filter((c) => /^O-A000[13]/.test(c.id)).every((c) => c.params.WeatherElement.split(",").includes("GustInfo")));
+  const { v, g10 } = a.history("467590", T10);
+  assert.deepEqual([v.t[0], v.uv[0], v.gs[0], v.gd[0], v.ga[0], g10], [20, 3, 11.4, 40, 24, null]);
+  assert.equal(a.history("C0C700", T10).v.gs[0], 8.1);
+});
+
+test("gusts: a table from before them gets the columns and keeps its rows", needsSqlite, () => {
+  const db = new sqlite.DatabaseSync(":memory:"), h = T10 / HOUR;
+  db.exec(`CREATE TABLE obs (sid TEXT NOT NULL, h INTEGER NOT NULL, ${["ta", "rh", "ws", "wd", "pa", "uv", "r1", "rd", "s1", "sd"].map((c) => `${c} INTEGER`).join(", ")}, PRIMARY KEY (sid, h)) WITHOUT ROWID;
+    INSERT INTO obs (sid, h, ta, ws) VALUES ('C0C700', ${h - 1}, 216, 5)`);
+  const open = () => new ObservationArchive({ storage: storage(db) }, { CWA_API_KEY: "FAKE" });
+  open().save([{ sid: "C0C700", time: tw(T10), ta: 210, gs: 81, gd: 40, ga: 5 }], ObservationArchive.UPSERT);
+  const { v } = open().history("C0C700", T10); // a second start changes nothing
+  assert.deepEqual([v.t, v.ws, v.gs, v.ga], [[21.6, 21], [0.5, null], [null, 8.1], [null, 5]]);
+});
+
+const STEP = 600e3;
+/** A row of QPEplus, with only the fields that are read. ago: how many minutes before the reading the gust blew */
+const gauge10 = (id, ms, speed, ago = 3, deg = 40) => ({ type: "Feature", properties: {
+  STID: id, WS15M: String(speed), WD15M: String(deg), WS15T: tw(ms - ago * 60e3).slice(11, 16).replace(":", ""), OBS_TIME: tw(ms).slice(0, 16).replace("T", "_").replace(":", "") } });
+/** Mock QPEplus: reading (ms) -> its rows, or a status. Returns the readings asked for, as "HH:mm" */
+function mockQpe(answer, name = (ms) => tw(ms).slice(11, 16)) {
+  const asked = [];
+  globalThis.fetch = async (url) => {
+    const [, y, mo, d, h, mi] = /^https:\/\/qpeplus\.cwa\.gov\.tw\/static\/data\/station\/15M_json\/\d{4}\/\d\d\/\d\d\/\d\d\/(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)\.QPESUMS_STATION\.15M\.geojson$/.exec(url);
+    const ms = Date.UTC(y, mo - 1, d, h, mi), a = answer(ms);
+    asked.push(name(ms));
+    return typeof a === "number" ? new Response("", { status: a }) : Response.json({ type: "FeatureCollection", features: a });
+  };
+  return asked;
+}
+/** The runs of the cron trigger, every 5 minutes, from one time (ms) to another */
+const runGusts = (a, from, to) => quiet(async () => { for (let t = from; t <= to; t += 300e3) await a.collectGusts(t); });
+
+test("QPEplus: the address is in UTC; missing codes and a clock that runs ahead", () => {
+  assert.equal(gustUrl(Date.parse("2026-12-27T07:50:00+08:00") / STEP), "https://qpeplus.cwa.gov.tw/static/data/station/15M_json/2026/12/26/23/202612262350.QPESUMS_STATION.15M.geojson");
+  const none = { properties: { STID: "C0A640", WDIR: null, WDSD: null, WS15M: "-9.7", WD15M: "-97", WS15T: "-997", OBS_TIME: "2026-12-23_1000" } };
+  const rows = gustRows({ features: [none, gauge10("C0AG80", T10, "6.6", 7, 33), gauge10("C0AC80", T10, "4.1", -1), gauge10("C0AK30", T10, "5", 200), gauge10("C0AH10", Date.parse("2026-12-24T00:00:00+08:00"), "3.0", 4), { properties: null }] });
+  assert.deepEqual(rows.map((r) => [r.sid, r.gs, r.gd, r.ga]), [["C0AG80", 66, 33, 7], ["C0AC80", 41, 40, -1], ["C0AK30", 50, 40, null], ["C0AH10", 30, 40, 4]]);
+  assert.equal(rows[0].t, T10 / STEP);
+});
+
+test("QPEplus: one request for each file, 30 minutes after its time; the hour's highest is saved when the hour is over", needsSqlite, async () => {
+  const { a, s } = make(), speeds = { "10:10": 5, "10:20": 9.3, "10:30": 4, "10:50": 9.3, "11:00": 2 }; // none at 10:40
+  const asked = mockQpe((ms) => {
+    const at = tw(ms).slice(11, 16), rows = [gauge10("C0C480", ms, 1)];
+    if (speeds[at]) rows.push(gauge10("C0C700", ms, speeds[at], 4));
+    if (at !== "11:00") rows.push(gauge10("C0C999", at === "11:10" ? ms - STEP : ms, at === "11:10" ? 7 : 3)); // its reading of 11:00 comes with the next file
+    return rows;
+  });
+  a.save([{ sid: "C0C700", time: tw(T10 + HOUR), ta: 210, ws: 20 }], a.constructor.UPSERT);
+  await runGusts(a, T10 + 32 * 60e3, T10 + 95 * 60e3);
+  assert.deepEqual(asked, ["10:00", "10:10", "10:20", "10:30", "10:40", "10:50", "11:00"], "13 runs, one request in 10 minutes");
+  assert.equal(a.history("C0C700", T10 + 2 * HOUR).v.gs[0], null, "a few stations report late, so the hour waits for one more file");
+  await runGusts(a, T10 + 102 * 60e3, T10 + 107 * 60e3);
+  const { v, g10 } = a.history("C0C700", T10 + 2 * HOUR);
+  assert.deepEqual([v.t[0], v.gs[0], v.gd[0], v.ga[0]], [21, 9.3, 40, 44], "the first of two equal ones, 10:16, beside the readings of the hour");
+  assert.deepEqual([g10.from, g10.gs, g10.ga], ["2026-12-23T10:10:00+08:00", [5, 9.3, 4, null, 9.3, 2], [4, 4, 4, null, 4, 4]], "the reading that is missing stays empty");
+  assert.equal(a.history("C0C999", T10 + 2 * HOUR).v.gs[0], 7, "with the late reading");
+  assert.equal(a.history("C0C480", T10 + 2 * HOUR).v.gs.length, 1, "not of the hour before, of which only one file was read");
+  const before = s.writes;
+  await runGusts(a, T10 + 107 * 60e3, T10 + 107 * 60e3);
+  assert.deepEqual([asked.length, s.writes], [8, before], "nothing new: no request");
+});
+
+test("QPEplus: a gust from the open data stays unless a 10-minute one of the same hour is higher", needsSqlite, async () => {
+  const { a } = make();
+  mockQpe((ms) => [gauge10("C0C700", ms, 6), gauge10("C0C480", ms, 6)]);
+  a.save([["C0C700", 90], ["C0C480", 50]].map(([sid, gs]) => ({ sid, time: tw(T10 + HOUR), gs, gd: 10, ga: 1 })), a.constructor.UPSERT);
+  await runGusts(a, T10 + 32 * 60e3, T10 + 107 * 60e3);
+  const of = (sid) => { const { v } = a.history(sid, T10 + 2 * HOUR); return [v.gs[0], v.gd[0], v.ga[0]]; };
+  assert.deepEqual([of("C0C700"), of("C0C480")], [[9, 10, 1], [6, 40, 53]]);
+});
+
+test("QPEplus: a missed file is asked for again between two others; after failures the wait grows; an old one is given up", needsSqlite, async () => {
+  const { a } = make();
+  let bad = (at) => at === "10:20";
+  const asked = mockQpe((ms) => (bad(tw(ms).slice(11, 16)) ? 404 : [gauge10("C0C700", ms, 5)]));
+  await runGusts(a, T10 + 42 * 60e3, T10 + 57 * 60e3);
+  bad = () => false;
+  await runGusts(a, T10 + 62 * 60e3, T10 + 72 * 60e3);
+  assert.deepEqual(asked, ["10:10", "10:20", "10:30", "10:20", "10:40"], "the newest first, then the gap");
+  bad = () => true; asked.length = 0;
+  await runGusts(a, T10 + 77 * 60e3, T10 + 24 * HOUR);
+  assert.equal(asked.length, 9, "after 10, 20, 40, 80, 160 and 320 minutes, then every 6 hours");
+  // Back in the afternoon of the next day, but the files of its morning are gone
+  const later = mockQpe((ms) => (tw(ms).slice(11, 16) < "10:00" ? 404 : [gauge10("C0C700", ms, 5)]), (ms) => ms);
+  await runGusts(a, T10 + 24 * HOUR + 6 * HOUR, T10 + 24 * HOUR + 9 * HOUR);
+  assert.ok(later.length > 20 && later.length <= 37 && new Set(later).size === later.length, "no file twice, one request a run at most");
+});
+
+test("QPEplus: when refused it stops for a day", needsSqlite, async () => {
+  for (const status of [401, 403, 429]) {
+    const { a } = make(), asked = mockQpe(() => status);
+    await runGusts(a, T10, T10 + 23 * HOUR);
+    assert.equal(asked.length, 1, `HTTP ${status}`);
+    await runGusts(a, T10 + 24 * HOUR, T10 + 24 * HOUR);
+    assert.equal(asked.length, 2);
+    assert.equal(a.history("C0C700", T10).since, null);
+  }
+});
+
 test("/api/history: known stations only, same protection as the other endpoints", needsSqlite, async () => {
   _resetForTests();
   const { a } = make();
@@ -272,6 +393,16 @@ test("/api/history: known stations only, same protection as the other endpoints"
   assert.equal((await get("station=C0ZZZZ")).status, 404);
   assert.equal((await get("station=' OR 1=1")).status, 400);
   assert.equal((await get("station=467050", {})).status, 403);
+});
+
+test("the cron run of every minute asks for gusts every 5 minutes, and only while the setting is on", needsSqlite, async () => {
+  const { a } = make(), asked = mockQpe(() => [gauge10("C0C700", T10, 5)]), ARCHIVE = { idFromName: (n) => n, get: () => ({ fetch: (url, init) => a.fetch(new Request(url, init)) }) };
+  const run = async (env, from, to) => { for (let m = from; m <= to; m++) await worker.scheduled({ cron: "* * * * *", scheduledTime: T10 + m * 60e3 }, { ARCHIVE, ...env }, {}); };
+  await quiet(() => run({}, 0, 9));
+  await quiet(() => run({ QPEPLUS_GUSTS: "off" }, 0, 9));
+  assert.deepEqual(asked, []);
+  await quiet(() => run({ QPEPLUS_GUSTS: "on" }, 0, 2));
+  assert.equal(asked.length, 1);
 });
 
 test("the cron run reaches the archive", needsSqlite, async () => {

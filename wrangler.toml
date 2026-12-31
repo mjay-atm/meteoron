@@ -28,7 +28,7 @@ new_sqlite_classes = ["RainForecast"]
 
 # The reading taken on the hour appears some 5 to 25 minutes later, so look for it every 5 minutes until minute 40.
 # The same runs have the rain forecast object look for a new run of the numerical models.
-# Every minute: read new cloud pictures before anyone asks for them (src/index.js tells the two apart by their text).
+# Every minute: read new cloud pictures before anyone asks for them and, every 5 minutes, look for new 10-minute gusts (src/index.js tells the two apart by their text).
 [triggers]
 crons = ["5-40/5 * * * *", "* * * * *"]
 
@@ -62,6 +62,8 @@ ALLOWED_ORIGINS = "https://mjay-atm.github.io"
 CLOUD_FIRST = "noaa"
 # "on": the cloud pictures of the last day are read before anyone asks for them, as long as someone looked in the last two days (src/pictures.js); anything else: only when asked for.
 CLOUD_AHEAD = "on"
+# "on": the 10-minute gusts of some 500 automatic stations are read from CWA's QPEplus site, one file per 10 minutes (src/gusts.js); anything else: no request to that site.
+QPEPLUS_GUSTS = "on"
 # Max API requests per IP per minute
 RATE_LIMIT_PER_MIN = "60"
 

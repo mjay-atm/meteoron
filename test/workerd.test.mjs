@@ -15,12 +15,12 @@ const miniflare = process.env.WORKERS_CI ? null : await import("miniflare").catc
 const HOUR = 3600e3;
 const tw = (ms) => new Date(ms + 8 * HOUR).toISOString().replace(/\.\d+Z$/, "+08:00");
 
-/** The Worker in workerd, with outbound requests answered by reply(url, Response). more: options for the runtime */
-function start(reply, more = {}) {
+/** The Worker in workerd, with outbound requests answered by reply(url, Response). more: options for the runtime. entry: code of an entry module to use instead of index.js */
+function start(reply, more = {}, entry = null) {
   const src = fileURLToPath(new URL("../src/", import.meta.url));
   const files = ["index.js", ...readdirSync(src).filter((f) => f !== "index.js")]; // the entry module comes first
   return new miniflare.Miniflare(miniflare.convertV4MiniflareOptions({
-    modules: files.map((f) => ({ type: "ESModule", path: join(src, f) })),
+    modules: [...(entry ? [{ type: "ESModule", path: join(src, "entry.js"), contents: entry }] : []), ...files.map((f) => ({ type: "ESModule", path: join(src, f) }))],
     modulesRoot: src,
     compatibilityDate: "2026-12-01",
     bindings: { CWA_API_KEY: "FAKE" },
@@ -78,6 +78,42 @@ test("workerd: cron saves observations and /api/history returns them", { skip: m
     assert.equal(d.since, tw(hour - HOUR), "the previous hour comes from CWA's past file");
     assert.deepEqual(d.v.t, [20.4, 21.6]);
     assert.equal(d.v.rain[1], 1.5);
+  } finally {
+    await mf.dispose();
+  }
+});
+
+test("workerd: an archive from before the gusts keeps its rows, gets the new columns and collects 10-minute gusts", { skip: miniflare ? false : "miniflare is not available" }, async () => {
+  const hour = Math.floor(Date.now() / HOUR) * HOUR, asked = [];
+  const geo = { Coordinates: [{ CoordinateName: "WGS84", StationLatitude: "24.97", StationLongitude: "121.25" }], CountyName: "桃園市", TownName: "中壢區" };
+  const now = { Station: [{ StationName: "中壢", StationId: "C0C700", ObsTime: { DateTime: tw(hour) }, GeoInfo: geo, WeatherElement: { AirTemperature: "21.6" } }] };
+  // The table as it was in the live archive until 2026-12-31, with a row
+  const entry = `import worker from "./index.js";
+    import { ObservationArchive as Archive } from "./archive.js";
+    export { RainForecast } from "./rain.js";
+    export class ObservationArchive extends Archive {
+      constructor(state, env) {
+        state.storage.sql.exec("CREATE TABLE IF NOT EXISTS obs (sid TEXT NOT NULL, h INTEGER NOT NULL, ta INTEGER, rh INTEGER, ws INTEGER, wd INTEGER, pa INTEGER, uv INTEGER, r1 INTEGER, rd INTEGER, s1 INTEGER, sd INTEGER, PRIMARY KEY (sid, h)) WITHOUT ROWID");
+        state.storage.sql.exec("INSERT OR IGNORE INTO obs (sid, h, ta, ws) VALUES ('C0C700', ?, 204, 12)", ${hour / HOUR - 1});
+        super(state, env);
+      }
+    }
+    export default worker;`;
+  const mf = start((url, Response) => {
+    if (url.host !== "qpeplus.cwa.gov.tw") return new Response(JSON.stringify({ success: "true", records: url.pathname.endsWith("/O-A0001-001") ? now : { Station: [] } }));
+    asked.push(url.pathname);
+    const [, y, mo, d, h, mi] = /(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)\.QPESUMS_STATION/.exec(url.pathname), at = tw(Date.UTC(y, mo - 1, d, h, mi)), time = at.slice(11, 16).replace(":", "");
+    return new Response(JSON.stringify({ type: "FeatureCollection", features: [{ type: "Feature", properties: { STID: "C0C700", WS15M: "6.6", WD15M: "33", WS15T: time, OBS_TIME: `${at.slice(0, 10)}_${time}` } }] }));
+  }, { bindings: { CWA_API_KEY: "FAKE", QPEPLUS_GUSTS: "on" } }, entry);
+  try {
+    const worker = await mf.getWorker(), run = (minute) => worker.scheduled({ cron: "* * * * *", scheduledTime: new Date(hour + minute * 60e3) });
+    assert.deepEqual([(await run(1)).outcome, asked.length], ["ok", 0]);
+    assert.deepEqual([(await run(2)).outcome, asked.length], ["ok", 1]);
+    const res = await mf.dispatchFetch("http://localhost/api/history?station=C0C700", { headers: { "Sec-Fetch-Site": "same-origin" } });
+    assert.equal(res.status, 200);
+    const { v, g10 } = await res.json();
+    assert.deepEqual([v.t[0], v.ws[0], v.gs[0]], [20.4, 1.2, null]);
+    assert.deepEqual([g10.gs, g10.gd, g10.ga], [[6.6], [33], [0]]);
   } finally {
     await mf.dispose();
   }
