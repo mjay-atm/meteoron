@@ -2331,7 +2331,7 @@ const ro = new ResizeObserver(() => { const t = TD(); if (t && !$('threeH').hidd
 const savedLab = () => { try { return JSON.parse(localStorage.getItem('wxLab')).filter(x => ORDER.includes(x[0]) && x[1] && typeof x[1] === 'string').map(x => [x[0], x[1]]); } catch(e) { return null; } };
 let labList = savedLab() || [];      // [county, township], in the order they were picked
 let labMore = false, labC = '', labShown = '';      // picker: open, its county, the county whose townships it lists
-let labSel = null, labHeld = null;   // start of the marked period (ms); the one a mouse click holds while the pointer moves
+let labSel = null, labHover = false;   // start of the marked period (ms); whether it is only previewed by the mouse, not chosen
 let labGeo = null;                   // what is drawn: { rows, T: its periods, X: period -> left edge of its column in px, days, scales }
 let labBlock = 0, labTouched = false;      // the block that the row at the top speaks of, counted as in labCharts(), and whether a touch chose it: see labLook()
 let labRain = 'week';                // what the rain section shows: hour, week or pop; not remembered
@@ -2799,10 +2799,10 @@ function setBlock(i, touched){ labTouched = touched; if (i !== labBlock) { labBl
 let labDue = 0;
 window.addEventListener('scroll', () => { if (st.view === 'lab') labDue ||= requestAnimationFrame(() => { labDue = 0; labLook(); }); }, { passive: true });
 /* A day is marked by its first period */
-const stepLab = d => { const { S, at } = labSteps(); labHeld = null; markLab(S[Math.max(0, at + d)][0].s); };
+const stepLab = d => { const { S, at } = labSteps(); labHover = false; markLab(S[Math.max(0, at + d)][0].s); };
 $('labPrev').addEventListener('click', () => stepLab(-1));
 $('labNext').addEventListener('click', () => stepLab(1));
-/* As on the 3-hourly chart: a finger marks the period under it, a mouse previews and a click holds. Tapping or clicking the held one again lets go. */
+/* As on the 3-hourly chart: a finger, a click or the buttons above choose a period, and tapping or clicking it again lets go. While none is chosen, the mouse previews the one under it. */
 let labTap = null;      // the period marked before this touch, while the finger has not moved to another one
 /* The period under the finger or the mouse, whose block is then the one that the row at the top speaks of */
 const labAt = e => {
@@ -2816,16 +2816,19 @@ const labAt = e => {
 };
 $('labBox').addEventListener('pointerdown', e => {
   const v = labAt(e); if (v === undefined) return;
-  if (e.pointerType === 'mouse') { labHeld = labHeld === v ? null : v; markLab(labHeld); }
-  else { labTap = labSel === v ? v : null; markLab(v); }
+  const again = labSel === v && !labHover, mouse = e.pointerType === 'mouse';
+  labHover = false;
+  if (!mouse) labTap = again ? v : null;
+  markLab(mouse && again ? null : v);
 });
 $('labBox').addEventListener('pointermove', e => {
-  if (e.pointerType === 'mouse' ? labHeld !== null : !e.isPrimary) return;
+  const mouse = e.pointerType === 'mouse';
+  if (mouse ? labSel !== null && !labHover : !e.isPrimary) return;
   const v = labAt(e); if (v === undefined || v === labSel) return;
-  labTap = null; markLab(v);
+  labTap = null; labHover = mouse; markLab(v);
 });
 $('labBox').addEventListener('pointerup', e => { if (e.pointerType !== 'mouse' && labTap !== null) markLab(labTap = null); });
-$('labBox').addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && labHeld === null) markLab(null); });
+$('labBox').addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && labHover) { labHover = false; markLab(null); } });
 new ResizeObserver(() => $('labCharts').style.setProperty('--bar', $('labBar').offsetHeight + 'px')).observe($('labBar'));
 let labW = 0;
 window.addEventListener('resize', () => { const w = $('labBox').clientWidth; if (st.view === 'lab' && w && w !== labW) { labW = w; drawLab(); drawEcho(); drawClouds(); } });

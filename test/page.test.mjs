@@ -1906,6 +1906,55 @@ test("research page: a tap on a temperature chart marks the whole day; the chart
   p.close();
 });
 
+/** The mouse over chart i of the first township at x, and pressed there; without i it leaves the charts */
+const mouseLab = (p, i, x, press = false) => {
+  const send = (el, type, bubbles = true) => el.dispatchEvent(Object.assign(new p.w.Event(type, { bubbles }), { clientX: x, pointerType: "mouse", isPrimary: true }));
+  if (i === undefined) return send(p.$("labBox"), "pointerleave", false);
+  for (const type of press ? ["pointermove", "pointerdown", "pointerup"] : ["pointermove"]) send(labRows(p, i)[0].querySelector("svg"), type);
+};
+
+test("research page: a chosen period stays while the mouse passes over the charts, whichever way it was chosen; without one the mouse previews", async () => {
+  let now = LAB_NOW;
+  const p = await openTemps([Array.from({ length: 14 }, (_, i) => [10 + i % 3, 15 + i])], { now: () => now }), X = dayX(p), cap = () => p.$("labCap").textContent;
+  /** The row at the top, the figures and the marked columns of wind and temperature */
+  const shown = () => [cap(), ...[0, 2].flatMap((i) => [labFigures(p, i)[0], labRows(p, i)[0].querySelector(".lsel").getAttribute("x")])];
+  /** The same with the mouse on the wind of day d, on its temperature, and after it has left */
+  const pass = (d) => [[0, X[d] - 5], [2, X[d]], []].map((at) => { mouseLab(p, ...at); return shown(); });
+  const stays = (text, why) => { const now = shown(); assert.equal(now[0], text, why); assert.deepEqual(pass(5), [now, now, now], why); };
+  const none = shown();
+  assert.deepEqual(pass(2).map((x) => x[0]), ["12/26（六）白天", "12/26（六）整天", none[0]]);
+  assert.deepEqual(shown(), none, "a preview goes with the mouse");
+  p.$("labNext").click(); p.$("labNext").click();
+  stays("12/25（五）整天", "chosen with the buttons, by day");
+  p.$("labNext").click();
+  stays("12/26（六）整天", "and they go on from there");
+  mouseLab(p, 0, X[3] - 5, true);
+  stays("12/27（日）白天", "clicked");
+  p.$("labNext").click();
+  stays("12/27（日）晚上", "chosen with the buttons, by halves");
+  mouseLab(p, 0, X[3] + 5, true);
+  assert.deepEqual(shown(), none, "a click on the chosen one lets go");
+  mouseLab(p, 0, X[1] - 5);
+  assert.equal(cap(), "12/25（五）白天", "and the mouse previews again");
+  mouseLab(p, 0, X[1] - 5, true);
+  stays("12/25（五）白天", "a click on the period in the preview chooses it");
+  mouseLab(p, 0, X[1] - 5, true); mouseLab(p, 0, X[2] - 5);
+  p.$("labNext").click();
+  stays("12/26（六）晚上", "chosen from the keyboard while the mouse is on a chart");
+  tapLab(p, 2, 0, X[3]);
+  labRows(p, 2)[0].querySelector("svg").dispatchEvent(Object.assign(new p.w.Event("pointermove", { bubbles: true }), { clientX: X[4], pointerType: "touch", isPrimary: true }));
+  stays("12/28（一）整天", "chosen with a finger");
+  // The chosen day is over: the mouse previews again
+  now = tpe("2026-12-29T12:10"); p.$("labAgain").click();
+  await labReady(p);
+  mouseLab(p, 2, dayX(p)[1]);
+  assert.equal(cap(), "12/30（三）整天");
+  mouseLab(p);
+  assert.match(cap(), /更新$/);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
 test("research page: the row at the top names the period or the whole day, whichever the block in view shows, and its buttons go by the same", async () => {
   const p = await openTemps([Array.from({ length: 13 }, (_, i) => [10, 15 + i])]), X = dayX(p), top = () => [p.$("labCap").textContent, p.$("labPrev").getAttribute("aria-label"), p.$("labNext").getAttribute("aria-label")];
   // The blocks are 300, 320 and 400 px high, the first one below the row at the top (48 px) until the page is scrolled; the middle of the screen is at 398 px
