@@ -43,12 +43,19 @@ export function gustRows(file) {
   });
 }
 
-/** The gusts in the file of reading t. Throws Refused, or another error when there is no such file or no answer. */
-export async function gustFile(t) {
+/** Minutes from reading t until the site had written its file, null if it does not say. The file's age is taken by the site's own clock. */
+function fileLag(t, headers, now) {
+  const age = (Date.parse(headers.get("Date")) || now) - Date.parse(headers.get("Last-Modified"));
+  const lag = Math.ceil((now - age - t * STEP_MS) / 60e3);
+  return age >= 0 && lag > 0 ? lag : null;
+}
+
+/** The file of reading t: { rows: its gusts, lag: see fileLag }. Throws Refused, or another error when there is no such file or no answer. */
+export async function gustFile(t, now = Date.now()) {
   const res = await fetch(gustUrl(t), { headers: { "User-Agent": "weather-archive (automated, one file per 10 minutes)" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if ([401, 403, 429, 451].includes(res.status)) throw new Refused(`QPEplus: HTTP ${res.status}`);
   if (!res.ok) throw new Error(`QPEplus: HTTP ${res.status}`);
-  const rows = gustRows(await res.json()).filter((r) => r.t <= t && r.t > t - LATE);
+  const lag = fileLag(t, res.headers, now), rows = gustRows(await res.json()).filter((r) => r.t <= t && r.t > t - LATE);
   if (!rows.length) throw new Error("QPEplus: no gusts in the file");
-  return rows;
+  return { rows, lag };
 }

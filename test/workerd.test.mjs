@@ -107,7 +107,7 @@ test("workerd: an archive from before the gusts keeps its rows, gets the new col
   }, { bindings: { CWA_API_KEY: "FAKE", QPEPLUS_GUSTS: "on" } }, entry);
   try {
     const worker = await mf.getWorker(), run = (minute) => worker.scheduled({ cron: "* * * * *", scheduledTime: new Date(hour + minute * 60e3) });
-    assert.deepEqual([(await run(1)).outcome, asked.length], ["ok", 0]);
+    assert.deepEqual([(await run(1)).outcome, asked.length], ["ok", 1]);
     assert.deepEqual([(await run(2)).outcome, asked.length], ["ok", 1]);
     const res = await mf.dispatchFetch("http://localhost/api/history?station=C0C700", { headers: { "Sec-Fetch-Site": "same-origin" } });
     assert.equal(res.status, 200);

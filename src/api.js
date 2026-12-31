@@ -32,6 +32,7 @@ const RESULT_TTL = 300; // seconds: parsed API results
 const RADAR_TTL = 60; // seconds: radar echoes. New ones come every 10 minutes, and past ones are kept by the Durable Object
 const CLOUDS_TTL = 60; // seconds: cloud pictures, likewise
 const STATIONS_TTL = 60; // seconds: station observations shared by all townships
+const HISTORY_TTL = 60; // seconds: one station's saved observations, so that a new gust soon shows
 const LIVE_TTL = 30; // seconds: CWA's 10-minute observations and gauges in the Cloudflare cache. The gauges are about 5 minutes ahead of the weather words, so waits must stay short
 const STATIC_TTL = 3600; // seconds: township lists, county forecast points, sunrise/sunset
 const FAIL_TTL = 20; // seconds: a failed build is remembered, so retries do not each reach CWA
@@ -125,6 +126,7 @@ export async function handleApi(request, env, ctx, url) {
       if (!(await stationList(env, ctx)).some((s) => s.station_id === id)) return jsonRes({ error: "找不到這個測站。" }, 404, cors);
       key = `history:${id}`;
       build = () => stationHistory(env, id);
+      ttl = HISTORY_TTL;
     } else {
       return jsonRes({ error: "not found" }, 404, cors);
     }
