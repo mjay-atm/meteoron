@@ -99,9 +99,9 @@ button.warnT{cursor:pointer}
 .warnT>span{flex:1;min-width:0}
 .warnT span span{white-space:nowrap}
 .warnT i{--lamp:var(--ink);width:10px;height:10px;border-radius:50%;background:var(--lamp);flex:none;margin-top:6px}
-.warnT i.yellow{--lamp:#f2c100}
-.warnT i.orange{--lamp:#ff8420}
-.warnT i.red{--lamp:#ff4b40}
+.warnT i.yellow,.lamp.yellow{--lamp:#f2c100}
+.warnT i.orange,.lamp.orange{--lamp:#ff8420}
+.warnT i.red,.lamp.red{--lamp:#ff4b40}
 .warnT svg{width:22px;height:22px;flex:none;color:var(--soft)}
 .warnT[aria-expanded=true] svg{color:var(--link)}
 .warnX{padding:0 12px 12px 32px}
@@ -394,6 +394,13 @@ h2 small{font-size:13px;color:#d0dde9;font-weight:500}
 .lr text.v{font-size:13px;fill:#fff;font-weight:700;paint-order:stroke;stroke:#12263a;stroke-width:3px;stroke-linejoin:round}
 .lr text.key{fill:#0b1520;stroke:none}
 .lr .plate{fill:#eef4f9}
+.lamp{fill:var(--lamp)}
+.lr text.on,.lamps text{font-size:11px;font-weight:700;fill:#0b1520}
+.lr text.by{font-size:11px;font-weight:700;fill:#fff}
+.lr text.gale{font-size:11px;fill:#d9e4ee}
+.lamps{display:grid;gap:4px}
+.lamps span{display:flex;align-items:center;gap:8px}
+.lamps svg{width:29px;height:14px;flex:none}
 /* The next hour: one bar per township */
 .hb{width:100%;border-collapse:collapse;font-size:14px}
 .hb th,.hb td{height:30px;padding:0}
@@ -2290,6 +2297,7 @@ function openLab(){
   openClouds();
 }
 function loadLab(again = false){
+  if (labList.length) loadGales(again);
   for (const c of new Set(labList.map(x => x[0]))) {
     const d = LAB.get(c) || { fc: null, rain: null, fcErr: '', rainErr: '', at: 0, left: 0 };
     LAB.set(c, d);
@@ -2303,6 +2311,29 @@ function loadLab(again = false){
     }
   }
 }
+/* The strong wind warnings, from the overview that the entry page shows them from; the other pages load their own when they are opened */
+let gales = null, galesErr = false, galesAt = 0, galesBusy = false, galeTimer = 0;      // gales: { at, known, counties: { county: the warning } }
+const GALE = '陸上強風特報';
+function loadGales(again){
+  if (galesBusy || (!again && !oldData(galesAt))) return;
+  galesBusy = true; galesAt = Date.now();
+  api('/api/overview').then(o => {
+    if (o.saved) gales = null;      // without a connection no warning is shown, as on the entry page
+    if (o.saved || !o.sources.warnings) throw new Error();
+    const L = Object.entries(o.counties).map(([c, x]) => [c, x.warnings.find(w => w.name === GALE)]).filter(x => x[1]);
+    gales = { at: o.fetched, known: L.some(([, w]) => w.levels), counties: Object.fromEntries(L) }; galesErr = false;      // known: CWA's list of townships is that of this warning
+  }).catch(() => { galesErr = true; galesAt = 0; })      // as with the forecasts: the last answer stays, and the next look asks again
+    .then(() => { galesBusy = false; if (st.view === 'lab') drawLab(); });
+}
+const galeOn = w => w && Date.parse(w.end) > Date.now();
+/* The warning of a township while it lasts: { lamp, s, e, until }. One lamp stands for all its hours, the highest of them. */
+function galeOf(c, n){
+  const w = gales && gales.counties[c], l = w && w.levels && w.levels.find(l => l.towns.includes(n));
+  return galeOn(l) && LAMPS[l.lamp] ? { lamp: l.lamp, s: Date.parse(l.start), e: Date.parse(l.end), until: `到 ${dayDiff(l.end) ? `${md(l.end)} ` : ''}${hm(l.end)}` } : null;
+}
+/* What to say when the lamps cannot be known: no warning would look the same */
+const galeNote = rows => galesErr ? (gales ? `強風特報更新失敗，用的是 ${hm(gales.at)} 的資料。` : '目前讀不到強風特報。')
+  : gales && !gales.known && rows.some(r => galeOn(gales.counties[r.c])) ? '有陸上強風特報，但目前讀不到鄉鎮的燈號。' : '';
 $('labAgain').addEventListener('click', () => { checkVersion(); loadLab(true); drawLab(); loadEcho(true); loadClouds(true); });
 
 /* Picker */
@@ -2368,13 +2399,28 @@ const sourceRow = (parts, { span }) => `<svg class="from" viewBox="0 0 ${labWidt
   return line(x0 + 1.5, m - half, `M${(x0 + 1.5).toFixed(1)} 14V8H${(m - half).toFixed(1)}`) + line(m + half, x1 - 1.5, `M${(m + half).toFixed(1)} 8H${(x1 - 1.5).toFixed(1)}V14`)
     + (name ? `<text x="${m.toFixed(1)}" y="12" text-anchor="middle">${name}</text>` : '');
 }).join('')}</svg>`;
-/* The time charts of a township. unit: stands beside the dates; h(scales): height of a row; lead(rows, scales): for each row what stands before it, if anything; say(row, period): its values in words, without a period those of the week, for screen readers;
+/* The time charts of a township. unit: stands beside the dates; h(scales, row): height of a row; lead(rows, scales): for each row what stands before it, if anything; say(row, period): its values in words, without a period those of the week, for screen readers;
    draw(row, scales): the chart; vals(row, period, scales): the figures at its marks, those of the marked period or else the extremes of the week;
    rank(row, period): how high that figure is, or -1 below level 6, 10 mm in 12 hours or 50%. The highest of the list stands on a light plate, so in a calm week none does. */
-const WIND = { k: 'ws', n: '風勢', sub: '平均風', unit: 'm/s', h: () => 60,
-  say: (r, p) => { if (p) return windTxt(p); const m = strongest(r); return m ? `最強 ${sign(m.bf)} 級` : '—'; },
+/* The lamps of the strong wind warning: [name, from which level of average wind, from which level of gusts]. A lamp is a bar with its name and a level an arrow, as both go from yellow to red but mean other winds. */
+const LAMPS = { '黃色': ['黃燈', 6, 8], '橙色': ['橙燈', 9, 11], '紅色': ['紅燈', 12, 14] };
+const lampTxt = k => `平均 ${LAMPS[k][1]} 或陣風 ${LAMPS[k][2]} 級以上`;
+const lampBar = (k, x, y, w, by) => `<rect class="lamp ${LAMP[k]}" x="${x.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="14" rx="3"/><text class="${by ? 'by' : 'on'}" x="${(by ? x + w + 16 : x + w / 2).toFixed(1)}" y="${y + 10.9}" text-anchor="middle">${LAMPS[k][0]}</text>`;
+/* The bar over the hours of a township's warning, above its chart. The name of the lamp stands in it, or beside it where it is too short. */
+const GALE_H = 18, galeSpan = (g, { at }) => { const x = at(g.s), w = Math.max(3, at(g.e) - x); return { x, w, by: w < 28 }; };
+const during = (g, p) => p.s < g.e && p.e > g.s;
+const WIND = { k: 'ws', n: '風勢', sub: '平均風', unit: 'm/s', h: (S, r) => 60 + (r.gale ? GALE_H : 0),
+  say(r, p){
+    const m = p || strongest(r), g = r.gale;
+    return (p ? windTxt(p) : m ? `最強 ${sign(m.bf)} 級` : '—') + (!g || p && !during(g, p) ? '' : `，強風特報${LAMPS[g.lamp][0]}${p ? `：${lampTxt(g.lamp)}` : g.until}`);
+  },
   y: v => 48 - v / 12 * 40,
-  draw(r, { mid, half, grid, gaps }){
+  draw(r, S){
+    if (!r.gale) return this.marks(r, S);
+    const { x, w, by } = galeSpan(r.gale, S);
+    return `${lampBar(r.gale.lamp, x, 3.5, w, by)}<g transform="translate(0 ${GALE_H})">${this.marks(r, S)}</g>`;
+  },
+  marks(r, { mid, half, grid, gaps }){
     const y = this.y, f = Math.min(1, half / 22);      // marks shrink when 12 hours are narrower than they are
     const Q = r.P.filter(p => speed(p) != null);
     let g = [0, 5, 10].map(v => grid(y(v), v)).join('') + gaps(Q, 5, 46);
@@ -2386,9 +2432,15 @@ const WIND = { k: 'ws', n: '風勢', sub: '平均風', unit: 'm/s', h: () => 60,
     });
     return g + Q.map((p, i) => `<g transform="translate(${at[i][0]} ${at[i][1].toFixed(1)})">${windMark(bfNum(p.bf), windTo(p.wd), f)}</g>`).join('');
   },
-  /* Above or below its mark, wherever it covers fewer of the marks beside it */
   rank: (r, p) => { const m = p || strongest(r); return m && bfNum(m.bf) >= 6 ? blow(m) : -1; },
-  vals(r, p, { mid, best }){
+  /* Beside the bar stands what its lamp means while a period of the warning is marked, or else until when it lasts, once for all rows with the same end */
+  vals(r, p, S){
+    if (!r.gale) return this.level(r, p, S);
+    const { x, w, by } = galeSpan(r.gale, S), txt = p && during(r.gale, p) ? lampTxt(r.gale.lamp) : r.galeEnd ? `強風特報 ${r.gale.until}` : '';
+    return `${txt && `<text class="gale" x="${(x + w + (by ? 34 : 6)).toFixed(1)}" y="14.2">${txt}</text>`}<g transform="translate(0 ${GALE_H})">${this.level(r, p, S)}</g>`;
+  },
+  /* The figure at the strongest wind or the marked one, above or below its mark, wherever it covers fewer of the marks beside it */
+  level(r, p, { mid, best }){
     const Q = r.P.filter(p => speed(p) != null), m = p ? Q.find(q => q === p) : strongest(r); if (!m) return '';
     const y = this.y(speed(m)), txt = [m.bf && `${sign(m.bf)} 級`, p && `${sign(p.ws)} m/s`].filter(Boolean).join(' '), [x0, x1] = figureBox(+mid(m), txt);
     /* How much of the marks beside it a figure with its foot at `at` covers. A plate is 17px high, from 12.6px above the foot. */
@@ -2534,15 +2586,19 @@ function drawLab(){
   const now = Date.now(), ms = p => ({ ...p, s: Date.parse(p.s), e: Date.parse(p.e), iso: p.s });
   const rows = labList.map(([c, n]) => {
     const d = LAB.get(c), t = d.fc && d.fc.towns[n], rain = ((d.rain && d.rain.periods) || []).map(ms).filter(p => p.e > now), hour = rain.find(p => p.k === 'radar');
-    return { c, n, d, P: ((t && t.periods) || []).map(ms).filter(p => p.e > now), A: amountsOf(rain, n), r1: hour && { ...hour, v: hour.v[n] } };
+    return { c, n, d, P: ((t && t.periods) || []).map(ms).filter(p => p.e > now), A: amountsOf(rain, n), r1: hour && { ...hour, v: hour.v[n] }, gale: t ? galeOf(c, n) : null };
   });
+  const blown = rows.filter(r => r.gale);
+  blown.forEach((r, i) => { r.galeEnd = !i || blown[i-1].gale.e !== r.gale.e; });
+  clearTimeout(galeTimer);      // draw again when the next warning ends, if the page is still open
+  if (blown.length) galeTimer = setTimeout(() => { if (st.view === 'lab') drawLab(); }, Math.min(...blown.map(r => r.gale.e)) - now + 50);
   /* One period for each half day, also where a county's forecast still has the whole night and another's only the rest of it */
   const D = [...new Set(rows.map(r => r.d))], busy = D.some(d => d.left), T = [...new Map(rows.flatMap(r => r.P).map(p => [halfDay(p), p])).values()].sort((a, b) => a.s - b.s);
   const fetched = D.map(d => d.fc && d.fc.fetched).filter(Boolean).sort()[0];      // the oldest one
   const old = D.flatMap(d => [d.fc, d.rain]).filter(x => x && x.saved).map(x => x.fetched).sort();
   labNote = busy ? '更新中…' : `點圖看各時段${fetched && !old.length ? ` · ${hm(fetched)} 更新` : ''}`;
   $('labOff').hidden = !old.length;
-  $('labOff').textContent = old.length ? `連不上網路，這是先前載入的預報（${stamp(old[0])}${Date.parse(old.at(-1)) - Date.parse(old[0]) > 6e5 ? ' 起' : ''}）。雷達回波和衛星雲圖連上網路才會更新。` : '';
+  $('labOff').textContent = old.length ? `連不上網路，這是先前載入的預報（${stamp(old[0])}${Date.parse(old.at(-1)) - Date.parse(old[0]) > 6e5 ? ' 起' : ''}）。雷達回波、衛星雲圖和強風特報連上網路才會更新。` : '';
   $('labStat').textContent = busy && !T.length ? '資料載入中…' : ''; $('labStat').hidden = !busy || !!T.length;
   /* One sentence for each thing that failed, with all the counties it failed for */
   const errs = new Map(), counties = new Set(rows.map(r => r.c));
@@ -2558,6 +2614,8 @@ function drawLab(){
   /* One time axis for all charts, in columns of half a day, and one scale per chart for all townships, so rows can be compared. A period fills its column, whatever its own hours are. */
   const W = labWidth(), L = 50, R = 4, days = dayScale(rows, L, W - R), { cols, half } = days, noon0 = Date.parse(noon(cols[0].k)), i0 = halfDay({ s: noon0, e: noon0 }) + (cols[0].early ? 1 : 0);
   const X = p => L + (halfDay(p) - i0) * half;
+  /* Where a moment stands, kept inside the chart. The column 凌晨 is the six hours from midnight. */
+  const at = t => { const k = (t + 2*36e5) / (12*36e5) - i0; return Math.min(W - R, L + Math.max(0, cols[0].early && k < 1 ? 2*k - 1 : k) * half); };
   /* An amount that no column of the forecast stands for: over by now, or after its end */
   const [h0, h1] = [T[0], T.at(-1)].map(halfDay);
   for (const r of rows) r.A = r.A.filter(a => halfDay(a) >= h0 && halfDay(a) <= h1);
@@ -2568,7 +2626,7 @@ function drawLab(){
   const scales = (first, best) => ({      // best: the row whose figure stands on a plate
     cell, days, hatch: hatchFor(first), best, half,      // half: 12 hours in pixels
     span: ({ s, e }) => [X({ s, e: s + 12*36e5 }), X({ s: e - 12*36e5, e }) + half],      // from the first column to the last of a stretch of 12-hour amounts
-    mid: p => (X(p) + half / 2).toFixed(1),
+    mid: p => (X(p) + half / 2).toFixed(1), at,
     /* The figure of the bar p, above every bar of the row that it reaches over. bar(p): the height of one */
     above(p, bars, bar, foot, txt){
       const x = X(p) + half / 2, [x0, x1] = figureBox(x, txt);
@@ -2590,7 +2648,7 @@ function drawLab(){
 
   const charts = labCharts();
   $('labBox').innerHTML = charts.map((C, i) => `<section>${labHead(C, rows, days)}${C.list ? '' : datesRow(cols, C.unit, C.defs ? C.defs(days) : '')}` + (C.list ? C.list(rows) : rows.map((r, j) => {
-    const h = C.h(scales()), { c, n } = labName([r.c, r.n]);
+    const h = C.h(scales(), r), { c, n } = labName([r.c, r.n]);
     return (C.lead ? C.lead(rows, scales())[j] : '') + `<div class="lr${C.byDay ? ' byday' : ''}" data-c="${i}" data-r="${j}"><b aria-hidden="true">${c ? `<small>${esc(c)}</small>` : ''}${esc(n)}</b>`
       + (r.P.length ? `<svg viewBox="0 0 ${W} ${h}" height="${h}" role="img">${C.byDay ? '' : nights}<rect class="lsel" y="-2" height="110%"/>${C.draw(r, scales(!j))}<g class="vals"></g></svg>`
         : `<div class="cap" style="height:${h}px">${r.d.left ? '載入中…' : `沒有${esc(r.n)}的預報資料。`}</div>`) + '</div>';
@@ -2606,7 +2664,10 @@ function labHead(C, rows, { cols }){
   if (C.k === 'ws') {
     const P = rows.flatMap(r => r.P).map(p => ({ n: bfNum(p.bf), bf: p.bf, to: windTo(p.wd) }));
     tip = `<p><b>平均風</b> ${hours}。箭頭指向風吹去的方向。</p><div class="legend marks">${windGroups(P)}</div>`
-      + (P.some(p => p.n > 6) ? '' : '<p>一週預報最高只寫「≥6 級」，圖上用 6 級的顏色。</p>');
+      + (P.some(p => p.n > 6) ? '' : '<p>一週預報最高只寫「≥6 級」，圖上用 6 級的顏色。</p>')
+      + `<p><b>特報燈號</b> 橫條是${GALE}的時段，只在發布期間出現。平均風或陣風有一項可能達到就算，是整段時間的最高燈號，不是每個時段的預報。</p>`
+      + `<div class="lamps">${Object.keys(LAMPS).map(k => `<span><svg viewBox="0 0 29 14" aria-hidden="true">${lampBar(k, 0, 0, 29)}</svg>${lampTxt(k)}</span>`).join('')}</div>`;
+    const missing = galeNote(rows); if (missing) note = `<p class="cap">${missing}</p>`;
   }
   if (C === HOUR) tip = '<p><b>未來 1 小時</b> 是 QPESUMS 的區內最大雨量，1 小時一筆。清單中最大的一區是滿條，顏色依雨量分級（mm）。12 小時雨量也涵蓋這段時間，不要相加。</p>' + `<div class="legend mm">${RKEY}</div>`;
   if (C === CHANCES) {
