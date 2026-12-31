@@ -18,6 +18,7 @@ const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf
 const geoDir = new URL("../public/", import.meta.url);
 const TAOYUAN = ["桃園區", "中壢區", "大溪區"];
 
+const hhmm = (ms) => new Date(ms + 8 * H).toISOString().slice(11, 16);      // Taiwan time
 const open = new Set(); // pages whose test failed before closing them: their timers would keep the run alive
 after(() => { for (const w of open) w.close(); });
 
@@ -30,10 +31,11 @@ after(() => { for (const w of open) w.close(); });
  * history: what /api/history returns, by station ID.
  * answer: (url) => a Response of its own for a request, or undefined to use the Worker.
  * path: the address after the site's own, such as "lab".
+ * browser: values of navigator, such as userAgent and onLine. prompts: the browser has an install window.
  * Returned with it, drawn: what the last drawing of the radar map did, as [name, ...arguments]; clouds: the same for the cloud map.
  * near(): brings the sections that wait for it into view.
  */
-function openPage({ path = "", local = {}, session = {}, pos = null, version = null, periods = null, towns: week = null, now = null, history = null, answer = null } = {}) {
+function openPage({ path = "", local = {}, session = {}, pos = null, version = null, periods = null, towns: week = null, now = null, history = null, answer = null, browser = {}, prompts = false } = {}) {
   _resetForTests();
   const errors = [], navigations = [], requests = [], drawn = [], clouds = [], eyes = [];
   const vc = new VirtualConsole();
@@ -64,7 +66,8 @@ function openPage({ path = "", local = {}, session = {}, pos = null, version = n
         return Response.json(data);
       };
       const geo = { getCurrentPosition: (ok, err) => setTimeout(() => (pos ? ok({ coords: { latitude: pos[0], longitude: pos[1] } }) : err({ code: 1 })), 10) };
-      Object.defineProperty(w.navigator, "geolocation", { value: geo });
+      for (const [k, value] of Object.entries({ geolocation: geo, ...browser })) Object.defineProperty(w.navigator, k, { value, configurable: true });
+      if (prompts) w.onbeforeinstallprompt = null;
       w.ResizeObserver = class { observe() {} };
       w.IntersectionObserver = class { constructor(f, o) { eyes.push(Object.assign(f, o)); } observe() {} disconnect() {} };
       w.scrollTo = () => {};
@@ -363,6 +366,38 @@ async function newTaipei(u) {
   if (u.pathname === "/api/stations") return Response.json({ stations: [obs], sun: null });
   if (u.pathname === "/api/town") return Response.json({ ...await ask("/api/town?county=桃園市"), county, town: "鶯歌區", lat: 24.957831, lon: 121.346152, towns: [{ n: "板橋區", lat: 25.01154, lon: 121.450888 }, { n: "鶯歌區", lat: 24.957831, lon: 121.346152 }] });
 }
+
+/** Answers as the Worker gives them, but loaded at the page's own time */
+const loadedNow = (now) => async (u) => {
+  if (!u.pathname.startsWith("/api/")) return undefined;
+  const res = await worker.fetch(new Request(u, { headers: { "Sec-Fetch-Site": "same-origin", "CF-Connecting-IP": "9.9.9.9" } }), env, { waitUntil() {} });
+  return Response.json({ ...await res.json(), fetched: new Date(now()).toISOString() }, { status: res.status });
+};
+const updated = (p) => p.$("homeSub").textContent.match(/更新於 (.+)$/)[1];
+
+test("location: long after the page was opened, locating or picking a place loads all that is shown anew, and the time goes with it", async () => {
+  let at = Date.now(); const now = () => at, t0 = hhmm(at), pos = [24.965, 121.225];
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "桃園區" } }, now, answer: loadedNow(now) }), asked = () => p.requests.filter((u) => u.includes("/api/overview")).length;
+  await p.until(() => p.$("obT").textContent !== "—" && /更新於/.test(p.$("homeSub").textContent));
+  await p.settle();
+  assert.deepEqual([updated(p), asked()], [t0, 1]);
+  p.w.navigator.geolocation.getCurrentPosition = (ok) => setTimeout(() => ok({ coords: { latitude: pos[0], longitude: pos[1] } }), 10);
+  at += 69 * 6e4;
+  p.$("here").click();
+  await p.until(() => p.$("town").value === "中壢區"); await p.settle();
+  assert.deepEqual([updated(p), asked()], [hhmm(at), 2], "after locating");
+  at += 4 * 6e4;
+  p.$("town").value = "大溪區"; p.$("town").dispatchEvent(new p.w.Event("change"));
+  await p.settle();
+  assert.deepEqual([updated(p), asked()], [hhmm(at - 4 * 6e4), 2], "4 minutes later the rest is still good; the time is that of the oldest part");
+  at += 30 * 6e4;
+  p.$("town").value = "桃園區"; p.$("town").dispatchEvent(new p.w.Event("change"));
+  await p.settle();
+  assert.deepEqual([updated(p), asked()], [hhmm(at), 3], "after picking");
+  assert.match(p.$("stat").textContent, new RegExp(`手動選定 · 資料更新於 ${hhmm(at)}`));
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
 
 test("location: the county and township are the ones the position lies in, not those with the nearest forecast point", async () => {
   // 鶯歌 station is 7.7 km from 桃園市's forecast point and 11.5 km from 新北市's
@@ -1508,7 +1543,7 @@ test("privacy: the policy names all that the page stores on the device, and ever
   const script = html.slice(html.indexOf("<script>")), used = new Set([...script.matchAll(/['"`](wx[A-Z]\w*)/g)].map((m) => m[1]));
   assert.deepEqual(keys.sort(), [...used].sort());
   assert.doesNotMatch(script, /document\.cookie|indexedDB/);
-  assert.deepEqual([...new Set([...doc.head.querySelectorAll("link")].map((x) => new URL(x.href).host))], ["fonts.googleapis.com", "fonts.gstatic.com"]);
+  assert.deepEqual([...new Set([...doc.head.querySelectorAll("link")].map((x) => new URL(x.href).host))], [new URL(base).host, "fonts.googleapis.com", "fonts.gstatic.com"]);
   assert.match(policy.textContent, /Google Fonts/);
 });
 
@@ -2675,4 +2710,181 @@ test("true colour: around me the picture is cut out on the device; far from Taiw
   await far.until(() => cloudCap(far) === "11:20 觀測 約 50 分鐘前 / 東亞。你的位置不在臺灣附近，先顯示東亞。");
   assert.deepEqual([cloudOn(far), far.errors], [["東亞", "真實色"], []]);
   far.close();
+});
+
+/* ---------- Without a connection ---------- */
+const storageOf = (p) => Object.fromEntries(Object.entries(p.w.localStorage).map(([k, v]) => [k, JSON.parse(v)]));
+const noNet = (u) => { if (u.pathname.startsWith("/api/") || u.pathname === "/version.json") throw new TypeError("Failed to fetch"); };
+const setOnline = (p, on) => { Object.defineProperty(p.w.navigator, "onLine", { value: on, configurable: true }); p.w.dispatchEvent(new p.w.Event(on ? "online" : "offline")); };
+/** What the device has stored after the entry and forecast pages were seen with a connection */
+async function visited(town = "中壢區", now = Date.now) {
+  const v = { 中壢區: [5, 10, 2, 4] }, issued = later(now()), part = (k, from, to) => ({ k, issued, s: later(now() + from * H), e: later(now() + to * H), v });
+  const rain = () => Response.json({ county: "桃園市", fetched: new Date(now()).toISOString(), periods: [part("radar", 0, 1), part("map", 1, 13)] });
+  const p = openPage({ local: { wxPick: { c: "桃園市", town } }, now, answer: (u) => (u.pathname === "/api/rain" ? rain() : loadedNow(now)(u)) });
+  await p.until(() => p.$("obT").textContent !== "—" && p.$("town").value === town);
+  p.$("goFc").click();
+  await p.until(() => Object.keys(p.w.localStorage).filter((k) => /^wxKept:.*(towns|rain)/.test(k)).length === 2);
+  await p.settle();
+  const kept = storageOf(p); p.close();
+  return kept;
+}
+
+test("offline: the page opens on the forecast loaded last, says when that was, and shows no warning and no observation", async () => {
+  const at = Date.now(), local = await visited("中壢區", () => at), text = JSON.stringify(Object.entries(local).filter(([k]) => k.startsWith("wxKept:")));
+  assert.match(text, /"p36"/);
+  assert.doesNotMatch(text, /"(obs|warnings|stations)":[[{]/, "neither is kept");
+  assert.doesNotMatch(text, /低溫特報/);
+  const p = openPage({ local, browser: { onLine: false }, answer: noNet });
+  await p.until(() => !p.$("offNote").hidden);
+  await p.settle();
+  assert.match(p.$("offNote").textContent, new RegExp(`^連不上網路，這是 .+${hhmm(at)} 載入的預報。警特報和觀測連上網路才會顯示。$`));
+  assert.equal(p.$("place").textContent, "桃園市中壢區");
+  assert.match(p.$("goFc").textContent, /\d°C/);
+  assert.doesNotMatch(p.$("homeSub").textContent, /觀測 \d|更新於/);
+  assert.deepEqual([p.$("goObs").disabled, p.$("obM").textContent, p.$("warnHome").innerHTML, p.$("stat").textContent], [true, "連上網路才會顯示", "", "先顯示上次選的地點"]);
+  p.$("goFc").click();
+  await p.until(() => /10/.test(p.$("rList").textContent) && /載入/.test(p.$("mCap").textContent));
+  assert.match(p.$("rCap").textContent, new RegExp(`這是 .+${hhmm(at)} 載入的。$`));
+  p.$("tabObs").click();
+  assert.equal(p.$("nBox").hidden, true);
+  assert.ok(p.$("pObs").classList.contains("gone"));
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("offline: everything is loaded anew once there is a connection", async () => {
+  const local = await visited();
+  let on = false;
+  const p = openPage({ local, browser: { onLine: false }, answer: (u) => (on ? undefined : noNet(u)) });
+  await p.until(() => !p.$("offNote").hidden);
+  on = true; setOnline(p, true);
+  await p.until(() => p.$("offNote").hidden && p.$("obT").textContent !== "—");
+  assert.match(p.$("homeSub").textContent, /觀測 .+ 更新於 \d/);
+  assert.equal(p.$("goObs").disabled, false);
+  assert.equal(warnings(p).length, 1);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("offline: periods that are over are left out, and a forecast is not shown after its end or after a week", async () => {
+  const at = Date.now(), local = await visited(), first = local["wxKept:/api/town?county=%E6%A1%83%E5%9C%92%E5%B8%82&town=%E4%B8%AD%E5%A3%A2%E5%8D%80"].d.slots;
+  const later = at + 9 * H, p = openPage({ local, now: () => later, browser: { onLine: false }, answer: noNet });
+  await p.until(() => !p.$("offNote").hidden);
+  const next = first.find((x) => Date.parse(x.e) > later);
+  assert.ok(next && next !== first[0]);
+  assert.match(p.$("fcM").textContent, new RegExp(` ${next.s.slice(11, 13)}–`));
+  p.close();
+  const old = openPage({ local, now: () => at + 8 * 24 * H, browser: { onLine: false }, answer: noNet });
+  await old.until(() => /資料載入失敗：目前沒有網路/.test(old.w.document.body.textContent));
+  assert.equal(old.$("offNote").hidden, true);
+  assert.deepEqual(Object.keys(old.w.localStorage).filter((k) => k.startsWith("wxKept:")), []);
+  old.close();
+});
+
+test("offline: a township that was never loaded says so and does not replace the saved place", async () => {
+  const local = await visited(), p = openPage({ local, browser: { onLine: false }, answer: noNet });
+  await p.until(() => !p.$("offNote").hidden && p.$("town").value === "中壢區");
+  pickIn(p, "town", "大溪區");
+  await p.settle();
+  assert.match(p.w.document.body.textContent, /目前沒有網路/);
+  assert.deepEqual(JSON.parse(p.w.localStorage.getItem("wxPick")), { c: "桃園市", town: "中壢區" });
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("offline: an error that the server reports is shown as such, not covered by the kept forecast", async () => {
+  const local = await visited(), p = openPage({ local, answer: (u) => (u.pathname === "/api/overview" ? Response.json({ error: "氣象署暫時沒有回應" }, { status: 502 }) : undefined) });
+  await p.until(() => /氣象署暫時沒有回應/.test(p.w.document.body.textContent));
+  assert.equal(p.$("offNote").hidden, true);
+  p.close();
+});
+
+test("offline: the research page shows the kept forecasts with their time", async () => {
+  const online = await openLab(), local = storageOf(online); online.close();
+  const p = openPage({ path: "lab", local, now: () => LAB_NOW + 36e5, browser: { onLine: false }, answer: noNet });
+  await p.until(() => !p.$("labOff").hidden && labRows(p, 0).length === 2);
+  assert.match(p.$("labOff").textContent, /^連不上網路，這是先前載入的預報（.*12:05）。雷達回波和衛星雲圖連上網路才會更新。$/);
+  assert.equal(labRows(p, 1).length, 2);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+/* ---------- The guide to install the page ---------- */
+const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)", DROID = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko)";
+const guide = (p) => (p.$("inst").hidden ? null : p.$("inst").textContent.replace(/\s+/g, ""));
+const keysIn = (p) => [...p.$("inst").querySelectorAll("li")].map((li) => [...li.querySelectorAll("kbd")].map((k) => k.textContent || k.querySelector("svg").getAttribute("aria-label")));
+
+test("install: the first visit shows the steps of the browser in use, and none where there is nothing to do", async () => {
+  const open = (userAgent, more) => openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, browser: { userAgent, ...more } });
+  const last = [["檢視較多"], ["加入主畫面"], ["加入"]];
+  for (const [ua, steps] of [
+    [`${IPHONE} Version/26.7 Mobile/15E148 Safari/604.1`, [["分享", "更多", "頁面選單"], ...last]],
+    [`${IPHONE} CriOS/143.0.0.0 Mobile/15E148 Safari/604.1`, [["分享"], ...last]],
+    [`${DROID} Firefox/146.0`, [["選單"], ["安裝", "加到主畫面"]]],
+  ]) {
+    const p = open(ua);
+    assert.match(guide(p), /^把metéōron加到主畫面沒網路也能看上次的預報/, ua);
+    assert.deepEqual(keysIn(p), steps, ua);
+    assert.equal(p.$("inst").querySelector("a, .go"), null, ua);
+    p.close();
+  }
+  const line = open(`${IPHONE} Safari Line/15.20.0`);
+  assert.match(guide(line), /^LINE裡不能安裝/);
+  assert.equal(line.$("inst").querySelector("a").href, `${base}/?openExternalBrowser=1`);
+  line.close();
+  for (const [ua, more] of [["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"], [`${IPHONE} Mobile/15E148 [FBAN/FBIOS]`], [`${IPHONE} Version/26.7 Mobile/15E148 Safari/604.1`, { standalone: true }]]) {
+    const p = open(ua, more);
+    assert.deepEqual([guide(p), p.$("instAgain").hidden], [null, true], ua);
+    p.close();
+  }
+});
+
+test("install: once closed the guide stays away, and the button in the info panel opens it again", async () => {
+  const userAgent = `${IPHONE} Version/26.7 Mobile/15E148 Safari/604.1`, p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, browser: { userAgent } });
+  await p.until(() => p.$("obT").textContent !== "—");
+  p.$("inst").querySelector(".x").click();
+  assert.deepEqual([guide(p), p.w.localStorage.getItem("wxInstall")], [null, "1"]);
+  p.close();
+  const again = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" }, wxInstall: 1 }, browser: { userAgent } });
+  await again.until(() => again.$("obT").textContent !== "—");
+  assert.equal(guide(again), null);
+  again.$("infoBtn").click();
+  assert.equal(again.$("instAgain").hidden, false);
+  again.$("instAgain").click();
+  assert.equal(again.$("info").hidden, true);
+  assert.equal(keysIn(again).length, 4);
+  assert.equal(again.w.document.activeElement.textContent, "把 metéōron 加到主畫面");
+  assert.deepEqual(again.errors, []);
+  again.close();
+});
+
+const CHROME = { local: { wxPick: { c: "桃園市", town: "中壢區" } }, browser: { userAgent: `${DROID} Chrome/143.0.0.0 Mobile Safari/537.36` }, prompts: true };
+
+test("install: the button is there before the browser offers its install window, and lists the steps of its menu until then", async () => {
+  const p = openPage(CHROME), text = "把metéōron加到主畫面沒網路也能看上次的預報";
+  assert.equal(guide(p), `${text}安裝`);
+  p.$("instGo").click();
+  assert.deepEqual(keysIn(p), [["選單"], ["安裝", "加到主畫面"]]);
+  assert.equal(p.w.document.activeElement.textContent, "把 metéōron 加到主畫面");
+  const e = new p.w.Event("beforeinstallprompt", { cancelable: true }); e.prompt = () => {}; p.w.dispatchEvent(e);
+  assert.equal(guide(p), `${text}安裝`, "the button is back once it can open the window");
+  p.close();
+});
+
+test("install: where the browser has an install window, one button opens it, once", async () => {
+  const p = openPage(CHROME);
+  let asked = 0, say;
+  const offer = () => { const e = new p.w.Event("beforeinstallprompt", { cancelable: true }); e.prompt = () => { asked++; }; e.userChoice = new Promise((f) => { say = f; }); p.w.dispatchEvent(e); return e; };
+  assert.equal(offer().defaultPrevented, true);
+  assert.match(guide(p), /安裝$/);
+  p.$("instGo").click();
+  assert.equal(asked, 1);
+  say({ outcome: "accepted" }); await p.settle();
+  assert.deepEqual([guide(p), p.w.localStorage.getItem("wxInstall")], [null, "1"]);
+  offer();
+  assert.equal(guide(p), null, "an offer after that does not bring the card back");
+  p.$("infoBtn").click(); p.$("instAgain").click();
+  assert.equal(asked, 2, "the button in the info panel opens the window directly");
+  assert.deepEqual(p.errors, []);
+  p.close();
 });

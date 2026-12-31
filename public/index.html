@@ -6,6 +6,12 @@
 <meta name="theme-color" content="#0a1522">
 <title>metéōron</title>
 <meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或按定位，入口有預報、觀測與研究三張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和各鄉鎮市區的地圖預報，觀測頁有測站地圖、測站讀數與歷史曲線，以及全台測站格子；研究頁（/lab）有附近、全臺和自選行政區的雷達回波圖，以及範圍相同、另可看臺灣和東亞的紅外線衛星雲圖，並比較多個行政區未來一週的風勢、降雨與溫度。像手機天氣 App 的單頁。">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-32.png" sizes="32x32">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml" sizes="any">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="metéōron">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -63,7 +69,29 @@ button.card:focus-visible,a.card:focus-visible,.btn:focus-visible,.warnT:focus-v
 .big .t{font-size:30px;font-weight:500;line-height:1.1}
 .big .m{font-size:13px;color:var(--soft)}
 .card .ft{font-size:13px;color:var(--soft)}
-.card.off{opacity:.6}
+.card:disabled{opacity:.6;cursor:default}
+/* The guide to put the page on the home screen. A key is drawn as the button that it names. */
+.inst{padding:12px}
+.inst .it{display:flex;gap:11px;align-items:flex-start}
+.inst .it img{width:46px;height:46px;border-radius:11px;flex:none}
+.inst .it div{flex:1}
+.inst b{display:block;font-size:16px;line-height:1.4}
+.inst .it p{margin:1px 0 0;color:var(--soft);font-size:13px;line-height:1.45}
+.inst .x{flex:none;width:44px;height:44px;margin:-10px -10px 0 0;padding:12px;border:0;background:none;color:var(--soft);cursor:pointer}
+.inst .x svg{display:block;width:20px;height:20px}
+.go{display:flex;gap:7px;align-items:center;justify-content:center;width:100%;height:44px;margin:11px 0 0;border:1px solid var(--acc);border-radius:12px;background:var(--on);color:var(--ink);font-weight:700;font-size:16px;text-decoration:none;cursor:pointer}
+.go img{width:24px;height:24px;border-radius:6px}
+.go:focus-visible,.inst .x:focus-visible,.inst b:focus-visible{outline:3px solid var(--acc);outline-offset:2px;border-radius:12px}
+.inst ol{list-style:none;counter-reset:n;margin:9px 0 0;padding:0}
+.inst li{counter-increment:n;display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--edge);font-size:15px;line-height:30px}
+.inst li::before{content:counter(n);flex:none;width:22px;height:22px;margin-top:4px;border-radius:50%;background:var(--ink);color:#0a1522;font-weight:700;font-size:13px;line-height:22px;text-align:center}
+.inst li:last-child{padding-bottom:0}
+.inst small{color:var(--soft);font-size:13px}
+.inst small.own{display:block;line-height:28px}
+.inst kbd{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 8px;margin:0 1px;border:1px solid var(--ctl-line);border-radius:8px;background:var(--ctl);font:inherit;font-size:14px;font-weight:500;line-height:1;vertical-align:middle}
+.inst kbd svg{width:18px;height:18px;color:var(--link)}
+.inst small kbd{height:24px;padding:0 6px}
+.inst small kbd svg{width:16px;height:16px}
 .warn{background:#3a3012;border:1px solid #6b5716;font-size:14px}
 .warn:last-child{margin-bottom:12px}
 .warnT{display:flex;gap:10px;align-items:flex-start;width:100%;min-height:44px;padding:11px 12px;margin:0;border:0;border-radius:12px;background:none;color:inherit;font:inherit;text-align:left}
@@ -415,6 +443,8 @@ footer a[aria-current]{color:var(--soft);text-decoration:none}
 [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 /* Solid grounds instead of glass: where the browser cannot blur, only under what scrolls; where less transparency or more contrast is asked for, everywhere */
+/* Without a connection there are no observations to show */
+#pObs.gone>*{display:none}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:root{--frost:#0f2034}}
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){
 :root{--glass:#152433;--band:#22374d;--ctl:#1d3044;--on:#235379;--frost:#0a1522;--edge:#36506a;--shine:#5b7a98;--line:#36506a;--well:#0a121a}
@@ -435,8 +465,9 @@ body::before{display:none}
     <button class="btn ico" id="again" type="button" aria-label="重新整理資料"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button>
     <button class="btn ico" id="infoBtn" type="button" aria-label="說明" aria-expanded="false" aria-controls="info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11.5v5M12 7.6v.01"/></svg></button>
   </div>
-  <div class="note" id="info" hidden></div>
+  <div class="note" id="info" hidden><span id="infoTxt"></span><button class="go" id="instAgain" type="button" hidden>加到主畫面</button></div>
   <div class="err" id="err" hidden></div>
+  <div class="note" id="offNote" role="status" hidden></div>
   <div class="seg" id="seg" role="tablist" hidden>
     <button class="back" id="toHome" type="button">‹ 入口</button>
     <button id="tabFc" type="button" role="tab">預報</button>
@@ -448,6 +479,7 @@ body::before{display:none}
     <h1 id="place">載入中…</h1>
     <p class="sub" id="homeSub">正在向中央氣象署抓最新資料。</p>
     <div id="warnHome"></div>
+    <div class="card inst" id="inst" hidden></div>
     <button class="card" id="goFc" type="button">
       <div class="hd"><b>預報</b><span>›</span></div>
       <div class="big"><svg id="fcIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div><div class="t" id="fcT">—</div><div class="m" id="fcM"></div></div></div>
@@ -467,7 +499,7 @@ body::before{display:none}
 
   <div id="vDetail" hidden>
     <div id="pFc">
-      <div class="pane"><div class="now"><div class="ic"><svg id="nIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div class="wx"><span id="nWx"></span><button class="tip" id="nTip" type="button" aria-expanded="false" aria-controls="nGuess" hidden></button></div></div><div><div class="t" id="nT"></div><div class="m" id="nM"></div></div></div>
+      <div class="pane" id="nBox"><div class="now"><div class="ic"><svg id="nIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div class="wx"><span id="nWx"></span><button class="tip" id="nTip" type="button" aria-expanded="false" aria-controls="nGuess" hidden></button></div></div><div><div class="t" id="nT"></div><div class="m" id="nM"></div></div></div>
       <p class="cap" id="nGuess" hidden></p>
       <div class="fold" id="nWrap"><div class="kv" id="nKv"></div></div>
       <div class="toggle wide"><button type="button" id="nTog" aria-expanded="false" aria-controls="nWrap"><span>展開</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4 6 8l4-4"/></svg></button></div></div>
@@ -536,6 +568,7 @@ body::before{display:none}
       <button class="btn" id="labAdd" type="button" aria-controls="labMore"><span></span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg></button>
       <button class="btn ico" id="labAgain" type="button" aria-label="重新整理資料"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button></div>
     <div class="err" id="labErr" hidden></div>
+    <div class="note" id="labOff" role="status" hidden></div>
     <div id="labMore" hidden><p class="cap" id="labHint">先選縣市，再點行政區（可多選）。</p><select id="labCty" aria-label="選擇縣市"></select>
       <div class="chips" id="labTowns" role="group" aria-label="選擇行政區，可以多選"></div><div class="tags" id="labTags" role="group" aria-label="已選的行政區"></div>
       <button class="btn" id="labDone" type="button">完成</button></div>
@@ -653,6 +686,9 @@ body::before{display:none}
         <li data-key="wxPick"><b>上次選的縣市和鄉鎮</b><p>下次打開時沿用。</p></li>
         <li data-key="wxLab"><b>研究頁選的行政區</b><p>下次打開時沿用。</p></li>
         <li data-key="wxHist"><b>看過的鄉鎮預報</b><p>天氣和降雨機率，用來顯示今天已經過去的時段。</p></li>
+        <li data-key="wxKept"><b>離線用的預報</b><p>看過的縣市和鄉鎮最後一次載入的預報，最多留 7 天，連不上網路時顯示。不含警特報和觀測。</p></li>
+        <li><b>離線用的網頁</b><p>網頁、圖示和各縣市的界線，連不上網路時用來打開頁面。</p></li>
+        <li data-key="wxInstall"><b>安裝說明是否看過</b><p>關閉說明或安裝後記下，之後不再自動顯示。</p></li>
         <li data-key="wxResume wxReloadTo"><b>更新到新版時的暫存</b><p>當時的頁面、捲動位置和測站，關閉分頁後清除。</p></li>
       </ul><p>要清除的話，在瀏覽器的設定裡刪除本站的網站資料。</p></div>
     <h2>會連線的其他服務</h2>
@@ -663,7 +699,7 @@ body::before{display:none}
       </ul><p>氣象署和 NOAA 的資料由資料服務讀取，瀏覽器不會直接連到它們。</p></div>
     <h2>聯絡方式</h2>
     <div class="card"><p>對這份政策有疑問，或要回報問題，請到<a href="https://github.com/mjay-atm/meteoron/issues" target="_blank" rel="noopener">本站的 GitHub Issues 頁</a>留言。</p><p>留言需要 GitHub 帳號，而且任何人都看得到，請不要寫個人資料。留言存在 GitHub，由 GitHub 依自己的政策處理。</p></div>
-    <p class="cap">最後更新：2026 年 12 月 29 日</p>
+    <p class="cap">最後更新：2026 年 12 月 31 日</p>
   </div>
 
   <footer><a href="sources" data-go="sources">資料來源</a><a href="privacy" data-go="privacy">隱私政策</a><a href="https://github.com/mjay-atm/meteoron/issues" target="_blank" rel="noopener">問題回報</a></footer>
@@ -732,31 +768,69 @@ const TOWNS = new Map();     // county -> [{n,lat,lon}]
 let loadedAt = 0;
 const store = { get(){ try { return JSON.parse(localStorage.getItem('wxPick')||'null'); } catch(e){ return null; } }, set(v){ try { localStorage.setItem('wxPick', JSON.stringify(v)); } catch(e){} } };
 
-/* raw: the answer is not JSON but bytes, given as an ArrayBuffer */
+/* ---------- Offline: the forecasts loaded last, kept on the device ---------- */
+/* Forecasts only. Warnings and observations are never kept, as old ones would pass for what holds now; so a kept answer (saved: true) has none. Nor are the outlines of the rain, which are large. */
+const KEEP_MS = 7*864e5, KEEP_MAX = 60, KEPT = 'wxKept:';
+const isForecast = path => /^\/api\/(overview|towns?|rain)(\?|$)/.test(path) && !path.includes('map=1');
+const forecastOf = ({ stations, warnText, ...d }) => (d.counties ? { ...d, warnText: {}, counties: Object.fromEntries(Object.entries(d.counties).map(([n, { obs, warnings, ...c }]) => [n, c])) } : d);
+const keptAt = k => +(/^\{"at":(\d+)/.exec(localStorage.getItem(k)) || [])[1] || 0;
+/* Leaves the newest ones, up to a number, and none older than a week */
+function dropKept(most = KEEP_MAX){
+  try { Object.keys(localStorage).filter(k => k.startsWith(KEPT)).sort((a, b) => keptAt(b) - keptAt(a)).forEach((k, i) => { if (i >= most || Date.now() - keptAt(k) > KEEP_MS) localStorage.removeItem(k); }); } catch(e) {}
+}
+function keep(path, d){
+  const text = JSON.stringify({ at: Date.now(), d: forecastOf(d) });
+  for (const most of [KEEP_MAX, 5, 0]) try { localStorage.setItem(KEPT + path, text); return dropKept(); } catch(e) { dropKept(most); }      // no room: older ones go
+}
+/* The kept answer without the periods that are over; null when there is none, or nothing is left of it */
+function kept(path){
+  try {
+    const { at, d } = JSON.parse(localStorage.getItem(KEPT + path)), now = Date.now(), ahead = L => (L || []).filter(p => Date.parse(p.e) > now);
+    let left = d.periods || d.slots;
+    if (path.startsWith('/api/overview')) left = Object.values(d.counties).flatMap(c => { c.p36 = ahead(c.p36); return (c.periods = ahead(c.periods)); });
+    if (path.startsWith('/api/towns')) left = Object.values(d.towns).flatMap(t => (t.periods = ahead(t.periods)));
+    return now - at <= KEEP_MS && ahead(left).length ? { ...d, saved: true } : null;
+  } catch(e) { return null; }
+}
+const SLOW = 9000;          // ms: with a weak signal an answer can take minutes, so the kept one is shown after this long, and the next ones sooner
+/* raw: the answer is not JSON but bytes, given as an ArrayBuffer. A forecast that cannot be reached is the kept one, if there is one; an error that the server reports stays an error. */
 async function api(path, raw = false){
-  const res = await fetch(API + path, { headers: { Accept: raw ? '*/*' : 'application/json' }, credentials: 'omit' });
-  let body = null; try { body = await (raw && res.ok ? res.arrayBuffer() : res.json()); } catch(e) {}
-  if (raw && res.ok && !body) throw new Error('資料傳到一半中斷');
+  const keeps = !raw && isForecast(path), stop = new AbortController(), timer = keeps && setTimeout(() => { if (kept(path)) stop.abort(); }, OV && OV.saved ? SLOW / 3 : SLOW);
+  let res, body = null;
+  try {
+    try { res = await fetch(API + path, { headers: { Accept: raw ? '*/*' : 'application/json' }, credentials: 'omit', signal: stop.signal }); }
+    catch(e) { throw new Error(navigator.onLine === false ? '目前沒有網路' : '連不上資料服務'); }
+    try { body = await (raw && res.ok ? res.arrayBuffer() : res.json()); } catch(e) {}
+    if (res.ok && !body) throw new Error('資料傳到一半中斷');
+  } catch(e) {
+    const d = keeps && kept(path); if (d) return d;
+    throw e;
+  } finally { clearTimeout(timer); }
   if (!res.ok) throw new Error((body && body.error) || `伺服器回應 ${res.status}`);
+  if (keeps) keep(path, body);
   return body;
 }
 function showErr(t){ $('err').hidden = !t; $('err').textContent = t || ''; }
 
+let loadFailed = false, askedAt = 0;
 async function loadOverview(){
-  OV = await api('/api/overview');
-  loadedAt = Date.now();
+  loadFailed = false; askedAt = Date.now();
+  try { OV = await api('/api/overview'); } catch(e) { loadFailed = true; throw e; }
+  loadedAt = OV.saved ? 0 : Date.now();      // a kept one counts as old, so that the next look asks again
   return OV;
 }
 async function loadTown(c, town){
   const key = c + '|' + (town || '');
   if (TOWN.has(key)) return TOWN.get(key);
-  const q = `/api/town?county=${encodeURIComponent(c)}` + (town ? `&town=${encodeURIComponent(town)}` : '');
-  const d = await api(q);
+  const q = `/api/town?county=${encodeURIComponent(c)}`, named = n => `${q}&town=${encodeURIComponent(n)}`;
+  const d = await api(town ? named(town) : q);
   TOWN.set(key, d); TOWN.set(c + '|' + d.town, d);
-  saveHist(c, d);
+  if (!d.saved) { saveHist(c, d); if (d.town !== town) keep(named(d.town), d); }      // the next visit asks for it by its name
   TOWNS.set(c, d.towns);
   return d;
 }
+/* A part kept from an earlier visit can be older than the rest, so it has its own time */
+const keptTxt = d => (d && d.saved ? `${stamp(d.fetched)} 載入` : '');
 /* Current township's data. While a new township in the same county loads, keep showing the previous one (dimmed) so the layout does not collapse and expand */
 let shownT = null, loadingTown = '';
 const TD = () => {
@@ -780,11 +854,14 @@ function saveHist(c, d){
 }
 
 /* ---------- Location picker ---------- */
-const MANUAL = () => `手動選定 · 資料更新於 ${OV ? hm(OV.fetched) : '—'}`;
+/* When what is shown was loaded: the time of its oldest part */
+const asOf = () => [OV, TD()].filter(Boolean).map(d => d.fetched).sort()[0];
+const MANUAL = () => '手動選定' + (OV && !OV.saved ? ` · 資料更新於 ${hm(asOf())}` : '');
 let pickSeq = 0;
-/* station: the one to show on the observation page. loc: { me, sta } when the place comes from locating; any other pick ends that. */
+/* how: what the status line says, or a function that gives it. station: the one to show on the observation page. loc: { me, sta } when the place comes from locating; any other pick ends that. */
 async function choose(c, town, how, station = null, loc = null){
-  const seq = ++pickSeq;
+  const seq = ++pickSeq, tell = () => { if (how) $('stat').textContent = typeof how === 'function' ? how() : how; };
+  if (isOld()) renew().catch(() => {}).then(() => { if (seq === pickSeq) { tell(); render(); } });      // the forecast, the observations and the warnings belong together
   me = loc ? loc.me : null; mySta = loc ? loc.sta : null;
   st.sel = null; st.sta = station; st.hs = null;
   if (st.part) st.part = (c === st.c && partOf(c, town)?.n) || '';     // the map stays enlarged only for a township in it
@@ -793,8 +870,7 @@ async function choose(c, town, how, station = null, loc = null){
   dropFailed();
   st.town = town === undefined ? '' : town;
   loadingTown = st.town;
-  if (how) $('stat').textContent = how;
-  render();
+  tell(); render();
   if (town === '') {   // county only
     store.set({c, town:''});
     // Load the township list too, so the township menu is complete (it comes with /api/town)
@@ -810,9 +886,10 @@ async function choose(c, town, how, station = null, loc = null){
     if (seq !== pickSeq) return;
     loadingTown = '';
     st.town = ''; showErr(`鄉鎮預報暫時抓不到：${e.message}`);
+    if (OV && OV.saved) return render();      // without a connection the last place stays the saved one
   }
   store.set({c:st.c, town:st.town});
-  render();
+  tell(); render();
 }
 function fillSelects(){
   const names = OV ? ORDER.filter(n => OV.counties[n]) : ORDER;
@@ -823,8 +900,8 @@ function fillSelects(){
   $('town').innerHTML = `<option value="">全${st.c.slice(-1)}</option>` + [...t, ...extra].map(x=>`<option value="${esc(x.n)}">${esc(x.n)}</option>`).join('');
   $('town').value = st.town || '';
 }
-$('cty').addEventListener('change', e => choose(e.target.value, undefined, MANUAL()));
-$('town').addEventListener('change', e => choose(st.c, e.target.value, MANUAL()));
+$('cty').addEventListener('change', e => choose(e.target.value, undefined, MANUAL));
+$('town').addEventListener('change', e => choose(st.c, e.target.value, MANUAL));
 $('infoBtn').addEventListener('click', () => { const h = $('info').hidden; $('info').hidden = !h; $('infoBtn').setAttribute('aria-expanded', String(h)); });
 
 /* ---------- Geolocation: forecasts for the county and township I am in, current conditions from the station nearest to me ---------- */
@@ -914,8 +991,10 @@ function locate(){
 }
 /* Move to the place at a position, with the station nearest to it */
 async function goTo(at){
+  if (isOld()) renew().catch(() => {});
   const msg = $('stat'), here = townAt(at).catch(() => null), station = stationFor({ at });   // both can start before the overview is in
-  try { await ovReady; } catch(e) { msg.textContent = '資料還沒載入，請稍後再按「定位」'; return; }
+  try { await ovReady; } catch(e) { if (!OV) { msg.textContent = '資料還沒載入，請稍後再按「定位」'; return; } }
+  if (OV.saved) { msg.textContent = LAST; return; }
   msg.textContent = '定位 · 正在找你在哪一區和最近的測站…';
   const seq = pickSeq, found = await soon(here);
   const [place, sta] = await Promise.all([placeOf(at, found), soon(station)]);
@@ -924,6 +1003,7 @@ async function goTo(at){
   const name = place.c + (place.n || ''), where = place.km < 1 ? name : `最近的是${name}（約 ${kmTxt(place.km)} 公里）`;
   await choose(place.c, place.n, `定位 · ${where}，` + (sta ? `現況用最近的測站（約 ${kmTxt(sta.km)} 公里）` : NOSTA), null, { me: { at }, sta });
 }
+const LAST = '先顯示上次選的地點';
 const NOSTA = '最近的測站暫時抓不到，現況先用這一區的代表測站';
 $('here').addEventListener('click', locate);
 
@@ -936,28 +1016,39 @@ function dropFailed(){
 }
 
 /* ---------- Refresh ---------- */
+/* Before another place is shown: time to load everything anew. Without a connection, not for every pick. */
+const isOld = () => OV && oldData(loadedAt, 5) && Date.now() - askedAt > 30e3;
+/* Drops what was loaded before and asks for the overview; the rest follows where it is shown */
+function renew(){
+  for (const M of [TOWN, MAP, RAIN, STN, SER]) M.clear();
+  return (ovReady = loadOverview());
+}
 async function refresh(){
   $('stat').textContent = '正在更新資料…';
-  TOWN.clear();
-  MAP.clear(); RAIN.clear(); STN.clear(); SER.clear();
   try {
-    ovReady = loadOverview(); await ovReady;
+    await renew();
     const was = me;
-    const [sta] = await Promise.all([was && soon(stationFor(was)), st.town && loadTown(st.c, st.town).catch(()=>{})]);
-    if (me === was) mySta = sta;           // unless another place was picked meanwhile
-    showErr(''); $('stat').textContent = `資料更新於 ${hm(OV.fetched)}` + (me && !mySta ? ` · ${NOSTA}` : '');
+    const [sta] = await Promise.all([was && !OV.saved && soon(stationFor(was)), st.town && loadTown(st.c, st.town).catch(()=>{})]);
+    if (me === was) mySta = sta || null;           // unless another place was picked meanwhile
+    showErr(''); $('stat').textContent = OV.saved ? LAST : `資料更新於 ${hm(asOf())}` + (me && !mySta ? ` · ${NOSTA}` : '');
   } catch(e) { showErr(`資料更新失敗：${e.message}`); $('stat').textContent = '資料更新失敗'; }
   render();
 }
 $('again').addEventListener('click', () => { checkVersion(); refresh(); });
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
+/* When the page is seen again, or has a connection again */
+function look(){
   checkVersion();
-  if (st.view === 'lab') { loadLab(); drawLab(); loadEcho(); loadClouds(); } else if (OV && oldData(loadedAt, 5)) refresh();       // something new comes every 5 minutes or so: the gauges, then the weather words
-});
+  if (st.view === 'lab') { loadLab(); drawLab(); loadEcho(); loadClouds(); } else if (loadFailed || (OV && oldData(loadedAt, 5))) refresh();       // something new comes every 5 minutes or so: the gauges, then the weather words
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') look(); });
+window.addEventListener('online', look);
+/* A phone does not always tell that a weak connection works again. So while something kept is shown, version.json is asked for, and the rest only once that is answered. */
+setInterval(() => {
+  if (document.visibilityState === 'visible' && ((OV && OV.saved) || !$('labOff').hidden)) fetch(`version.json?t=${Date.now()}`, { cache: 'no-store', credentials: 'omit' }).then(look, () => {});
+}, 30e3);
 /* Loaded more than some minutes ago or before midnight, so that 今天 and 明天 match the date */
 const oldData = (at, minutes = 10) => Date.now() - at > minutes*60e3 || dayDiff(new Date(at).toISOString()) !== 0;
-window.addEventListener('pageshow', e => { if (e.persisted) checkVersion(); });
+window.addEventListener('pageshow', e => { if (e.persisted) look(); });
 
 /* ---------- Version check: read version.json bypassing caches; reload with the new ?v= if it differs ---------- */
 const ss = { get(k){ try { return JSON.parse(sessionStorage.getItem(k) || 'null'); } catch(e){ return null; } }, set(k, v){ try { sessionStorage.setItem(k, JSON.stringify(v)); return true; } catch(e){ return false; } } };
@@ -998,9 +1089,10 @@ function go(view, tab){
   show(view, tab); window.scrollTo({top:0});
 }
 function show(view, tab){
+  const back = pageOf(st.view) && !pageOf(view);
   st.view = view; if (tab) st.tab = tab;
   dropFailed();
-  if (view === 'lab') openLab(); else if (!ovReady) start(); else render();
+  if (view === 'lab') openLab(); else if (!ovReady) start(); else { render(); if (back && OV && oldData(loadedAt, 5)) refresh(); }
 }
 window.addEventListener('popstate', e => {
   const page = atPage(), was = e.state || {};
@@ -1169,10 +1261,11 @@ function drawRain(){
   });
   $('rList').innerHTML = rows.join('') || `<p class="cap" style="margin:0">${esc(wait ? '雨量預報載入中…' : r.err || '目前沒有讀得到的雨量預報。')}</p>`;
   const at = k => P.find(p => p.k === k), day = at('map'), hour = at('radar'), six = at('typhoon');
+  const old = keptTxt(r && r.d);
   $('rCap').textContent = !P.length ? '' : (st.town ? '大字是區內雨量最大的地方，平均是整區的平均。' : '大字是全縣市雨量最大的地方。')
     + (day ? `12 小時雨量讀自氣象署定量降水預報圖的色階，所以是範圍（${stamp(day.issued)} 發布）。` : '氣象署的 12 小時雨量圖目前讀不到。')
     + (six ? `颱風警報期間另有每 6 小時的網格預報（${stamp(six.issued)} 發布）。` : '')
-    + (hour ? `1 小時雨量由雷達回波外延（${hm(hour.issued)} 起算）。` : '1 小時雨量目前讀不到。');
+    + (hour ? `1 小時雨量由雷達回波外延（${hm(hour.issued)} 起算）。` : '1 小時雨量目前讀不到。') + (P.length && old ? `這是 ${old}的。` : '');
 }
 
 /* The rain distribution as SVG. a: [{ towns, t: [lon0, dlon, lat0, dlat], d: { class: path }, none: path }], one entry for each group of townships
@@ -1232,7 +1325,7 @@ function partBox(G, part){
 $('tmap').addEventListener('click', e => {
   const g = e.target.closest('[data-n]'), n = g && g.dataset.n, part = n && partOf(st.c, n);
   if (part && !st.part) { st.part = part.n; drawMap(); }
-  else if (n && n !== st.town) choose(st.c, n, MANUAL());
+  else if (n && n !== st.town) choose(st.c, n, MANUAL);
 });
 $('mZoom').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || $('tmap').classList.contains('wait')) return;     // wait: still the previous county's buttons
@@ -1419,7 +1512,7 @@ function drawMap(){
   else if (st.mvar === 'pop') { leg.hidden = false; leg.innerHTML = `<span>0%</span><i style="background:linear-gradient(90deg,${PSTOPS.map(s => rgb(s[1])).join(',')})"></i><span>100%</span>`; }
   else leg.hidden = true;
 }
-$('obsBody').addEventListener('click', e => { const b = e.target.closest('.tile'); if (b) choose(b.dataset.c, undefined, MANUAL()); });
+$('obsBody').addEventListener('click', e => { const b = e.target.closest('.tile'); if (b) choose(b.dataset.c, undefined, MANUAL); });
 
 /* ---------- Observation page: a county's stations on the map, one station's readings and its history ---------- */
 const STN = new Map();       // county -> { d: /api/stations, geo, err, done, ready: promise of this entry }
@@ -1460,7 +1553,7 @@ function pickStation(id){ st.sta = id; st.hs = null; drawObs(); }
 function tapTown(n){
   const own = nearestTo(stationsOf(st.c).filter(x => x.tw === n), n);
   if (n === st.town) { if (own) pickStation(own.id); return; }
-  choose(st.c, n, MANUAL(), own ? own.id : null);
+  choose(st.c, n, MANUAL, own ? own.id : null);
 }
 
 /* Map variables. Stops are [value, colour]; the legend uses the same stops */
@@ -1902,10 +1995,14 @@ function render(){
   const P = C.periods, p0 = P[0] || {}, t = TD(), o = mainObs(), p36 = C.p36 || [];
   const s0 = t && FUT(t)[0];
 
-  $('homeSub').innerHTML = `選擇要看預報、測站的觀測，或到研究頁比較各地。<br>預報 ${stamp(t ? t.issued : OV.issued)} 起 · 觀測 ${o ? hm(o.time) : '—'} · 更新於 ${hm(OV.fetched)}`;
+  $('homeSub').innerHTML = `選擇要看預報、測站的觀測，或到研究頁比較各地。<br>預報 ${stamp(t ? t.issued : OV.issued)} 起${OV.saved ? '' : ` · 觀測 ${o ? hm(o.time) : '—'} · 更新於 ${hm(asOf())}`}`;
   const note = st.view === 'home' ? guessTxt(o) : '';      // the entry card is a button itself, so its note stands here
-  $('info').textContent = (note && `觀測的${note}\n`) + `每次打開頁面都會向中央氣象署抓最新資料（伺服器會快取幾分鐘），按右上的 ↻ 可以重新整理。最後更新：${stamp(OV.fetched)}。「定位」會依鄉鎮界線選你所在的縣市與鄉鎮，現況用離你最近的測站；換了地方請再按一次。沒有允許定位時請用選單；用選單或地圖選的地點，現況用離它的預報點最近的測站。`;
+  $('infoTxt').textContent = (note && `觀測的${note}\n`) + `每次打開頁面都會向中央氣象署抓最新資料（伺服器會快取幾分鐘），按右上的 ↻ 可以重新整理。最後更新：${stamp(asOf())}。「定位」會依鄉鎮界線選你所在的縣市與鄉鎮，現況用離你最近的測站；換了地方請再按一次。沒有允許定位時請用選單；用選單或地圖選的地點，現況用離它的預報點最近的測站。`;
   drawWarns();
+  /* What is kept from an earlier visit is dated, and what is missing with it is named: no warning on the page must not pass for no warning in force */
+  $('offNote').hidden = !OV.saved && !(t && t.saved);
+  $('offNote').textContent = OV.saved ? `連不上網路，這是 ${stamp(asOf())} 載入的預報。警特報和觀測連上網路才會顯示。` : `鄉鎮預報暫時抓不到，這是 ${stamp(asOf())} 載入的。`;
+  $('goObs').disabled = $('nBox').hidden = !!OV.saved; $('pObs').classList.toggle('gone', !!OV.saved);
 
   /* Entry cards */
   if (s0) {
@@ -1924,7 +2021,7 @@ function render(){
     $('obT').textContent = `${fx(o.t)}°C`;
     $('obM').textContent = `${hm(o.time)} ${o.st}測站${o.wx ? ' · ' + o.wx : ''}`;
     $('obF').textContent = `相對溼度 ${nv(o.rh,'%')} · ${wdTxt(o.wd,o.ws)} ${o.ws == null ? '' : bft(o.ws) + ' 級'} · 今日雨量 ${fx(o.rain)} mm`;
-  } else { $('obIcon').innerHTML = ''; $('obT').textContent = '—'; $('obM').textContent = '目前沒有觀測資料'; $('obF').textContent = ''; }
+  } else { $('obIcon').innerHTML = ''; $('obT').textContent = '—'; $('obM').textContent = OV.saved ? '連上網路才會顯示' : '目前沒有觀測資料'; $('obF').textContent = ''; }
 
   /* Tabs */
   $('tabFc').classList.toggle('on', st.tab==='fc'); $('tabObs').classList.toggle('on', st.tab==='obs');
@@ -1983,7 +2080,9 @@ function render(){
     $('mMode').hidden = !rain;
     for (const b of $('mMode').children) { b.classList.toggle('on', b.dataset.m === st.rmode); b.setAttribute('aria-pressed', b.dataset.m === st.rmode); }
     $('mPrev').disabled = k <= 0; $('mNext').disabled = k < 0 || k >= L.length - 1;
+    const old = cur && !rain && keptTxt(m && m.fc);
     $('mCap').innerHTML = cur && rain ? `累積 <b>${md(cur.s)}(${wk(cur.s)}) ${periodTime(cur)}</b> <span>· ${cur.k === 'radar' ? '雷達外延' : `${hm(cur.issued)} 發布`}</span>` : cur ? `預測：<b>${md(cur.s)}(${wk(cur.s)}) ${dayPart(cur.s)}</b>` : '';
+    if (old) $('mCap').innerHTML += `<br>${old}`;
     drawMap();
     const f = m && m.fc && st.town && !rain ? mapTown(m, st.town) : null, v = f && cur ? f.periods.find(p => p.s === cur.s) : null;
     const r = rain && cur && st.town ? cur.v[st.town] : null;
@@ -1995,7 +2094,7 @@ function render(){
   }
 
   /* Observations */
-  if (st.tab === 'obs' && st.view !== 'home') drawObs();
+  if (st.tab === 'obs' && st.view !== 'home' && !OV.saved) drawObs();
   const sun = STN.get(st.c)?.d?.sun || (t && t.sun);
   let ob = sun ? `<p class="cap">${esc(st.c)}今天日出 ${esc(sun.rise || '—')}、日沒 ${esc(sun.set || '—')}。</p>` : '';
   ob += `<h2>全台各縣市測站 <small>點縣市切換</small></h2><p class="cap">每個縣市取離預報點最近的氣象署測站。</p><div class="tiles">` +
@@ -2199,7 +2298,7 @@ function loadLab(again = false){
     const q = encodeURIComponent(c);
     for (const [k, path] of [['fc', `/api/towns?county=${q}`], ['rain', `/api/rain?county=${q}&week=1`]]) {
       d.left++;
-      api(path).then(x => { d[k] = x; d[k + 'Err'] = ''; }, e => { d[k + 'Err'] = e.message; d.at = 0; })      // after a failure the last answer stays, and the next look asks again
+      api(path).then(x => { d[k] = x; d[k + 'Err'] = ''; if (x.saved) d.at = 0; }, e => { d[k + 'Err'] = e.message; d.at = 0; })      // after a failure the last answer stays, and the next look asks again
         .then(() => { d.left--; if (st.view === 'lab') drawLab(); });
     }
   }
@@ -2440,7 +2539,10 @@ function drawLab(){
   /* One period for each half day, also where a county's forecast still has the whole night and another's only the rest of it */
   const D = [...new Set(rows.map(r => r.d))], busy = D.some(d => d.left), T = [...new Map(rows.flatMap(r => r.P).map(p => [halfDay(p), p])).values()].sort((a, b) => a.s - b.s);
   const fetched = D.map(d => d.fc && d.fc.fetched).filter(Boolean).sort()[0];      // the oldest one
-  labNote = busy ? '更新中…' : `點圖看各時段${fetched ? ` · ${hm(fetched)} 更新` : ''}`;
+  const old = D.flatMap(d => [d.fc, d.rain]).filter(x => x && x.saved).map(x => x.fetched).sort();
+  labNote = busy ? '更新中…' : `點圖看各時段${fetched && !old.length ? ` · ${hm(fetched)} 更新` : ''}`;
+  $('labOff').hidden = !old.length;
+  $('labOff').textContent = old.length ? `連不上網路，這是先前載入的預報（${stamp(old[0])}${Date.parse(old.at(-1)) - Date.parse(old[0]) > 6e5 ? ' 起' : ''}）。雷達回波和衛星雲圖連上網路才會更新。` : '';
   $('labStat').textContent = busy && !T.length ? '資料載入中…' : ''; $('labStat').hidden = !busy || !!T.length;
   /* One sentence for each thing that failed, with all the counties it failed for */
   const errs = new Map(), counties = new Set(rows.map(r => r.c));
@@ -3109,6 +3211,61 @@ function paintDegrees({ c, u, S, X, Y, write, font }){
   for (const y of [20, 30]) write(`${y}°N`, 18 * u, Y(y));
 }
 
+/* ---------- The guide to put the page on the home screen ---------- */
+/* On the entry page below the warnings, until it is closed or the page is installed; the button in the info panel opens it again.
+   Android's browsers hand the page their install window (beforeinstallprompt), Chrome only after a tap and 30 seconds on the page. The button is there from the start; pressed before that, it
+   lists the steps in the browser's menu, which work at any time. On an iPhone only the browser's own menu can do it, so the steps are listed; where Safari has its
+   buttons is a setting that a page cannot see, so one text serves every layout. */
+const UA = navigator.userAgent, ANDROID = /Android/.test(UA), PAD = /iPad/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1), IOS = PAD || /iPhone|iPod/.test(UA);
+const isApp = navigator.standalone === true || !!window.matchMedia?.('(display-mode: standalone)').matches;
+const instDone = { get(){ try { return localStorage.getItem('wxInstall') === '1'; } catch(e) { return false; } }, set(){ try { localStorage.setItem('wxInstall', '1'); } catch(e) {} } };
+let instAsk = null, instOpen = false, instTold = !('onbeforeinstallprompt' in window), instGone = instDone.get(), instShown = '';      // the browser's install window; opened from the info panel; the steps in the menu instead of the button; not to be shown by itself; what is drawn
+const pic = (name, d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${name ? `role="img" aria-label="${name}"` : 'aria-hidden="true"'}>${d}</svg>`;
+const dots = at => at.map(([x, y]) => `<path d="M${x} ${y}h.01" stroke-width="3"/>`).join('');
+const KEYS = {
+  share: ['分享', '<path d="M8.5 9.5h-2v11h11v-11h-2M12 15V3.5M8.5 7 12 3.5 15.5 7"/>'], more: ['更多', dots([[5.5, 12], [12, 12], [18.5, 12]])], page: ['頁面選單', '<path d="M4 7h16M4 12h16M4 17h10"/>'],
+  menu: ['選單', dots([[12, 5.5], [12, 12], [12, 18.5]])], down: ['', '<circle cx="12" cy="12" r="10.5" stroke-width="1.6"/><path d="M7.5 10.2 12 14.7l4.5-4.5"/>'], plus: ['', '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/>'],
+};
+const key = (k, txt = '') => `<kbd>${k ? pic(...KEYS[k]) : ''}${txt}</kbd>`;
+const instSteps = list => `<ol>${list.map(x => `<li><span>${x}</span></li>`).join('')}</ol>`;
+/* Which guide fits this browser: '' where there is none, as in the installed app, on a computer without an install window, or inside another app */
+const instKind = () => isApp || /FBAN|FBAV|Instagram/.test(UA) ? '' : /\bLine\//.test(UA) && (IOS || ANDROID) ? 'line' : instAsk ? 'ask' : IOS ? 'ios' : ANDROID ? (instTold ? 'menu' : 'ask') : '';
+function instBody(kind){
+  if (kind === 'line') { const u = new URL(location.href); u.searchParams.set('openExternalBrowser', '1'); return `<a class="go" href="${esc(u.href)}">用瀏覽器打開</a>`; }      // LINE opens such an address in the phone's browser
+  if (kind === 'ask') return '<button class="go" id="instGo" type="button">安裝</button>';
+  if (kind === 'menu') return instSteps([`點瀏覽器的 ${key('menu')}`, `點 ${key('', '安裝')} 或 ${key('', '加到主畫面')}`]);
+  const safari = !PAD && !/CriOS|FxiOS|EdgiOS|OPT\//.test(UA);
+  return instSteps([safari ? `點螢幕下方的 ${key('share')}<small class="own">沒有的話，先點 ${key('more')} 或 ${key('page')}，再點「分享」</small>` : `點網址列旁的 ${key('share')}`,
+    `點 ${key('down', '檢視較多')} <small>沒有就往下捲</small>`, `點 ${key('plus', '加入主畫面')}`, `點 ${key('', '加入')}`]);
+}
+function drawInst(){
+  const kind = instKind(), box = $('inst');
+  $('instAgain').hidden = !kind;
+  const show = !!kind && (instOpen || (!instGone && (IOS || ANDROID)));      // on a computer the button in the info panel will do
+  box.hidden = !show;
+  if (!show) return;
+  const html = `<div class="it"><img src="${ROOT}icons/icon.svg" alt=""><div>${kind === 'line' ? '<b tabindex="-1">LINE 裡不能安裝</b><p>先改用手機的瀏覽器打開，再加到主畫面</p>' : '<b tabindex="-1">把 metéōron 加到主畫面</b><p>沒網路也能看上次的預報</p>'}</div>`
+    + `<button class="x" type="button" aria-label="關閉">${pic('', '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>')}</button></div>${instBody(kind)}`;
+  if (html !== instShown) box.innerHTML = instShown = html;
+  (instOpen ? $('info') : $('warnHome')).after(box);
+}
+function endInst(){ instOpen = false; instGone = true; instDone.set(); drawInst(); }
+/* The window opens once for each offer of the browser. A no counts like the closing button. */
+function askInst(){
+  const e = instAsk;
+  if (!e) { instTold = true; drawInst(); return $('inst').querySelector('b').focus(); }
+  instAsk = null; e.prompt(); Promise.resolve(e.userChoice).catch(() => {}).then(endInst);
+}
+$('inst').addEventListener('click', e => { if (e.target.closest('.x')) { endInst(); $('infoBtn').focus({ preventScroll: true }); } else if (e.target.closest('#instGo')) askInst(); });
+$('instAgain').addEventListener('click', () => {
+  if (instAsk) return askInst();
+  $('infoBtn').click();
+  instOpen = instTold = true; drawInst();
+  $('inst').querySelector('b').focus();
+});
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instAsk = e; drawInst(); });
+window.addEventListener('appinstalled', endInst);
+
 /* ---------- Startup ---------- */
 const saved = store.get();
 if (saved && ORDER.includes(saved.c)) { st.c = saved.c; st.town = saved.town || ''; }
@@ -3117,6 +3274,10 @@ const resume = ss.get('wxResume');
 if (resume) { try { sessionStorage.removeItem('wxResume'); } catch(e) {} if (['home','detail'].includes(resume.view)) st.view = resume.view; if (['fc','obs'].includes(resume.tab)) st.tab = resume.tab; }
 if (atPage()) { st.view = atPage(); history.replaceState(history.state, '', ROOT + st.view); }      // drops the ?v= of a version reload and a closing slash
 checkVersion();
+dropKept(); if (isApp) instDone.set(); drawInst();      // Android's browser and the installed page share their storage
+$('instAgain').insertAdjacentHTML('afterbegin', `<img src="${ROOT}icons/icon.svg" alt="">`);
+/* sw.js opens the page without a connection. It asks the network first, so it never keeps back a new version. */
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register(`${ROOT}sw.js`, { scope: ROOT, updateViaCache: 'none' }).catch(() => {}));
 /* The entry, forecast and observation pages; opening /lab leaves this until one of them is shown */
 function start(){
 render();
@@ -3134,6 +3295,7 @@ ovReady.then(async () => {
 }).then(() => { if (resume && resume.y) requestAnimationFrame(() => window.scrollTo(0, resume.y)); })
   .catch(e => { showErr(`資料載入失敗：${e.message}。請稍後按右上的 ↻ 再試一次。`); $('place').textContent = placeName(); });
 if (resume && saved) $('stat').textContent = '已更新到新版 · 沿用你選的地點';
+else if (navigator.onLine === false) $('stat').textContent = LAST;
 else locate();
 }
 if (atPage()) {
