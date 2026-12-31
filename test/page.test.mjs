@@ -842,7 +842,7 @@ test("3-hourly chart: a missing wind direction or level is shown as missing", as
 function series(cols, ago = 0) {
   const n = Object.values(cols)[0].length, end = Math.floor(Date.now() / 3600e3) - ago;
   const at = (h) => new Date((h + 8) * 3600e3).toISOString().replace(/\.\d+Z$/, "+08:00");
-  const v = Object.fromEntries(["t", "rh", "ws", "wd", "p", "rain", "uv", "sun"].map((k) => [k, cols[k] || Array(n).fill(null)]));
+  const v = Object.fromEntries(["t", "rh", "ws", "wd", "p", "rain", "uv", "sun", "gs", "gd", "ga"].map((k) => [k, cols[k] || Array(n).fill(null)]));
   return { since: at(end - n + 1), from: at(end - n + 1), hours: n, v };
 }
 /** Open the observation page for 中壢區, with 新屋 (467050) as the picked station */
@@ -996,11 +996,83 @@ test("observation history: the line breaks at missing hours and nothing is fille
   assert.deepEqual([...p.$("hRange").querySelectorAll("button")].map((b) => b.disabled), [false, true, true, true], "longer ranges wait for enough history");
   p.tap("hEl", '[data-k="ws"]');
   assert.equal(p.$("hist").querySelectorAll('circle[fill="#8fc4ea"]').length + p.$("hist").querySelectorAll('circle[fill="#e6eef5"]').length, 5, "a dot per hour with wind; none when calm or missing");
-  assert.equal(p.stats()[2], "北風", "directions either side of north count together");
+  assert.equal(p.stats()[3], "北風", "directions either side of north count together");
   p.tap("hEl", '[data-k="uv"]');
   assert.match(p.$("hist").textContent, /沒有紫外線存檔/);
   assert.deepEqual(p.errors, []);
   p.close();
+});
+
+/** The rows above the wind chart, average wind and gust, and what the page says about gusts */
+const windRows = (p) => ({ wind: p.$("hRead").textContent, gust: p.$("hGust").textContent.trim(), tiles: [...p.$("hStat").children].map((d) => d.textContent), line: p.$("hist").querySelector(".gust")?.getAttribute("d") ?? null, unit: p.$("hist").textContent.match(/m\/s[^0-9]*(?:\d+ 分鐘最大值)?/)[0], note: p.$("gustNote").hidden ? null : p.$("gustNote").textContent });
+/** "12/31 09:23" for a time in ms */
+const mdhm = (ms) => { const [, mo, d, t] = /-(\d\d)-(\d\d)T(\d\d:\d\d)/.exec(tIso(ms)); return `${+mo}/${+d} ${t}`; };
+
+test("observation history: hourly gusts are steps over the hour before, with their own time; hours without one stay empty", async () => {
+  const last = Math.floor(Date.now() / 3600e3) * 3600e3, p = await openObs(series({ ws: [1, 2, 1, 2, 3, 2], wd: [90, 90, 90, 90, 90, 90], gs: [4, 6.5, null, 5, 11.4, 7], gd: [90, 80, null, 90, 200, null], ga: [10, 0, null, 59, 24, 12] }));
+  assert.ok(p.$("hGust").hidden, "only for wind");
+  p.tap("hEl", '[data-k="ws"]');
+  let r = windRows(p);
+  assert.equal(r.wind, `平均風 ${mdhm(last)} 東風 2.0 m/s（90°）`);
+  assert.equal(r.gust, `陣風 ${mdhm(last - 12 * 60e3)} 7.0 m/s`, "no direction: left out");
+  assert.equal(r.tiles[0], `最大陣風（缺 1 小時）11.4 m/s南風 ${mdhm(last - 84 * 60e3)}`);
+  assert.equal(r.tiles.length, 4);
+  assert.deepEqual([r.line.match(/M/g).length, r.line.match(/H/g).length], [2, 5], "five steps, broken at the missing hour");
+  assert.equal(r.unit, "m/s，陣風是每小時最大值");
+  assert.equal(r.note, null, "closed at first");
+  p.$("gustTip").click();
+  assert.equal(windRows(p).note, "陣風是整點前一小時內最強的瞬間風，時間是發生的時刻。這段時間沒有這個測站每 10 分鐘的陣風。");
+  assert.equal(p.$("gustTip").getAttribute("aria-expanded"), "true");
+  for (let i = 0; i < 4; i++) p.$("hist").dispatchEvent(new p.w.KeyboardEvent("keydown", { key: "ArrowLeft" }));
+  r = windRows(p);
+  assert.deepEqual([r.wind, r.gust], [`平均風 ${mdhm(last - 3 * 3600e3)} 東風 1.0 m/s（90°）`, "陣風 -"], "the hour without a gust");
+  p.tap("hEl", '[data-k="t"]');
+  assert.ok(p.$("hGust").hidden && p.$("gustNote").hidden);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("observation history: 10-minute gusts within 24 hours, picked every 10 minutes; longer ranges have the hourly ones", async () => {
+  const n = 100, last = Math.floor(Date.now() / 3600e3) * 3600e3, S = series({ ws: Array(n).fill(2), wd: Array(n).fill(90), gs: [...Array(n - 30).fill(null), ...Array(30).fill(8)], gd: Array(n).fill(90), ga: Array(n).fill(30) });
+  const gs = Array.from({ length: 150 }, (_, i) => (i === 140 ? null : i === 139 ? 9.5 : 5)); // up to 30 minutes after the last hour
+  S.g10 = { from: tIso(last + 30 * 60e3 - 149 * 600e3), gs, gd: gs.map((v) => v && 180), ga: gs.map((v) => v && 4) };
+  const p = await openObs(S);
+  p.tap("hEl", '[data-k="ws"]');
+  let r = windRows(p);
+  assert.equal(r.unit, "m/s，陣風是每 10 分鐘最大值");
+  assert.equal(r.gust, `陣風 ${mdhm(last - 4 * 60e3)} 南風 5.0 m/s（180°）`, "up to the last hour of the chart");
+  assert.equal(r.tiles[0], `最大陣風9.5 m/s南風 ${mdhm(last - 7 * 600e3 - 4 * 60e3)}`, "a single missing reading is not an hour");
+  assert.equal(r.line.match(/H/g).length, 143);
+  assert.match(p.$("hNote").textContent, new RegExp(`起有存檔，陣風自 ${mdhm(last - 29 * 3600e3)} 起。`));
+  const back = (k) => { for (let i = 0; i < k; i++) p.$("hist").dispatchEvent(new p.w.KeyboardEvent("keydown", { key: "ArrowLeft" })); return windRows(p); };
+  assert.equal(back(2).gust, `陣風 ${mdhm(last - 600e3 - 4 * 60e3)} 南風 5.0 m/s（180°）`);
+  assert.equal(windRows(p).wind, `平均風 ${mdhm(last)} 東風 2.0 m/s（90°）`, "the nearest hour");
+  assert.deepEqual([back(5).gust, windRows(p).wind], ["陣風 -", `平均風 ${mdhm(last - 3600e3)} 東風 2.0 m/s（90°）`]);
+  p.$("gustTip").click();
+  assert.match(windRows(p).note, /^陣風是 10 分鐘內最強的瞬間風.*QPEplus/);
+  p.tap("hRange", '[data-i="1"]');
+  r = windRows(p);
+  assert.equal(r.unit, "m/s，陣風是每小時最大值");
+  assert.equal(r.tiles[0], `最大陣風（缺 42 小時）8.0 m/s東風 ${mdhm(last - 29.5 * 3600e3)}`);
+  assert.match(r.note, /取每 10 分鐘陣風的最大值，來源是氣象署的 QPEplus/);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("observation history: without gusts the page says that they are missing, not that there were none", async () => {
+  const old = series({ ws: [1, 2, 1], wd: [90, 90, 90] });
+  for (const k of ["gs", "gd", "ga"]) delete old.v[k]; // from a server without gusts yet
+  for (const S of [old, series({ ws: [1, 2, 1], wd: [90, 90, 90] })]) {
+    const p = await openObs(S);
+    p.tap("hEl", '[data-k="ws"]');
+    p.$("gustTip").click();
+    const r = windRows(p);
+    assert.deepEqual([r.gust, r.tiles[0], r.line, r.unit], ["陣風 -", "最大陣風-這段時間沒有資料", null, "m/s"]);
+    assert.match(r.note, /不代表沒有陣風/);
+    assert.ok(!/陣風自/.test(p.$("hNote").textContent));
+    assert.deepEqual(p.errors, []);
+    p.close();
+  }
 });
 
 test("observation history: rain is added up per period, with trace and missing hours named", async () => {

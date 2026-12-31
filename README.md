@@ -16,7 +16,7 @@
 - 預報頁的各行政區地圖可切換天氣狀況、溫度、降雨機率、雨量、未來 1 小時雨量和風勢。風勢的箭頭指向風吹去的方向，數字是風速（m/s），底色依風級分六階；氣象署的一週預報最強只寫到 ≥11 m/s（≥6 級）。新北市西側 11 區太小，全市地圖上只畫顏色並用藍框圈起來，點一下就放大，看每一區的名稱和數值。
 - 「未來每三小時」圖表有溫度、降雨機率和風勢。風勢是平均風，不是陣風，圖例開頭有標明；每個時段一個箭頭，指向風吹去的方向，大小和顏色依蒲福風級：5 級以下空心；6、7 級較大、黃色系；8 級以上最大、紅色系，風級越高顏色越深，12 級以上同一色。氣象署的三天預報最強也只寫到 ≥6 級，用 6 級的黃色表示，所以目前不會出現 7 級以上的顏色。
 - 「預報雨量」列出鄉鎮在每個時段的累積雨量（mm）：未來 1 小時、未來 48 小時每 12 小時一段，陸上颱風警報期間另有每 6 小時一段。大字是區內最大雨量，下面是整區平均；沒選鄉鎮時列出縣市裡最大的鄉鎮。地圖的雨量顏色和分級同氣象署的定量降水預報圖，並可切換兩種畫法：「各區最大雨量」每個鄉鎮一個值；「雨量分布」依氣象署的資料把雨區重新畫成色塊，疊上鄉鎮界線，縣市外的部分畫得較淡。不到 0.5 mm 和原圖一樣是白色，只塗在陸地上；沒有資料的地方是深灰色。地圖選單裡的「未來 1 小時雨量」直接顯示雷達外延的下一個小時；這一小時結束或資料讀不到時，地圖會說明，不換成別的時段。算法見[預報雨量的算法](#預報雨量的算法)。
-- 觀測頁把縣市裡的每個測站畫在鄉鎮地圖上，點測站看它的讀數和歷史（溫度、溼度、風、雨量、氣壓、日照、紫外線；24 小時到 30 天）。
+- 觀測頁把縣市裡的每個測站畫在鄉鎮地圖上，點測站看它的讀數和歷史（溫度、溼度、風、雨量、氣壓、日照、紫外線；24 小時到 30 天）。風同時有平均風和陣風：24 小時的圖，約 500 個自動站有每 10 分鐘的陣風，其他測站是每小時的最大陣風；3 天以上都畫每小時的最大陣風。圖上寫明是哪一種，沒有陣風的時段留空。
 - 測站的天氣描述照氣象署的原文，但每 10 分鐘更新的自動測站會先用較新的雨量推測有沒有下雨，見[測站天氣的推測](#測站天氣的推測)。推測的描述旁邊有資訊鈕，按了說明依據和時間；入口頁的說明在最上面的資訊鈕裡。
 - 研究頁（網址結尾是 `/lab`）比較任意幾個行政區的未來一週，不限縣市。風勢、降雨、溫度各一組圖，每個行政區一列，同一組共用同一個刻度。每一天的寬度都一樣，從 06:00 到隔天 06:00，後半天是晚上，所以三組圖的同一天在同一個位置；已經過去的時段留白。過了午夜，最前面是半天寬的「凌晨」（到 06:00），和今天共用一個日期；氣象署約 05:00 更新預報後就沒有這一欄。每一組圖的標題下面有一列星期和日期，左邊是單位，捲動時留在畫面上方。點圖或左右滑動，每一列的圖上都寫出那個時段的數值。畫面最上面寫出選的是哪一段，跟著畫面中間（或剛點過）的那組圖：風勢、降雨寫「白天」「晚上」，「‹ ›」一次換半天；溫度寫「整天」，一次換一天，只剩半天預報的那天才寫「晚上」或「白天」。鄉鎮在陸上強風特報的範圍裡時，它的風勢箭頭上方多一條橫條，涵蓋特報的時段，裡面寫黃燈、橙燈或紅燈；點了其中的時段會改寫燈號的意思（例如橙燈是平均 9 或陣風 11 級以上）。鄉鎮預報最強只寫到 ≥6 級，燈號補上可能更強的風；它是整段時間的最高燈號，不是每個時段的預報。特報結束就消失；讀不到特報或鄉鎮燈號時，標題下面會寫明。溫度每天畫一條膠囊，從當天最低到最高，兩條線分別連起每天的最高和最低，線之間填上同色的淡漸層；平時只寫一週的最高和最低（有幾天相同時寫在最早的那天），點了才寫那一天的，當晚到隔天 06:00 都算同一天。降雨用標題旁的三個按鈕切換：「未來1小時」每區一條橫條，清單中最大的一區是滿條，其餘按比例；「未來一週」是每 12 小時的雨量，打開時先顯示這個；「機率」是降雨機率。「未來1小時」的顏色依雨量分級；另外兩種的長條只用一種藍色，越高越亮，其中雨量的高度依分級，不是等比例。一週的雨量依序取定量降水預報圖、3 公里區域模式、全球模式，長條上方標出每一段用的是哪一種。雨量每段是 08:00–20:00 或 20:00–08:00，比風勢、溫度和機率晚 2 小時，一樣放在那天的白天或晚上。氣象署沒有預報的時段畫斜線，不當成 0。圖例、各產品的時間解析度、模式的起算時間和資料來源收在資訊鈕裡，按了才展開。行政區清單選完就收合，選過的行政區記在這台裝置上。
 - 研究頁最上面是「雷達回波」，氣象署每 10 分鐘更新一次。打開時顯示你周圍 40×40 公里，按鈕可切換到全臺，選單可切換到任一個選過的行政區（整區加上周圍，至少 20×20 公里）。沒有位置，或你的位置附近沒有雷達資料時，先顯示全臺並說明原因。每格約 1.3 公里，照原始格點畫，不內插；顏色和分級同氣象署的雷達圖，0 dBZ 以下不上色；圖上方寫範圍內的最大值，沒有回波時是 0 dBZ；沒有資料的地方是灰色，整個範圍都沒有時寫「沒有雷達資料」，不和「沒有回波」混在一起。頁面一次載入整份網格，在裝置上取要顯示的範圍，所以切換不用等，你的位置也不會傳出去。
@@ -44,7 +44,7 @@
 | `/api/clouds?area=taiwan&look=colour&time=…` | 那個時間的真實色雲圖，一定要給時間：第一行是 JSON，後面是每一點的亮度和兩種色差，格式見 `src/truecolour.js`；沒有圖時只有第一行；`marks` 是 `false` 代表這次無法標出夜間的低雲（研究頁用） |
 | `/api/stations?county=桃園市` | 縣市內每個測站的目前觀測（測站地圖用） |
 | `/api/points` | 全台有氣溫觀測的測站代碼與位置（頁面用來在裝置上挑最近的測站） |
-| `/api/history?station=467050` | 一個測站最近 31 天的逐時觀測（頁面用） |
+| `/api/history?station=467050` | 一個測站最近 31 天的逐時觀測，`gs`、`gd`、`ga` 是整點前一小時的最大陣風、風向和早幾分鐘發生；`g10` 是最近約一天每 10 分鐘的陣風，沒有的測站是 `null`（頁面用） |
 | `/mcp/<MCP_SECRET>` | Claude 連接器 |
 
 連接器提供的工具：`township_forecast`（鄉鎮預報）、`county_forecast_36h`（縣市今明 36 小時）、`current_observation`（即時觀測）、`weather_warnings`（警特報）、`cwa_raw_query`（任意資料代碼）。
@@ -60,7 +60,8 @@ public/manifest.webmanifest  裝到主畫面時的名稱、圖示和顏色
 public/sw.js        連不上網路時打開頁面（service worker）
 src/index.js        Worker 進入點：分流到頁面、資料 API、連接器
 src/api.js          頁面用的資料 API（來源檢查、次數限制、快取）
-src/archive.js      逐時觀測存檔（Durable Object）
+src/archive.js      逐時觀測和每 10 分鐘陣風的存檔（Durable Object）
+src/gusts.js        讀取 QPEplus 每 10 分鐘的陣風檔案
 src/rain.js         判讀雨量圖和網格，算出各鄉鎮的預報雨量，也保存雷達回波（Durable Object）
 src/pictures.js     讀取、保存和預先讀好衛星雲圖（同一種 Durable Object）
 src/echo.js         讀取雷達回波網格，壓成文字
@@ -118,13 +119,16 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 
 氣象署開放資料只有有人氣象站提供過去 30 天的逐時資料，其他測站只有短期的過去檔案，所以由 Worker 自己存：
 
-- **排程**：每小時第 5 到 40 分，每 5 分鐘向氣象署查一次，存下全台每個測站的整點觀測（溫度、濕度、風、氣壓、雨量、紫外線、日照）。多數測站都過了整點後，那個小時就不再查。
-- **過去檔案**：每小時再從[短期過去資料下載 API](https://opendata.cwa.gov.tw/dist/opendata-history-swagger.html) 取全測站的整點檔（O-A0001-001），只補存檔裡缺的溫度、濕度、風、氣壓和雨量，例如開始存檔之前或排程漏掉的小時。檔案裡沒有日照和紫外線。氣象署的文件沒寫檔案保留多久，所以先補最近 24 小時，清單裡更早的檔案再每小時補一個。
-- **有人氣象站**：另外從 C-B0024-001 補過去 30 天。氣象署隔一兩天才公布，公布後以公布的數值為準；它的風向只有 16 方位，已存的度數會保留。
+- **排程**：每小時第 5 到 40 分，每 5 分鐘向氣象署查一次，存下全台每個測站的整點觀測（溫度、濕度、風、陣風、氣壓、雨量、紫外線、日照）。多數測站都過了整點後，那個小時就不再查。
+- **過去檔案**：每小時再從[短期過去資料下載 API](https://opendata.cwa.gov.tw/dist/opendata-history-swagger.html) 取全測站的整點檔（O-A0001-001），只補存檔裡缺的溫度、濕度、風、陣風、氣壓和雨量，例如開始存檔之前或排程漏掉的小時。檔案裡沒有日照和紫外線。氣象署的文件沒寫檔案保留多久，所以先補最近 24 小時，清單裡更早的檔案再每小時補一個。
+- **有人氣象站**：另外從 C-B0024-001 補過去 30 天。氣象署隔一兩天才公布，公布後以公布的數值為準；它的風向只有 16 方位，已存的度數會保留。它沒有陣風。
+- **每小時陣風**：開放資料的陣風是上一個整點小時內的最大值，10 分鐘資料集裡的也是每小時才更新，所以整點觀測裡的就是前一小時的。發生時間不在那一小時內或沒有時間的不存。
+- **每 10 分鐘陣風**：約 500 個自動站另外取自氣象署 [QPEplus](https://qpeplus.cwa.gov.tw/pub) 網站的「自動氣象站」圖層，每 10 分鐘一個檔案。2026-12-29 19:00 比對，6 筆的最大值和開放資料的每小時陣風在 78 個測站都相同。它們也用來補每小時的最大陣風；測站缺其中幾筆時，用有的那幾筆。
+- **對 QPEplus 的請求**：網站建議不要自動擷取，所以每個檔案只取一次，在觀測後 30 分鐘才取，一次一個，開啟頁面不會產生請求。漏掉的檔案在下兩個檔案之間補取。失敗時等待時間加倍，最久 6 小時；被拒絕（HTTP 401、403、429、451）就停一天。上線前的檔案不補。`wrangler.toml` 的 `QPEPLUS_GUSTS` 改成 `off` 就不再向該網站請求，頁面改用每小時陣風。
 - **缺測**：每一筆都是該測站自己的資料。沒有觀測就留空，不補值，也不取用其他測站。
 - **每小時雨量**：用測站的「過去 1 小時雨量」；沒有這項的測站，用它自己的當日累積雨量相減，前一小時缺資料時留空。
 
-資料存在一個 Durable Object 的 SQLite 裡，保留 400 天。綁定、建立和排程都寫在 `wrangler.toml`，部署時自動完成，不用在 Cloudflare 另外設定。以約 900 個測站計，每天約寫入 4 萬多筆，在免費方案的 10 萬筆以內。
+資料存在一個 Durable Object 的 SQLite 裡，保留 400 天，每 10 分鐘的陣風保留 31 天。綁定、建立和排程都寫在 `wrangler.toml`，部署時自動完成，不用在 Cloudflare 另外設定。以約 900 個測站計，每天約寫入 5 萬 5 千筆，在免費方案的 10 萬筆以內；每 10 分鐘的陣風把全部測站寫成一筆，因此一天只有約 150 筆。
 
 ### 測站天氣的推測
 
@@ -301,7 +305,7 @@ npm run csp              # 改過頁面程式後，更新 public/_headers 的安
 npx wrangler dev         # 先跑測試再於本機執行；需要 .dev.vars 裡放 CWA_API_KEY（.dev.vars 不會進 git）
 ```
 
-資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天與一週預報、F-C0032-001、F-C0035-015/-017/-023/-024、F-C0041-001 到 -008、F-B0046-001、O-B0045-001、M-A0064、M-A0060、O-A0059-001、O-A0043-004、O-A0001-001、O-A0002-001、O-A0003-001、C-B0024-001、W-C0033-001 到 -006、A-B0062-001）。衛星雲圖另取自 NOAA 公開的向日葵九號資料（AHI-L2-FLDK-ISatSS，衛星屬於日本氣象廳），真實色全部來自那裡。
+資料來源：中央氣象署開放資料平臺（F-D0047-091、F-D0047 鄉鎮三天與一週預報、F-C0032-001、F-C0035-015/-017/-023/-024、F-C0041-001 到 -008、F-B0046-001、O-B0045-001、M-A0064、M-A0060、O-A0059-001、O-A0043-004、O-A0001-001、O-A0002-001、O-A0003-001、C-B0024-001、W-C0033-001 到 -006、A-B0062-001）。衛星雲圖另取自 NOAA 公開的向日葵九號資料（AHI-L2-FLDK-ISatSS，衛星屬於日本氣象廳），真實色全部來自那裡。約 500 個自動站每 10 分鐘的陣風取自中央氣象署 QPEplus 網站。
 
 ---
 
@@ -317,7 +321,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 - The forecast page's township map switches between weather, temperature, rain chance, rain amount, rain in the next hour and wind. Wind arrows point where the wind blows to, the number is the speed in m/s, and the colour has six steps by Beaufort number; CWA's week forecast goes no higher than ≥11 m/s (Beaufort ≥6). Eleven districts in western 新北市 are too small for labels on the county map, so they show only their colours inside a blue outline; tap it for an enlarged map with each district's name and value.
 - The 3-hourly chart shows temperature, rain chance and wind. The wind is the average wind, not gusts, and the key starts with 平均風 (average wind) to say so. Each slot has an arrow that points where the wind blows to, sized and coloured by Beaufort level: hollow up to 5; larger and yellow for 6 and 7; largest and red from 8, darker with each level, with one colour from 12 up. CWA's 3-day forecast also goes no higher than ≥6, drawn in the yellow of level 6, so the colours from 7 up do not appear at present.
 - "Forecast rain" (預報雨量) lists the township's total rain in mm for each period: the next hour, 12-hour periods over the next 48 hours and, during land typhoon warnings, 6-hour periods too. The large figure is the largest amount within the township, with its average below; without a township it is the county's wettest one. On the map, rain has the colours and classes of CWA's quantitative precipitation forecast map, drawn in either of two ways: "largest per township" (各區最大雨量), one value each, or "distribution" (雨量分布), CWA's rain areas redrawn as colours under the township borders, fainter outside the county. Below 0.5 mm is white as on CWA's map, on land only; places without data are dark grey. "Rain in the next hour" (未來 1 小時雨量) in the map's menu goes straight to the hour extrapolated from radar; when that hour is over or cannot be read, the map says so and does not switch to another period. See [How forecast rain is worked out](#how-forecast-rain-is-worked-out).
-- The observation page puts every station of the county on a township map; tap one for its readings and history (temperature, humidity, wind, rain, pressure, sunshine, UV; 24 hours to 30 days).
+- The observation page puts every station of the county on a township map; tap one for its readings and history (temperature, humidity, wind, rain, pressure, sunshine, UV; 24 hours to 30 days). Wind has both the average wind and gusts: within 24 hours some 500 automatic stations have a gust every 10 minutes and the others the highest gust of each hour; from 3 days on, all charts show the highest of each hour. The chart says which it is, and hours without a gust stay empty.
 - A station's weather is described in CWA's own words, except that for automatic stations reporting every 10 minutes the newer rain reading tells first whether it is raining, see [Inferred station weather](#inferred-station-weather). An inferred description has an info button beside it that says what it is based on, with the times; on the entry page this stands behind the info button at the top.
 - The research page (its address ends in `/lab`) compares the coming week of any townships, from any county. Wind, rain and temperature each have a set of charts with one row per township, all on the same scale. Every day is equally wide, from 06:00 to 06:00 with the night as its second half, so a day stands in the same place in all three sets; hours that are over are left empty. After midnight the charts begin with 凌晨 (the rest of the night, to 06:00), half as wide as a day, which shares its date with today; it is gone once CWA updates the forecast at about 05:00. Below the heading of each set is a row of weekdays and dates, with the unit on its left, which stays at the top of the screen while you scroll. Tap or slide on a chart to have that period's figures written on every row. The top of the screen names what is marked, in the terms of the set in the middle of the screen, or of the one you just tapped: for wind and rain 白天 (day) or 晚上 (night), and ‹ › move by half a day; for temperature 整天 (the whole day), and they move by a day. A day with only one half left in the forecast is named after that half. While a township is in the area of a strong wind warning (陸上強風特報), a bar above its wind arrows covers the hours of the warning, with its lamp written in it: 黃燈 (yellow), 橙燈 (orange) or 紅燈 (red). Tap a period of the warning to read what the lamp means, such as average wind of level 9 or gusts of level 11 and up for orange. The township forecast never writes more than ≥6, so the lamp tells where the wind may be stronger; it is the highest lamp for the whole time, not a forecast for each period. The bar goes when the warning ends, and a line below the heading says so when the warnings or the lamps of the townships cannot be read. Temperature is a capsule per day, from the day's lowest to its highest, with one line joining the highest and one the lowest, and a faint fill in the same colours between them. Only the week's highest and lowest are written (on the earliest day if several are equal) until you tap a day, which then shows its own; the night counts with the day before it, until 06:00. Three buttons beside the rain heading choose what it shows: 未來1小時 (the next hour) is one bar per township, full for the largest amount in your list and in proportion for the others; 未來一週 (the coming week) is the amount in every 12 hours, and what the page opens on; 機率 is the chance of rain. The colour of 未來1小時 goes by the class of the amount; the bars of the other two are one blue, lighter the higher they are, and the height of an amount goes by class and is not proportional. The week's amounts come from the quantitative precipitation forecast maps, then the 3 km regional model, then the global model, and the names above the bars say which one each stretch is from. An amount covers 08:00 to 20:00 or 20:00 to 08:00, 2 hours later than wind, temperature and chance, and stands in the day or the night of its date all the same. Periods without a CWA forecast are hatched, never shown as 0. The keys to the charts, the time resolution of each product, the start times of the model runs and the data sources open from info buttons. The list of townships folds up once you have picked them, and your picks are remembered on this device.
 - The research page opens with the radar echoes (雷達回波), which CWA updates every 10 minutes. The map starts on the 40×40 km around you; a button switches to all of Taiwan and a menu to any township you picked (all of it with some surroundings, at least 20×20 km). Without a position, or when there is no radar data near you, it shows all of Taiwan and says why. Each cell is about 1.3 km, drawn as it is in the grid and not interpolated. The colours and steps are those of CWA's radar map, and nothing below 0 dBZ is coloured; the largest value in the area stands above the map and reads 0 dBZ without an echo. Places without data are grey, and an area without any data is named as such, so neither is taken for a place without an echo. The page loads the whole grid once and picks the area on the device, so switching is instant and your position is never sent.
@@ -345,7 +349,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 | `/api/clouds?area=taiwan&look=colour&time=…` | The true colour cloud picture of that time, which must be given: a line of JSON, then the brightness of each point and two colour differences, see `src/truecolour.js`; only the line when there is none; `marks` is `false` when low cloud at night could not be marked (for the research page) |
 | `/api/stations?county=桃園市` | Current observations of every station in a county (for the station map) |
 | `/api/points` | IDs and positions of all stations reporting a temperature (the page finds the nearest one on the device) |
-| `/api/history?station=467050` | One station's hourly observations for the last 31 days (for the page) |
+| `/api/history?station=467050` | One station's hourly observations for the last 31 days; `gs`, `gd`, `ga` are the highest gust of the hour before, its direction and how many minutes earlier it blew; `g10` has the 10-minute gusts of about the last day, `null` for a station without them (for the page) |
 | `/mcp/<MCP_SECRET>` | Claude connector |
 
 Connector tools: `township_forecast`, `county_forecast_36h`, `current_observation`, `weather_warnings`, `cwa_raw_query` (any dataset ID).
@@ -361,7 +365,8 @@ public/manifest.webmanifest  Name, icons and colours on the home screen
 public/sw.js        Opens the page without a connection (service worker)
 src/index.js        Worker entry: routes to the page, data API and connector
 src/api.js          Data API for the page (origin check, rate limit, cache)
-src/archive.js      Hourly observation archive (Durable Object)
+src/archive.js      Archive of hourly observations and 10-minute gusts (Durable Object)
+src/gusts.js        Reads QPEplus's files of 10-minute gusts
 src/rain.js         Reads the rain maps and grids and works out each township's forecast rain; also keeps the radar echoes (Durable Object)
 src/pictures.js     Reads, keeps and reads ahead the satellite's cloud pictures (the same kind of Durable Object)
 src/echo.js         Reads the radar echo grid and packs it as text
@@ -419,13 +424,16 @@ Only the current deployment is served; individual versions have no URL of their 
 
 CWA's open data has 30 days of hourly history for staffed stations only and just short-term past files for the others, so the Worker keeps its own:
 
-- **Schedule**: every 5 minutes from minute 5 to 40 of each hour, it asks CWA for the reading each station took on the hour (temperature, humidity, wind, pressure, rain, UV, sunshine). Once most stations have moved past the hour, it stops asking for that hour.
-- **Past files**: once an hour it also takes the hourly file of all stations (O-A0001-001) from CWA's [short-term history API](https://opendata.cwa.gov.tw/dist/opendata-history-swagger.html), only to fill in temperature, humidity, wind, pressure and rain missing from the archive, such as hours before it started or missed by the schedule. The files have no sunshine or UV. CWA's documentation does not say how long it keeps them, so the last 24 hours come first and any older file it lists follows at one an hour.
-- **Staffed stations**: the past 30 days are also copied from C-B0024-001. CWA publishes these a day or two later, and the published values then take precedence; its wind directions have only 16 points, so directions already saved in degrees are kept.
+- **Schedule**: every 5 minutes from minute 5 to 40 of each hour, it asks CWA for the reading each station took on the hour (temperature, humidity, wind, gust, pressure, rain, UV, sunshine). Once most stations have moved past the hour, it stops asking for that hour.
+- **Past files**: once an hour it also takes the hourly file of all stations (O-A0001-001) from CWA's [short-term history API](https://opendata.cwa.gov.tw/dist/opendata-history-swagger.html), only to fill in temperature, humidity, wind, gust, pressure and rain missing from the archive, such as hours before it started or missed by the schedule. The files have no sunshine or UV. CWA's documentation does not say how long it keeps them, so the last 24 hours come first and any older file it lists follows at one an hour.
+- **Staffed stations**: the past 30 days are also copied from C-B0024-001. CWA publishes these a day or two later, and the published values then take precedence; its wind directions have only 16 points, so directions already saved in degrees are kept. It has no gusts.
+- **Hourly gusts**: a gust in the open data is the highest of the last full hour, also in the 10-minute dataset, which renews it once an hour. So the reading taken on the hour has that of the hour before. One that blew outside that hour, or has no time, is not saved.
+- **10-minute gusts**: for some 500 automatic stations they come from the station layer of CWA's [QPEplus](https://qpeplus.cwa.gov.tw/pub) site, one file per 10 minutes. Compared at 2026-12-29 19:00, the highest of the six equalled the hourly gust of the open data at all 78 stations that had both. They also fill in the hourly highest gust; when a station lacks some of the six, the others are used.
+- **Requests to QPEplus**: the site advises against automated fetching, so each file is read once, 30 minutes after its time, one at a time, and never because of a visitor. A missed file is asked for again between two later ones. The wait doubles after each failure, up to 6 hours; when refused (HTTP 401, 403, 429, 451) it stops for a day. Files from before the start are not filled in. With `QPEPLUS_GUSTS` in `wrangler.toml` set to `off`, that site is not asked at all and the page uses the hourly gusts.
 - **Missing values**: every reading is the station's own. Where there is none, the hour stays empty: nothing is estimated or taken from another station.
 - **Hourly rain**: the station's own past-hour rainfall. Stations without it use the rise of their own total for the day, left empty when the previous hour is missing.
 
-The data is in the SQLite storage of one Durable Object and is kept for 400 days. The binding, its creation and the schedule are in `wrangler.toml` and take effect on deploy, with nothing to set up in Cloudflare. With about 900 stations it writes some 40,000 rows a day, within the free plan's 100,000.
+The data is in the SQLite storage of one Durable Object and is kept for 400 days, the 10-minute gusts for 31. The binding, its creation and the schedule are in `wrangler.toml` and take effect on deploy, with nothing to set up in Cloudflare. With about 900 stations it writes some 55,000 rows a day, within the free plan's 100,000; the 10-minute gusts of all stations share a row, so they take only some 150 a day.
 
 ### Inferred station weather
 
@@ -602,4 +610,4 @@ npm run csp              # after changing the page script, updates the security 
 npx wrangler dev         # runs the tests, then a local server; needs CWA_API_KEY in .dev.vars (not committed)
 ```
 
-Data source: CWA Open Data Platform (F-D0047-091, F-D0047 township 3-day and week forecasts, F-C0032-001, F-C0035-015/-017/-023/-024, F-C0041-001 to -008, F-B0046-001, O-B0045-001, M-A0064, M-A0060, O-A0059-001, O-A0043-004, O-A0001-001, O-A0002-001, O-A0003-001, C-B0024-001, W-C0033-001 to -006, A-B0062-001). The cloud picture also comes from the Himawari-9 data published by NOAA (AHI-L2-FLDK-ISatSS; the satellite is JMA's), and all of its true colour look does.
+Data source: CWA Open Data Platform (F-D0047-091, F-D0047 township 3-day and week forecasts, F-C0032-001, F-C0035-015/-017/-023/-024, F-C0041-001 to -008, F-B0046-001, O-B0045-001, M-A0064, M-A0060, O-A0059-001, O-A0043-004, O-A0001-001, O-A0002-001, O-A0003-001, C-B0024-001, W-C0033-001 to -006, A-B0062-001). The cloud picture also comes from the Himawari-9 data published by NOAA (AHI-L2-FLDK-ISatSS; the satellite is JMA's), and all of its true colour look does. The 10-minute gusts of some 500 automatic stations come from CWA's QPEplus site.

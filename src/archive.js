@@ -7,12 +7,14 @@
  *  - collect: run by the cron trigger (wrangler.toml). Saves the on-the-hour reading of each station.
  *  - files:   copies CWA's past hourly files of all stations (history API, O-A0001-001) into the gaps.
  *  - import:  copies CWA's 30-day hourly history of staffed stations (C-B0024-001), one day at a time.
+ *  - gusts:   run by the other cron trigger. Saves the 10-minute gusts of some 500 automatic stations (src/gusts.js).
  *  - history: returns one station's saved hours.
  *
  * A row holds one station's own readings for one hour. A missing value stays NULL: it is never
  * estimated or taken from another station.
  */
 import { UserError, arr, cwaFetch, cwaHistoryFile, cwaHistoryTimes, get, numClean, parseStations } from "./cwa.js";
+import { Refused, STEP_MS, gustFile } from "./gusts.js";
 
 const HOUR_MS = 3600000;
 const TAIPEI_H = 8; // Taiwan is UTC+8 all year
@@ -25,18 +27,29 @@ const FILE_DATASET = "O-A0001-001"; // the history API has no other dataset with
 const FILE_RECENT_H = 24; // other users saw CWA list about this many hourly files (2026-09); its documentation gives no number
 const FILE_BATCH = 4; // files per run while recent hours are missing; one file holds every station
 const TRACE = -1; // rain below 0.1 mm
+const STEPS = HOUR_MS / STEP_MS; // 10-minute readings in an hour
+const GUST_DELAY = 3; // steps after a reading before its file is asked for, so that it is there the first time
+const GUST_KEEP = HISTORY_H * STEPS; // 10-minute gusts are kept this long, their hourly maximum as long as all readings
+const GUST_SHOWN = 26 * STEPS; // 10-minute gusts returned: those of the page's 24 hours
+const GUST_SITE = 70 * STEPS; // the site offers its files for 3 days
+const GUST_GIVE_UP = 3 * STEPS; // a file that fails when it is older than this is not asked for again
+const REFUSED_MS = 24 * HOUR_MS;
 
 const WEATHER_PARAMS = {
-  WeatherElement: ["Now", "WindDirection", "WindSpeed", "AirTemperature", "RelativeHumidity", "AirPressure", "UVIndex", "SunshineDuration"],
+  WeatherElement: ["Now", "WindDirection", "WindSpeed", "AirTemperature", "RelativeHumidity", "AirPressure", "UVIndex", "SunshineDuration", "GustInfo"],
   GeoInfo: ["CountyName"],
 };
 const RAIN_PARAMS = { RainfallElement: ["Past1hr"], GeoInfo: ["CountyName"] };
 
-// Tenths of the unit, except wd (degrees). r1/s1 cover the past hour; rd/sd are totals since midnight.
-const COLS = ["ta", "rh", "ws", "wd", "pa", "uv", "r1", "rd", "s1", "sd"];
+// Tenths of the unit, except wd and gd (degrees) and ga (minutes). r1/s1 cover the past hour; rd/sd are totals since midnight.
+// gs, gd, ga: speed and direction of the highest gust in the past hour, and how long before the full hour it blew.
+const COLS = ["ta", "rh", "ws", "wd", "pa", "uv", "r1", "rd", "s1", "sd", "gs", "gd", "ga"];
+const GUST_COLS = ["gs", "gd", "ga"]; // added on 2026-12-31: an older table gets them when the object starts
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS obs (sid TEXT NOT NULL, h INTEGER NOT NULL, ${COLS.map((c) => `${c} INTEGER`).join(", ")}, PRIMARY KEY (sid, h)) WITHOUT ROWID`,
   "CREATE TABLE IF NOT EXISTS done (job TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (job, at)) WITHOUT ROWID",
+  // One row per 10-minute reading for all stations, { station: [gs, gd, ga] }: a row for each would come close to the free plan's daily write limit
+  "CREATE TABLE IF NOT EXISTS gust10 (t INTEGER PRIMARY KEY, v TEXT NOT NULL)",
 ];
 
 /** Insert or merge one row. NULL never replaces a value, and an unchanged row is not written again. */
@@ -51,6 +64,9 @@ const UPSERT = upsertSql();
 const UPSERT_IMPORT = upsertSql(["wd"]);
 // A file only fills gaps: values collected live or published as staffed history are kept
 const UPSERT_FILE = upsertSql(COLS);
+// The highest 10-minute gust of an hour, its three values together
+const UPSERT_GUST = `INSERT INTO obs (sid, h, ${GUST_COLS.join(", ")}) VALUES (?, ?, ?, ?, ?) ` +
+  `ON CONFLICT (sid, h) DO UPDATE SET ${GUST_COLS.map((c) => `${c} = excluded.${c}`).join(", ")} WHERE obs.gs IS NULL OR excluded.gs > obs.gs`;
 
 const tenths = (v) => (v == null ? null : Math.round(v * 10));
 const positive = (v) => (v == null || v < 0 ? null : v); // negative rain and sunshine are CWA codes, not readings
@@ -62,6 +78,15 @@ const isoHour = (h) => new Date((h + TAIPEI_H) * HOUR_MS).toISOString().slice(0,
 
 // ===================== CWA response -> rows =====================
 
+/**
+ * CWA's gust is the highest of the last full hour, also in the 10-minute dataset, which renews it once an hour. So the reading
+ * taken on the hour holds the gust of the hour before it; one from another time, or without a time, is not that hour's.
+ */
+function pastHourGust(s) {
+  const ago = (Date.parse(s.obs_time) - Date.parse(s.peak_gust_time)) / 60e3;
+  return s.peak_gust_ms >= 0 && ago >= 0 && ago < 60 ? { gs: tenths(positive(s.peak_gust_ms)), gd: positive(s.peak_gust_direction_deg), ga: Math.round(ago) } : {};
+}
+
 /** O-A0001-001 / O-A0003-001 -> [{ sid, time, ta, ... }] */
 export function weatherRows(data) {
   return parseStations(data).map((s) => ({
@@ -69,8 +94,18 @@ export function weatherRows(data) {
     ta: tenths(s.air_temperature_c), rh: tenths(positive(s.relative_humidity_pct)),
     ws: tenths(positive(s.wind_speed_ms)), wd: positive(s.wind_direction_deg),
     pa: tenths(positive(s.air_pressure_hpa)), uv: tenths(positive(s.uv_index)),
-    rd: tenths(positive(s.precipitation_today_mm)), sd: tenths(positive(s.sunshine_hours)),
+    rd: tenths(positive(s.precipitation_today_mm)), sd: tenths(positive(s.sunshine_hours)), ...pastHourGust(s),
   }));
+}
+
+/** One row per station and time, so that a station in both datasets is written once; a later value wins, a missing one never does */
+function merged(rows) {
+  const out = new Map();
+  for (const r of rows) {
+    const key = `${r.sid} ${r.time}`, old = out.get(key);
+    out.set(key, old ? { ...old, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v != null)) } : r);
+  }
+  return [...out.values()];
 }
 
 /** O-A0002-001 -> [{ sid, time, r1 }] */
@@ -127,7 +162,7 @@ function hourly(row, prev, one, total) {
 /** Rows of one station, in time order -> columns with one entry per hour, null where nothing was saved */
 export function toColumns(rows, from, to) {
   const n = Math.max(0, to - from + 1);
-  const out = Object.fromEntries(["t", "rh", "ws", "wd", "p", "rain", "uv", "sun"].map((k) => [k, Array(n).fill(null)]));
+  const out = Object.fromEntries(["t", "rh", "ws", "wd", "p", "rain", "uv", "sun", ...GUST_COLS].map((k) => [k, Array(n).fill(null)]));
   const unit = (v) => (v == null ? null : v / 10);
   rows.forEach((r, j) => {
     const i = r.h - from;
@@ -135,6 +170,7 @@ export function toColumns(rows, from, to) {
     const rain = hourly(r, rows[j - 1], "r1", "rd");
     out.t[i] = unit(r.ta); out.rh[i] = unit(r.rh); out.ws[i] = unit(r.ws); out.wd[i] = r.wd;
     out.p[i] = unit(r.pa); out.uv[i] = unit(r.uv);
+    out.gs[i] = unit(r.gs); out.gd[i] = r.gd ?? null; out.ga[i] = r.ga ?? null;
     out.rain[i] = rain === TRACE ? "T" : unit(rain);
     out.sun[i] = unit(hourly(r, rows[j - 1], "s1", "sd"));
   });
@@ -153,11 +189,14 @@ export class ObservationArchive {
     this.storage = state.storage;
     this.sql = state.storage.sql;
     for (const s of SCHEMA) this.sql.exec(s);
+    const has = this.sql.exec("PRAGMA table_info(obs)").toArray().map((c) => c.name);
+    for (const c of GUST_COLS) if (!has.includes(c)) this.sql.exec(`ALTER TABLE obs ADD COLUMN ${c} INTEGER`);
   }
 
   async fetch(request) {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === "/collect") return Response.json(await this.collect());
+    if (request.method === "POST" && url.pathname === "/gusts") return Response.json(await this.collectGusts());
     if (url.pathname === "/history") return Response.json(this.history(url.searchParams.get("station") || ""));
     return new Response("Not found", { status: 404 });
   }
@@ -174,7 +213,7 @@ export class ObservationArchive {
           cwaFetch(this.env, null, "O-A0001-001", WEATHER_PARAMS, 0),
           cwaFetch(this.env, null, "O-A0003-001", WEATHER_PARAMS, 0),
         ]);
-        return [...weatherRows(all), ...weatherRows(staffed)];
+        return merged([...weatherRows(all), ...weatherRows(staffed)]);
       }),
       rain: () => this.collectHour("rain", h, async () => rainRows(await cwaFetch(this.env, null, "O-A0002-001", RAIN_PARAMS, 0))),
       files: () => this.importFiles(h, new Date(now).getUTCMinutes()),
@@ -251,6 +290,74 @@ export class ObservationArchive {
     return saved;
   }
 
+  /**
+   * Ask for one file of 10-minute gusts at most: the newest one due, or else the newest one missing since the first. So while
+   * all goes well that is one request in 10 minutes. After a failure the wait doubles, from 10 minutes up to 6 hours.
+   */
+  async collectGusts(now = Date.now()) {
+    const step = Math.floor(now / STEP_MS), due = step - GUST_DELAY, minute = Math.floor(now / 60e3);
+    const [last] = this.sql.exec("SELECT COUNT(*) AS fails, MAX(at) AS at FROM done WHERE job = 'gust-fail'").toArray();
+    const [no] = this.sql.exec("SELECT MAX(at) AS at FROM done WHERE job = 'gust-refused'").toArray();
+    if (no.at != null && now < no.at * 60e3 + REFUSED_MS) return { gusts: "refused" };
+    if (last.fails && minute < last.at + Math.min(360, 10 * 2 ** (last.fails - 1))) return { gusts: "waiting" };
+    const got = new Set(this.sql.exec("SELECT at FROM done WHERE job = 'gust' AND at > ?", due - GUST_SITE).toArray().map((r) => r.at));
+    const first = got.size ? Math.min(...got) : due;
+    let t = due;
+    while (t >= first && got.has(t)) t--;
+    if (t < first) return { gusts: 0 };
+    let rows;
+    try { rows = await gustFile(t); } catch (e) {
+      if (e instanceof Refused) this.setDone("gust-refused", minute);
+      else this.setDone("gust-fail", minute);
+      if (step - t > GUST_GIVE_UP && !(e instanceof Refused)) { this.setDone("gust", t); this.saveHourlyGust(Math.ceil(t / STEPS)); }
+      console.error({ where: "archive:gusts", message: String((e && e.message) || e) });
+      return { gusts: "failed" };
+    }
+    this.saveGusts(rows, t, Math.max(t, ...got));
+    return { gusts: rows.length };
+  }
+
+  /** Save the gusts in the file of reading t, then the hourly maximum of the hours that are over at the newest reading */
+  saveGusts(rows, t, newest) {
+    this.storage.transactionSync(() => {
+      const over = Math.floor((newest - 1) / STEPS), hours = new Set([over]); // one reading later, as a few stations report late
+      for (const [at, list] of Map.groupBy(rows, (r) => r.t)) {
+        const [old] = this.sql.exec("SELECT v FROM gust10 WHERE t = ?", at).toArray(), v = old ? JSON.parse(old.v) : {}, n = Object.keys(v).length;
+        for (const r of list) v[r.sid] ??= [r.gs, r.gd, r.ga];
+        if (Object.keys(v).length === n) continue;
+        this.sql.exec("INSERT OR REPLACE INTO gust10 (t, v) VALUES (?, ?)", at, JSON.stringify(v));
+        if (Math.ceil(at / STEPS) <= over) hours.add(Math.ceil(at / STEPS));
+      }
+      this.setDone("gust", t);
+      for (const h of hours) this.saveHourlyGust(h);
+      this.sql.exec("DELETE FROM gust10 WHERE t < ?", t - GUST_KEEP);
+      this.sql.exec("DELETE FROM done WHERE job = 'gust' AND at < ?", t - GUST_SITE);
+      this.sql.exec("DELETE FROM done WHERE job IN ('gust-fail', 'gust-refused')");
+    });
+  }
+
+  /** The highest of the 10-minute gusts measured in the hour that ends at h, once each of its files is here or given up; readings a station lacks are left out */
+  saveHourlyGust(h) {
+    const [files] = this.sql.exec("SELECT COUNT(*) AS n FROM done WHERE job = 'gust' AND at > ? AND at <= ?", (h - 1) * STEPS, h * STEPS).toArray();
+    if (files.n < STEPS) return;
+    const best = new Map();
+    for (const { t, v } of this.sql.exec("SELECT t, v FROM gust10 WHERE t > ? AND t <= ? ORDER BY t", (h - 1) * STEPS, h * STEPS).toArray()) {
+      for (const [sid, [gs, gd, ga]] of Object.entries(JSON.parse(v))) {
+        if (!(best.get(sid)?.[0] >= gs)) best.set(sid, [gs, gd, ga == null ? null : (h * STEPS - t) * (STEP_MS / 60e3) + ga]);
+      }
+    }
+    for (const [sid, gust] of best) this.sql.exec(UPSERT_GUST, sid, h, ...gust);
+  }
+
+  /** One station's latest 10-minute gusts, a column entry per reading, null where there was none; null for a station without any */
+  gusts(sid, now) {
+    const rows = this.sql.exec("SELECT t, json_extract(v, '$.' || ?) AS g FROM gust10 WHERE t > ? ORDER BY t", sid, Math.floor(now / STEP_MS) - GUST_SHOWN).toArray().filter((r) => r.g);
+    if (!rows.length) return null;
+    const from = rows[0].t, n = rows[rows.length - 1].t - from + 1, out = Object.fromEntries(GUST_COLS.map((c) => [c, Array(n).fill(null)]));
+    for (const { t, g } of rows) { const [gs, gd, ga] = JSON.parse(g); out.gs[t - from] = gs / 10; out.gd[t - from] = gd; out.ga[t - from] = ga; }
+    return { from: new Date(from * STEP_MS + TAIPEI_H * HOUR_MS).toISOString().slice(0, 19) + "+08:00", ...out };
+  }
+
   /** Returns how many rows held at least one value */
   save(rows, sql) {
     let n = 0;
@@ -277,7 +384,7 @@ export class ObservationArchive {
     const inSpan = rows.filter((r) => r.h >= cutoff);
     if (!inSpan.length) return { station: sid, since: `${isoHour(first.h)}+08:00`, from: null, hours: 0, v: {} };
     const from = inSpan[0].h, to = inSpan[inSpan.length - 1].h;
-    return { station: sid, since: `${isoHour(first.h)}+08:00`, from: `${isoHour(from)}+08:00`, hours: to - from + 1, v: toColumns(rows, from, to) };
+    return { station: sid, since: `${isoHour(first.h)}+08:00`, from: `${isoHour(from)}+08:00`, hours: to - from + 1, v: toColumns(rows, from, to), g10: this.gusts(sid, now) };
   }
 }
 
@@ -291,6 +398,14 @@ function archive(env) {
 export async function collectObservations(env) {
   const res = await archive(env).fetch("https://archive/collect", { method: "POST" });
   if (!res.ok) throw new Error(`archive collect: HTTP ${res.status}`);
+  return res.json();
+}
+
+/** Ask for the next file of 10-minute gusts; QPEPLUS_GUSTS (wrangler.toml) turns this off */
+export async function collectGusts(env) {
+  if (env.QPEPLUS_GUSTS !== "on") return null;
+  const res = await archive(env).fetch("https://archive/gusts", { method: "POST" });
+  if (!res.ok) throw new Error(`archive gusts: HTTP ${res.status}`);
   return res.json();
 }
 
