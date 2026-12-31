@@ -1800,11 +1800,11 @@ function drawHistory(){
      stretch a gust is the highest of, n: its length, both in 10 minutes since 1970, Taiwan time; ago: minutes it blew before the end */
   let gusts = [], ten = false;
   if (wind) {
-    const take = (C, first, n) => (C && C.gs ? C.gs : []).map((v, i) => ({ v, wd: C.gd[i], ago: C.ga[i], k: first + i * n, n })).filter(q => q.v != null && q.k > (h0 - 1) * 6 && q.k <= h1 * 6);
+    const take = (C, first, n) => (C && C.gs ? C.gs : []).map((v, i) => ({ v, wd: C.gd[i], ago: C.ga[i], k: first + i * n, n })).filter(q => q.v != null && q.k > (h0 - 1) * 6);
     if (ri === 0 && D.g10) gusts = take(D.g10, Math.round(Date.parse(D.g10.from) / 6e5) + 48, 1);
     ten = gusts.length > 0;
     if (!ten) gusts = take(D.v, base * 6, 6);
-    if (gusts.length) a = h0 - 1;                                                      // the first hour's gust blew before its end
+    if (gusts.length) { a = h0 - 1; b = Math.max(h1, gusts[gusts.length - 1].k / 6); }   // the first hour's gust blew before its end; the newest may be ahead of the hourly reading
   }
   const X = h => L + (h - a) / (b - a) * (Wd - L - Rr);
   const known = P.filter(p => p.v != null), short = v => (E.d ? fx(v) : `${Math.round(v)}`);
@@ -1845,9 +1845,9 @@ function drawHistory(){
   }
 
   /* Marks */
-  const keys = ten ? Array.from({ length: (h1 - a) * 6 }, (_, i) => (a * 6 + i + 1) / 6) : P.map(p => p.key);
+  const keys = ten ? Array.from({ length: Math.round((b - a) * 6) }, (_, i) => (a * 6 + i + 1) / 6) : P.map(p => p.key);
   if (!keys.includes(st.hs)) st.hs = null;
-  const sel = st.hs == null ? null : ten ? P[Math.max(0, Math.round(st.hs) - h0)] : P.find(p => p.key === st.hs);      // between two hours: the nearer one
+  const sel = st.hs == null ? null : ten ? P[Math.max(0, Math.min(h1, Math.round(st.hs)) - h0)] : P.find(p => p.key === st.hs);      // the nearest hour there is
   const max = known.reduce((m, p) => (p.v > m.v ? p : m)), min = known.reduce((m, p) => (p.v < m.v ? p : m)), newest = known[known.length - 1];
   const dotAt = (p, r, extra) => `<circle cx="${X(p.x).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${r}" ${extra}/>`;
   const label = (p, txt, below) => { const w = textW(txt, 12) / 2, x = Math.max(L + w, Math.min(Wd - Rr - w, X(p.x))); return `<text class="hi" x="${x.toFixed(1)}" y="${(below ? Y(p.v) + 17 : Y(p.v) - 9).toFixed(1)}" text-anchor="middle" style="font-size:12px">${txt}</text>`; };
@@ -1907,7 +1907,7 @@ function drawHistory(){
   const val = v => short(v) + E.u;
   const when = p => (B ? binTxt(p.key, B) + (p.key * B > h1 && B > 1 ? `（到 ${pad2(h1 % 24)}:00）` : '') : hourTxt(p.key));
   const tile = (n, v, t) => `<div>${n}<b>${v}</b><small>${t || '&nbsp;'}</small></div>`;
-  const noGust = Math.round(gusts.length ? h1 - h0 + 1 - gusts.length * gusts[0].n / 6 : 0);
+  const inHours = gusts.filter(q => q.k <= h1 * 6).length, noGust = Math.round(gusts.length ? h1 - h0 + 1 - inHours * gusts[0].n / 6 : 0);
   const gustDir = q => { const t = q.wd == null && q.v >= 0.3 ? '' : wdTxt(q.wd, q.v); return t && `${t} `; };
   const gustAt = q => { const m = q.k * 10 - (q.ago ?? 0); return `${dayTxt(Math.floor(m / 1440))} ${pad2(Math.floor(m / 60) % 24)}:${pad2(m % 60)}`; };
   const mean = vs.reduce((s, v) => s + v, 0) / vs.length, missing = B ? P.reduce((s, p) => s + p.miss, 0) : P.filter(p => p.v == null && p.key >= base).length;
@@ -1932,10 +1932,10 @@ function drawHistory(){
     $('hGust').hidden = false; $('hGust').firstChild.innerHTML = `<i></i>陣風 ${gSel ? `<span>${gustAt(gSel)}</span> <b>${gustDir(gSel)}${val(gSel.v)}${gSel.wd != null && gSel.v >= 0.3 ? `（${gSel.wd}°）` : ''}</b>` : '<b>-</b>'}`;
     $('gustTip').setAttribute('aria-expanded', String(gustOpen)); $('gustNote').hidden = !gustOpen;
     $('gustNote').textContent = !gusts.length ? '這段時間沒有這個測站的陣風資料，不代表沒有陣風：有些測站沒有提供，本站也從 2026 年底才開始存。'
-      : ten ? '陣風是 10 分鐘內最強的瞬間風，時間是發生的時刻，來源是氣象署的 QPEplus。平均風是整點的觀測，每小時一筆。看 3 天以上時，改畫每小時最大的陣風。'
+      : ten ? '陣風是 10 分鐘內最強的瞬間風，時間是發生的時刻，來源是氣象署的 QPEplus。平均風是整點的觀測，每小時一筆，所以最右邊可能只有陣風。看 3 天以上時，改畫每小時最大的陣風。'
       : '陣風是整點前一小時內最強的瞬間風，時間是發生的時刻。' + (ri === 0 ? '這段時間沒有這個測站每 10 分鐘的陣風。' : D.g10 ? '這個測站取每 10 分鐘陣風的最大值，來源是氣象署的 QPEplus。' : '');
   }
-  svg.setAttribute('aria-label', `${cur.st}測站${E.n}歷史，${when(P[0])}到${when(P[P.length-1])}。用左右方向鍵看各時間的數值`);
+  svg.setAttribute('aria-label', `${cur.st}測站${E.n}歷史，${when(P[0])}到${when(P[P.length-1])}${b > h1 && ten ? `，陣風到 ${gustAt({ k: b * 6 })}` : ''}。用左右方向鍵看各時間的數值`);
 }
 /* Touch, drag or hover picks the nearest point; the mouse leaving, or a second tap on the same point, goes back to the latest */
 const HH = 224;

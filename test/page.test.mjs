@@ -1034,18 +1034,24 @@ test("observation history: hourly gusts are steps over the hour before, with the
 
 test("observation history: 10-minute gusts within 24 hours, picked every 10 minutes; longer ranges have the hourly ones", async () => {
   const n = 100, last = Math.floor(Date.now() / 3600e3) * 3600e3, S = series({ ws: Array(n).fill(2), wd: Array(n).fill(90), gs: [...Array(n - 30).fill(null), ...Array(30).fill(8)], gd: Array(n).fill(90), ga: Array(n).fill(30) });
-  const gs = Array.from({ length: 150 }, (_, i) => (i === 140 ? null : i === 139 ? 9.5 : 5)); // up to 30 minutes after the last hour
+  const gs = Array.from({ length: 150 }, (_, i) => (i === 140 ? null : i === 139 ? 9.5 : i === 149 ? 6 : 5)); // up to 30 minutes after the last hour
   S.g10 = { from: tIso(last + 30 * 60e3 - 149 * 600e3), gs, gd: gs.map((v) => v && 180), ga: gs.map((v) => v && 4) };
   const p = await openObs(S);
   p.tap("hEl", '[data-k="ws"]');
   let r = windRows(p);
   assert.equal(r.unit, "m/s，陣風是每 10 分鐘最大值");
-  assert.equal(r.gust, `陣風 ${mdhm(last - 4 * 60e3)} 南風 5.0 m/s（180°）`, "up to the last hour of the chart");
+  assert.equal(r.gust, `陣風 ${mdhm(last + 26 * 60e3)} 南風 6.0 m/s（180°）`, "the newest, ahead of the hourly wind");
+  assert.equal(r.wind, `平均風 ${mdhm(last)} 東風 2.0 m/s（90°）`);
+  assert.ok(p.$("hist").getAttribute("aria-label").includes(`到${mdhm(last)}，陣風到 ${mdhm(last + 30 * 60e3)}。`));
+  const xs = (d) => d.match(/-?[\d.]+/g).map(Number), line = p.$("hist").querySelector('path[stroke="#5aaee8"]').getAttribute("d");
+  assert.ok(Math.abs(Math.max(...[...r.line.matchAll(/H([\d.]+)/g)].map((m) => +m[1])) - 310) < 1, "gusts reach the right edge");
+  assert.ok(xs(line).at(-2) < 306, "the hourly wind ends before it and is not drawn on");
   assert.equal(r.tiles[0], `最大陣風9.5 m/s南風 ${mdhm(last - 7 * 600e3 - 4 * 60e3)}`, "a single missing reading is not an hour");
-  assert.equal(r.line.match(/H/g).length, 143);
+  assert.equal(r.line.match(/H/g).length, 146);
   assert.match(p.$("hNote").textContent, new RegExp(`起有存檔，陣風自 ${mdhm(last - 29 * 3600e3)} 起。`));
   const back = (k) => { for (let i = 0; i < k; i++) p.$("hist").dispatchEvent(new p.w.KeyboardEvent("keydown", { key: "ArrowLeft" })); return windRows(p); };
-  assert.equal(back(2).gust, `陣風 ${mdhm(last - 600e3 - 4 * 60e3)} 南風 5.0 m/s（180°）`);
+  assert.deepEqual([back(2).gust, windRows(p).wind], [`陣風 ${mdhm(last + 16 * 60e3)} 南風 5.0 m/s（180°）`, `平均風 ${mdhm(last)} 東風 2.0 m/s（90°）`], "past the last hourly wind: that one, with its time");
+  assert.equal(back(3).gust, `陣風 ${mdhm(last - 600e3 - 4 * 60e3)} 南風 5.0 m/s（180°）`);
   assert.equal(windRows(p).wind, `平均風 ${mdhm(last)} 東風 2.0 m/s（90°）`, "the nearest hour");
   assert.deepEqual([back(5).gust, windRows(p).wind], ["陣風 -", `平均風 ${mdhm(last - 3600e3)} 東風 2.0 m/s（90°）`]);
   p.$("gustTip").click();

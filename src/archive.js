@@ -28,7 +28,10 @@ const FILE_RECENT_H = 24; // other users saw CWA list about this many hourly fil
 const FILE_BATCH = 4; // files per run while recent hours are missing; one file holds every station
 const TRACE = -1; // rain below 0.1 mm
 const STEPS = HOUR_MS / STEP_MS; // 10-minute readings in an hour
-const GUST_DELAY = 3; // steps after a reading before its file is asked for, so that it is there the first time
+const GUST_DELAY = 30; // minutes after a reading before its file is asked for, unless the site has said when it writes them
+const GUST_KNOWN = 6, GUST_RECENT = 36; // how many files have to say so, and of how many the latest one counts (6 hours)
+const GUST_MARGIN = 1; // minutes added to that, so that the file is there the first time
+const GUST_PAUSE = 5; // minutes between two requests at least
 const GUST_KEEP = HISTORY_H * STEPS; // 10-minute gusts are kept this long, their hourly maximum as long as all readings
 const GUST_SHOWN = 26 * STEPS; // 10-minute gusts returned: those of the page's 24 hours
 const GUST_SITE = 70 * STEPS; // the site offers its files for 3 days
@@ -50,6 +53,8 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS done (job TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (job, at)) WITHOUT ROWID",
   // One row per 10-minute reading for all stations, { station: [gs, gd, ga] }: a row for each would come close to the free plan's daily write limit
   "CREATE TABLE IF NOT EXISTS gust10 (t INTEGER PRIMARY KEY, v TEXT NOT NULL)",
+  // The files of the last hours: the minute each was read, and how many minutes after its reading the site had written it
+  "CREATE TABLE IF NOT EXISTS gust_file (t INTEGER PRIMARY KEY, at INTEGER NOT NULL, lag INTEGER)",
 ];
 
 /** Insert or merge one row. NULL never replaces a value, and an unchanged row is not written again. */
@@ -291,30 +296,40 @@ export class ObservationArchive {
   }
 
   /**
-   * Ask for one file of 10-minute gusts at most: the newest one due, or else the newest one missing since the first. So while
-   * all goes well that is one request in 10 minutes. After a failure the wait doubles, from 10 minutes up to 6 hours.
+   * Run every minute. Ask for one file of 10-minute gusts at most: the newest one due, or else the newest one missing since the
+   * first. So while all goes well that is one request in 10 minutes, and never two within 5. After a failure the wait doubles,
+   * from 10 minutes up to 6 hours.
+   *
+   * A file is due shortly after the time the site needs to write one, learnt from the files that were read anyway. After a
+   * failure it is due late again: otherwise each file of a site that has become slower would be asked for too early.
    */
   async collectGusts(now = Date.now()) {
-    const step = Math.floor(now / STEP_MS), due = step - GUST_DELAY, minute = Math.floor(now / 60e3);
+    const minute = Math.floor(now / 60e3), step = Math.floor(now / STEP_MS);
     const [last] = this.sql.exec("SELECT COUNT(*) AS fails, MAX(at) AS at FROM done WHERE job = 'gust-fail'").toArray();
+    const [file] = this.sql.exec("SELECT MAX(at) AS at, COUNT(lag) AS known, MAX(lag) AS lag FROM gust_file").toArray();
+    const delay = last.fails || file.known < GUST_KNOWN ? GUST_DELAY : Math.min(GUST_DELAY, file.lag + GUST_MARGIN);
+    const due = Math.floor((minute - delay) / (STEP_MS / 60e3));
     const [no] = this.sql.exec("SELECT MAX(at) AS at FROM done WHERE job = 'gust-refused'").toArray();
     if (no.at != null && now < no.at * 60e3 + REFUSED_MS) return { gusts: "refused" };
     if (last.fails && minute < last.at + Math.min(360, 10 * 2 ** (last.fails - 1))) return { gusts: "waiting" };
+    if (file.at != null && minute < file.at + GUST_PAUSE) return { gusts: "waiting" };
     const got = new Set(this.sql.exec("SELECT at FROM done WHERE job = 'gust' AND at > ?", due - GUST_SITE).toArray().map((r) => r.at));
     const first = got.size ? Math.min(...got) : due;
     let t = due;
     while (t >= first && got.has(t)) t--;
     if (t < first) return { gusts: 0 };
-    let rows;
-    try { rows = await gustFile(t); } catch (e) {
+    let read;
+    try { read = await gustFile(t, now); } catch (e) {
       if (e instanceof Refused) this.setDone("gust-refused", minute);
       else this.setDone("gust-fail", minute);
       if (step - t > GUST_GIVE_UP && !(e instanceof Refused)) { this.setDone("gust", t); this.saveHourlyGust(Math.ceil(t / STEPS)); }
       console.error({ where: "archive:gusts", message: String((e && e.message) || e) });
       return { gusts: "failed" };
     }
-    this.saveGusts(rows, t, Math.max(t, ...got));
-    return { gusts: rows.length };
+    this.saveGusts(read.rows, t, Math.max(t, ...got));
+    this.sql.exec("INSERT OR REPLACE INTO gust_file (t, at, lag) VALUES (?, ?, ?)", t, minute, read.lag);
+    this.sql.exec("DELETE FROM gust_file WHERE t <= ?", Math.max(t, ...got) - GUST_RECENT);
+    return { gusts: read.rows.length };
   }
 
   /** Save the gusts in the file of reading t, then the hourly maximum of the hours that are over at the newest reading */

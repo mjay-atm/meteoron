@@ -17,7 +17,7 @@
  * A second Durable Object reads CWA's rain maps, grids, models and radar echoes (src/rain.js): that takes more CPU time than a Worker request may use.
  * The same trigger has it look for a new run of the models.
  * Others of its class read and keep the satellite's cloud pictures (src/pictures.js). A second cron trigger, every minute, has them read before anyone asks.
- * Every 5 minutes it also has the archive look for the next file of 10-minute gusts (src/gusts.js).
+ * It also has the archive look whether the next file of 10-minute gusts is due (src/gusts.js).
  *
  * Secrets (set in Cloudflare, never in the repo):
  *   CWA_API_KEY  CWA authorization key
@@ -55,8 +55,7 @@ export default {
 
   async scheduled(event, env) {
     if (event.cron === "* * * * *") {
-      const minute = new Date(event.scheduledTime).getUTCMinutes();
-      await Promise.all([readAhead(env), minute % 5 === 2 && collectGusts(env)]);
+      await Promise.all([readAhead(env), collectGusts(env)]);
       return;
     }
     await Promise.all([collectObservations(env), readModels(env)]);
