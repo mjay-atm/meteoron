@@ -483,6 +483,25 @@ test("/api/history: known stations only, same protection as the other endpoints"
   assert.equal((await get("station=467050", {})).status, 403);
 });
 
+test("/api/pressure: the last 24 hours of a county's own stations, asked for by county; same protection as the other endpoints", needsSqlite, async () => {
+  _resetForTests();
+  const { a } = make();
+  const env = { CWA_API_KEY: "FAKE", ARCHIVE: { idFromName: (n) => n, get: () => ({ fetch: (url, init) => a.fetch(new Request(url, init)) }) } };
+  const hour = Math.floor(Date.now() / HOUR) * HOUR, save = (sid, back, pa) => a.save([{ sid, time: tw(hour - back * HOUR), ta: 185, pa }], a.constructor.UPSERT);
+  for (const [back, pa] of [[25, 10100], [24, 10123], [3, 10150], [2, null], [1, 10171]]) save("467050", back, pa);
+  save("C-信義", 1, 10200);      // in another county
+  save("C-中壢", 1, null);
+  installMockCwa();
+  const get = (q, headers = { "Sec-Fetch-Site": "same-origin" }) => worker.fetch(new Request(`https://cwa-mcp.example.workers.dev/api/pressure?${q}`, { headers }), env, { waitUntil() {} });
+  const ok = await get(`county=${encodeURIComponent("桃園市")}`);
+  assert.equal(ok.status, 200);
+  const d = await ok.json(), v = Array(25).fill(null);
+  v[0] = 1012.3; v[21] = 1015; v[23] = 1017.1;
+  assert.deepEqual(d, { from: tw(hour - 24 * HOUR), stations: { 467050: v } });
+  assert.equal((await get("county=x")).status, 400);
+  assert.equal((await get(`county=${encodeURIComponent("桃園市")}`, {})).status, 403);
+});
+
 test("the cron run of every minute looks for gusts, only while the setting is on", needsSqlite, async () => {
   const { a } = make(), asked = mockQpe(() => [gauge10("C0C700", T10, 5)]), ARCHIVE = { idFromName: (n) => n, get: () => ({ fetch: (url, init) => a.fetch(new Request(url, init)) }) };
   const run = async (env, from, to) => { for (let m = from; m <= to; m++) await worker.scheduled({ cron: "* * * * *", scheduledTime: T10 + m * 60e3 }, { ARCHIVE, ...env }, {}); };

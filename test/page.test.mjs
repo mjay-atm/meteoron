@@ -459,6 +459,52 @@ test("entry page: the cards name neither the county nor the day's range, and the
   assert.equal((await shown("中壢區", { hold: true }))[0], "天氣概況 · 一週 · 各行政區地圖 · 鄉鎮預報載入中…");
 });
 
+test("entry page: humidity, wind, rain and pressure of the station are small pictures with their figures", async () => {
+  const time = (hhmm) => `2027-01-01T${hhmm}:00+08:00`;
+  const shown = async (obs, v, check = () => {}) => {
+    const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, now: () => Date.parse(time("16:40")), answer: async (u) => {
+      if (u.pathname === "/api/pressure") return v ? Response.json({ from: "2026-12-31T16:00:00+08:00", stations: { X1: v } }) : Response.json({ error: "x" }, { status: 502 });
+      if (!["/api/overview", "/api/town"].includes(u.pathname)) return undefined;
+      const d = await (await loadedNow(() => Date.parse(time("16:40")))(u)).json();
+      if (d.stations) d.stations[0] = { ...d.stations[0], county: "桃園市", ...obs };
+      return Response.json(d);
+    } });
+    await p.until(() => p.$("obM").textContent.startsWith("花蓮") && p.requests.some((r) => r.includes("/api/pressure")));
+    await p.settle();
+    const cells = [...p.$("obF").children], out = { text: cells.map((c) => [c.querySelector("small").textContent, c.querySelector("b").textContent]), svg: cells.map((c) => c.querySelector("svg").innerHTML), asked: p.requests.filter((r) => r.includes("/api/pressure")) };
+    check(p);
+    assert.deepEqual(p.errors, []);
+    p.close();
+    return out;
+  };
+  const obs = { id: "X1", st: "花蓮", time: time("16:30"), wx: "陰", t: 15.5, rh: 71, ws: 4, wd: 10, rain: 2, p: 1021.9, pT: time("16:00") };
+  const day = Array.from({ length: 25 }, (_, i) => (i === 10 ? null : 1015 + i / 4));
+  const a = await shown(obs, day, (p) => {
+    p.$("goFc").click();
+    assert.match(p.$("nKv").textContent, /氣壓1021\.9 hPa16:00/, "the 11 readings name the hour too");
+  });
+  assert.deepEqual(a.text, [["溼度", "71%"], ["風", "北風 3 級"], ["今日雨量", "2.0 mm"], ["氣壓 16:00", "1021.9 hPa"]]);
+  assert.match(a.svg[0], /stroke-dasharray="71 100"/);
+  assert.match(a.svg[1], /rotate\(190\)/, "the arrow points where the wind blows to");
+  assert.equal(a.svg[3].match(/stroke="var\(--air\)"/g).length, 2, "the missing hour parts the curve");
+  assert.match(a.svg[3], /M4\.0 .*L64\.0 /, "from 24 hours ago to the last reading");
+  assert.deepEqual(a.asked, [`${base}/api/pressure?county=桃園市`], "by county: the station is not told");
+
+  // Strong wind and heavy rain: the arrow is red as everywhere, the rain never
+  const b = await shown({ ...obs, rh: 100, ws: 33, wd: null, rain: 86, p: 979.6, pT: undefined }, null);
+  assert.deepEqual(b.text, [["溼度", "100%"], ["風", "風 12 級"], ["今日雨量", "86.0 mm"], ["氣壓", "979.6 hPa"]]);
+  assert.match(b.svg[1], /<circle r=/, "no direction");
+  assert.match(b.svg[3], /stroke-dasharray/, "no curve without the earlier hours");
+  const blue = (svg) => svg.match(/rgb\((\d+),(\d+),(\d+)\)/).slice(1).map(Number), level = (svg) => +svg.match(/y="([\d.]+)"/)[1];
+  const drops = [a.svg[2], b.svg[2], (await shown({ ...obs, rain: 500 }, null)).svg[2]];
+  assert.ok(drops.every((s) => { const [r, g, c] = blue(s); return c > g && g > r; }), "blue in every class");
+  assert.ok(level(drops[0]) > level(drops[1]) && level(drops[1]) > level(drops[2]), "fuller with more rain");
+
+  const none = await shown({ ...obs, rh: null, ws: 0, rain: 0, p: null, pT: undefined }, day);
+  assert.deepEqual(none.text.map(([, v]) => v), ["-", "靜風", "0.0 mm", "-"]);
+  assert.ok(!none.svg[2].includes("<rect"), "no rain, an empty drop");
+});
+
 test("location: the county and township are the ones the position lies in, not those with the nearest forecast point", async () => {
   // 鶯歌 station is 7.7 km from 桃園市's forecast point and 11.5 km from 新北市's
   const p = openPage({ pos: [24.9545, 121.3555], answer: newTaipei });

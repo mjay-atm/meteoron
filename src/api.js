@@ -1,5 +1,5 @@
 /**
- * Data API for the weather page (/api/overview, /api/town, /api/towns, /api/rain, /api/radar, /api/clouds, /api/stations, /api/points, /api/history)
+ * Data API for the weather page (/api/overview, /api/town, /api/towns, /api/rain, /api/radar, /api/clouds, /api/stations, /api/points, /api/history, /api/pressure)
  * and for the log of the requests for gusts (/api/gust-log, public/gust-log.html).
  *
  * /api/rain gives the townships' amounts; with map=1 the distribution too, as outlines to draw on the map;
@@ -23,7 +23,7 @@ import {
   normalizeCounty, normalizeName, parseStations, parseGauges, parseCountyHazards, parseHazardDetails,
   parseTownAlerts, parseCounty36h, distanceKm, round,
 } from "./cwa.js";
-import { gustLog, stationHistory } from "./archive.js";
+import { gustLog, pressureDay, stationHistory } from "./archive.js";
 import { AREAS } from "./clouds.js";
 import { cloudPicture, trueColour } from "./pictures.js";
 import { radarEchoes, rainForecast } from "./rain.js";
@@ -128,6 +128,11 @@ export async function handleApi(request, env, ctx, url) {
       key = `history:${id}`;
       build = () => stationHistory(env, id);
       ttl = HISTORY_TTL;
+    } else if (route === "/api/pressure") {
+      const county = normalizeCounty(url.searchParams.get("county") || "");
+      if (!county) return jsonRes({ error: "縣市名稱不正確" }, 400, cors);
+      key = `pressure:${county}`;
+      build = async () => pressureDay(env, (await stationList(env, ctx)).filter((s) => normalizeName(s.county) === county).map((s) => s.station_id));
     } else if (route === "/api/gust-log") {
       key = "gust-log";
       build = () => gustLog(env);
@@ -480,16 +485,30 @@ async function fetchStations(env, ctx) {
   if (auto.status !== "fulfilled" && live.status !== "fulfilled") throw auto.reason;
   if (gauges.status !== "fulfilled") logFailure("stations:gauges", gauges.reason);
   const rain = new Map(gauges.status === "fulfilled" ? parseGauges(gauges.value).map((g) => [g.id, g]) : []);
+  const [often, hourly] = [live, auto].map((r) => (r.status === "fulfilled" ? parseStations(r.value) : []));
+  const onTheHour = new Map(hourly.map((s) => [s.station_id, s]));
   const seen = new Set(), out = [];
-  for (const r of [live, auto]) {
-    if (r.status !== "fulfilled") continue;
-    for (const s of parseStations(r.value)) {
+  for (const list of [often, hourly]) {
+    for (const s of list) {
       if (s.lat == null || s.lon == null || seen.has(s.station_id)) continue;
       seen.add(s.station_id);
-      out.push(r === live ? { ...s, guess: guessWeather(s, rain.get(s.station_id)) } : s);
+      out.push(list === often ? { ...withPressure(s, onTheHour.get(s.station_id)), guess: guessWeather(s, rain.get(s.station_id)) } : s);
     }
   }
   return out;
+}
+
+const PRESSURE_MAX_MS = 2 * 3600e3; // the hourly file comes some 15 minutes late, and sometimes skips an hour
+
+/**
+ * In the 10-minute data only staffed stations have a pressure (seen on CWA's files of 2027-01-01); the others report it on the hour.
+ * Such a station gets its own pressure of the last full hour, with that time as pressure_time. Nothing comes from another station.
+ */
+export function withPressure(s, hourly) {
+  if (s.air_pressure_hpa != null || hourly?.air_pressure_hpa == null) return s;
+  const apart = Date.parse(s.obs_time) - Date.parse(hourly.obs_time);
+  if (!(Math.abs(apart) <= PRESSURE_MAX_MS)) return s;
+  return { ...s, air_pressure_hpa: hourly.air_pressure_hpa, ...(apart && { pressure_time: hourly.obs_time }) };
 }
 
 const GUESS_MAX_MS = 30 * 60000; // how much newer than the word a gauge may be, and how old
@@ -521,11 +540,11 @@ function windOf(s, kind) {
     : (s.max10_wind_ms != null ? { ms: s.max10_wind_ms, wd: s.max10_direction_deg, t: s.max10_time } : null);
 }
 
-/** One station's own readings, in the short field names the page uses; null when missing. wx is the word to show; guess is there only when it is not CWA's own: { wx: CWA's word, t, mm: the gauge that changed it } */
+/** One station's own readings, in the short field names the page uses; null when missing. pT is there only when the pressure is of another time than the rest. wx is the word to show; guess is there only when it is not CWA's own: { wx: CWA's word, t, mm: the gauge that changed it } */
 const shapeStation = (s) => ({
   st: s.station_name, id: s.station_id, county: s.county, tw: s.township,
   wx: s.guess?.weather || s.weather || null, ...(s.guess && { guess: { wx: s.weather, t: s.guess.time, mm: s.guess.mm } }), t: s.air_temperature_c, rh: s.relative_humidity_pct,
-  ws: s.wind_speed_ms, wd: s.wind_direction_deg, p: s.air_pressure_hpa,
+  ws: s.wind_speed_ms, wd: s.wind_direction_deg, p: s.air_pressure_hpa, ...(s.pressure_time && { pT: s.pressure_time }),
   rain: s.precipitation_today_mm, hi: s.daily_high_c, lo: s.daily_low_c,
   hiT: s.daily_high_time, loT: s.daily_low_time,
   gust: windOf(s, "gust"), m10: windOf(s, "m10"),
