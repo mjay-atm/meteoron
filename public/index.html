@@ -69,7 +69,7 @@ button.card:focus-visible,a.card:focus-visible,.btn:focus-visible,.warnT:focus-v
 .big svg{width:46px;height:46px;flex:none}
 /* Icon, temperature and words on one centre line. Up to 14.3°C takes the same width, so the words of the two cards begin at the same place.
    Their first part has a line of its own; the dot before each of the others is cut off where a line begins. */
-.big .t{font-size:30px;font-weight:500;line-height:1.1;min-width:3.4em;white-space:nowrap}
+.big .t{font-size:30px;font-weight:500;line-height:1.1;min-width:3.4em;white-space:nowrap;text-box:trim-both cap alphabetic}      /* centred by the height of the figures, whatever the font */
 .big .m{flex:1;overflow:hidden;font-size:13px;line-height:1.45;color:var(--soft)}
 .big .m div{margin-left:-14px}
 .big .m span,.big .m i{display:inline-block}
