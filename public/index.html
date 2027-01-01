@@ -1031,7 +1031,7 @@ async function goTo(at){
   if (seq !== pickSeq) return;             // another place was picked meanwhile
   if (!place) return say('你的位置不在台灣附近，請用選單選縣市');
   const name = place.c + (place.n || ''), where = place.km < 1 ? name : `最近的是${name}（約 ${kmTxt(place.km)} 公里）`;
-  await choose(place.c, place.n, `定位 · ${where}，` + (sta ? `現況用最近的測站（約 ${kmTxt(sta.km)} 公里）` : NOSTA), null, { me: { at }, sta });
+  await choose(place.c, place.n, `定位 · ${where}，` + (sta ? `距最近測站約 ${kmTxt(sta.km)} 公里` : NOSTA), null, { me: { at }, sta });
 }
 const LAST = '先顯示上次選的地點';
 const NOSTA = '最近的測站暫時抓不到，現況先用這一區的代表測站';
@@ -2082,17 +2082,17 @@ function render(){
     $('fcIcon').innerHTML = icon(s0.wx, isNight(s0.s));
     $('fcT').textContent = `${nv(s0.t)}°C`;
     $('fcM').textContent = `${dayName(s0.s)} ${String(hr(s0.s)).padStart(2,'0')}–${String(hr(s0.e)||24).padStart(2,'0')}時 ${s0.wx || ''} · 降雨 ${nv(s0.pop,'%')}`;
-    $('fcF').textContent = `未來每三小時 · ${st.c}天氣概況 · 各行政區地圖` + (p0.s ? ` · ${periodName(p0)} ${nv(p0.lo)}–${nv(p0.hi)}°C` : '');
+    $('fcF').textContent = '未來每三小時 · 天氣概況 · 各行政區地圖';
   } else {
     $('fcIcon').innerHTML = icon(p0.wx, p0.s && isNight(p0.s));
     $('fcT').textContent = `${nv(p0.lo)}–${nv(p0.hi)}°C`;
     $('fcM').textContent = p0.s ? `${periodName(p0)} ${p0.wx || ''} · 降雨 ${nv(p0.pop ?? p36[0]?.pop,'%')}` : '';
-    $('fcF').textContent = `${st.c}天氣概況 · 一週 · 各行政區地圖` + (st.town && !t ? ' · 鄉鎮預報載入中…' : '');
+    $('fcF').textContent = '天氣概況 · 一週 · 各行政區地圖' + (st.town && !t ? ' · 鄉鎮預報載入中…' : '');
   }
   if (o) {
     $('obIcon').innerHTML = icon(o.wx, isNight(o.time||nowIso()));
     $('obT').textContent = `${fx(o.t)}°C`;
-    $('obM').textContent = `${hm(o.time)} ${o.st}測站${o.wx ? ' · ' + o.wx : ''}`;
+    $('obM').textContent = `${o.st}測站 ${hm(o.time)}${o.wx ? ' · ' + o.wx : ''}`;
     $('obF').textContent = `相對溼度 ${nv(o.rh,'%')} · ${wdTxt(o.wd,o.ws)} ${o.ws == null ? '' : bft(o.ws) + ' 級'} · 今日雨量 ${fx(o.rain)} mm`;
   } else { $('obIcon').innerHTML = ''; $('obT').textContent = '—'; $('obM').textContent = OV.saved ? '連上網路才會顯示' : '目前沒有觀測資料'; $('obF').textContent = ''; }
 

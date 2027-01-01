@@ -153,7 +153,7 @@ test("notice: at the top of every page, also before any data arrives and when lo
 test("control bar: the location button reports the township and the station distance in the line under the tabs", async () => {
   const p = openPage({ local: { wxPick: { c: "臺北市", town: "" } }, pos: [24.965, 121.225] });
   await p.until(() => p.$("town").value === "中壢區");
-  const near = /^定位 · 桃園市中壢區，現況用最近的測站（約 0\.8 公里）$/;
+  const near = /^定位 · 桃園市中壢區，距最近測站約 0\.8 公里$/;
   assert.match(p.$("stat").textContent, near);
   p.$("again").click();
   await p.until(() => p.$("stat").textContent === "資料已更新");
@@ -305,7 +305,7 @@ test("warnings: nothing is left on the page when the only one leaves out the cho
 const BETWEEN = [24.97, 121.165];
 /** The station named on the entry card, in the current-conditions block and on the observation page */
 async function shownStations(p) {
-  const now = { card: /\d (.+)測站/.exec(p.$("obM").textContent)[1] };
+  const now = { card: /^(.+)測站 \d/.exec(p.$("obM").textContent)[1] };
   p.$("goObs").click();
   await p.until(() => p.$("oSta").options.length > 0 && p.$("oSub").textContent);
   now.obs = p.$("oName").textContent.replace("測站", "");
@@ -319,7 +319,7 @@ const pickIn = (p, id, value) => { p.$(id).value = value; p.$(id).dispatchEvent(
 test("location: current conditions come from the station nearest to the device, everywhere, until another place is picked", async () => {
   const p = openPage({ pos: BETWEEN });
   await p.until(() => /^定位 · 桃園市中壢區，/.test(p.$("stat").textContent));
-  assert.equal(p.$("stat").textContent, "定位 · 桃園市中壢區，現況用最近的測站（約 4.7 公里）");
+  assert.equal(p.$("stat").textContent, "定位 · 桃園市中壢區，距最近測站約 4.7 公里");
   const mine = { card: "新屋", obs: "新屋", block: "（新屋區）新屋測站" };
   assert.deepEqual(await shownStations(p), mine);
   assert.match(p.$("oSub").textContent, /^桃園市新屋區 · 離你約 4\.7 公里$/);
@@ -438,11 +438,32 @@ test("entry page: one date leads the times under the place, and a time on anothe
   assert.equal(await shown("2027-01-01T06:52", null, null), "1/1（五）預報 — 起 · 觀測 — · 更新於 06:52", "a missing time stays missing");
 });
 
+test("entry page: the cards name neither the county nor the day's range, and the time follows the station's name", async () => {
+  const shown = async (town, { wx = "陰", hold = false } = {}) => {
+    const p = openPage({ local: { wxPick: { c: "桃園市", town } }, answer: async (u) => {
+      if (hold && u.pathname === "/api/town") return new Promise(() => {});
+      if (!["/api/overview", "/api/town"].includes(u.pathname)) return undefined;
+      const d = await (await loadedNow(Date.now)(u)).json();
+      for (const o of [...Object.values(d.counties || {}).map((c) => c.obs), ...(d.stations || [])]) if (o) Object.assign(o, { st: "花蓮", time: "2027-01-01T11:20:00+08:00", wx });
+      return Response.json(d);
+    } });
+    await p.until(() => p.$("obT").textContent !== "—" && (!town || (hold ? /載入中…$/ : /^未來/).test(p.$("fcF").textContent)));
+    if (!hold) await p.settle();
+    const lines = ["fcF", "obM"].map((id) => p.$(id).textContent);
+    assert.deepEqual(p.errors, []);
+    p.close();
+    return lines;
+  };
+  assert.deepEqual(await shown("中壢區"), ["未來每三小時 · 天氣概況 · 各行政區地圖", "花蓮測站 11:20 · 陰"]);
+  assert.deepEqual(await shown("", { wx: "" }), ["天氣概況 · 一週 · 各行政區地圖", "花蓮測站 11:20"], "a whole county, and a station without a weather word");
+  assert.equal((await shown("中壢區", { hold: true }))[0], "天氣概況 · 一週 · 各行政區地圖 · 鄉鎮預報載入中…");
+});
+
 test("location: the county and township are the ones the position lies in, not those with the nearest forecast point", async () => {
   // 鶯歌 station is 7.7 km from 桃園市's forecast point and 11.5 km from 新北市's
   const p = openPage({ pos: [24.9545, 121.3555], answer: newTaipei });
   await p.until(() => /^定位 · 新北市鶯歌區，/.test(p.$("stat").textContent));
-  assert.equal(p.$("stat").textContent, "定位 · 新北市鶯歌區，現況用最近的測站（約 1.0 公里）");
+  assert.equal(p.$("stat").textContent, "定位 · 新北市鶯歌區，距最近測站約 1.0 公里");
   assert.deepEqual([p.$("cty").value, p.$("town").value], ["新北市", "鶯歌區"]);
   assert.deepEqual(JSON.parse(p.w.localStorage.getItem("wxPick")), { c: "新北市", town: "鶯歌區" });
   assert.deepEqual(await shownStations(p), { card: "鶯歌", obs: "鶯歌", block: "（鶯歌區）鶯歌測站" });
@@ -452,7 +473,7 @@ test("location: the county and township are the ones the position lies in, not t
 
 test("location: the nearest station can lie in another county and is offered on this county's observation page", async () => {
   const p = openPage({ pos: [24.9, 121.3], answer: newTaipei });
-  await p.until(() => /^定位 · 桃園市大溪區，現況用最近的測站（約 7\.4 公里）$/.test(p.$("stat").textContent));
+  await p.until(() => /^定位 · 桃園市大溪區，距最近測站約 7\.4 公里$/.test(p.$("stat").textContent));
   assert.deepEqual(await shownStations(p), { card: "鶯歌", obs: "鶯歌", block: "（新北市鶯歌區）鶯歌測站" });
   p.$("goObs").click();
   assert.match(p.$("oSub").textContent, /^新北市鶯歌區 · 離你約 7\.4 公里$/);
@@ -468,11 +489,11 @@ test("location: the nearest station can lie in another county and is offered on 
 test("location: without the outlines, or for a township CWA does not list, the nearest forecast points decide", async () => {
   const p = openPage({ pos: [24.965, 121.225], answer: async (u) => (u.pathname.startsWith("/geo/") ? new Response("", { status: 503 }) : undefined) });
   await p.until(() => p.$("town").value === "中壢區");
-  assert.match(p.$("stat").textContent, /^定位 · 桃園市中壢區，現況用最近的測站/);
+  assert.match(p.$("stat").textContent, /^定位 · 桃園市中壢區，距最近測站約/);
   p.close();
   const q = openPage({ pos: [24.965, 121.32] });     // in 八德區, which the fixtures do not list
   await q.until(() => q.$("town").value === "桃園區");
-  assert.match(q.$("stat").textContent, /^定位 · 最近的是桃園市桃園區（約 4\.\d 公里），現況用最近的測站/);
+  assert.match(q.$("stat").textContent, /^定位 · 最近的是桃園市桃園區（約 4\.\d 公里），距最近測站約/);
   assert.deepEqual([...p.errors, ...q.errors], []);
   q.close();
 });
@@ -957,7 +978,7 @@ const drops = (el) => el.innerHTML.includes("#6fb7ef");      // the icon has rai
 test("weather word: a guess from the newer gauge is shown everywhere, with an info button that says what it is made of", async () => {
   await openGauge("陰", "1.5", async (p, { at, hm }) => {
     const note = `「陰有雨」是推測的：氣象署 ${hm(at)} 的描述是「陰」，但這個測站 ${hm(at + 600e3)} 的 10 分鐘雨量是 1.5 mm。其他觀測值都是 ${hm(at)} 的。`;
-    assert.equal(p.$("obM").textContent, `${hm(at)} 屏東測站 · 陰有雨`);
+    assert.equal(p.$("obM").textContent, `屏東測站 ${hm(at)} · 陰有雨`);
     assert.ok(drops(p.$("obIcon")) && p.$("info").textContent.startsWith(`觀測的${note}\n`), "the entry card is a button, so its note stands in the panel at the top");
     p.$("goFc").click();
     assert.ok(!p.$("info").textContent.includes("推測"));
@@ -987,17 +1008,17 @@ test("weather word: a guess from the newer gauge is shown everywhere, with an in
 
 test("weather word: an answer that came later brings every copy of a station up to date", async () => {
   await openGauge("陰", "0.0", async (p, { at, hm, set }) => {
-    assert.equal(p.$("obM").textContent, `${hm(at)} 屏東測站 · 陰`);
+    assert.equal(p.$("obM").textContent, `屏東測站 ${hm(at)} · 陰`);
     set("陰", at, "0.5");
     p.$("goObs").click();
     await p.until(() => p.$("oWx").textContent === "陰有雨");
     assert.ok(drops(p.$("obsBody").querySelector('[data-c="屏東縣"] svg')), "the tile");
     p.$("toHome").click();
-    assert.equal(p.$("obM").textContent, `${hm(at)} 屏東測站 · 陰有雨`);
+    assert.equal(p.$("obM").textContent, `屏東測站 ${hm(at)} · 陰有雨`);
     // CWA's own word of the same minute ends the guess, everywhere
     set("陰有雨", at + 600e3, "0.5");
     p.$("again").click();
-    await p.until(() => p.$("obM").textContent === `${hm(at + 600e3)} 屏東測站 · 陰有雨`);
+    await p.until(() => p.$("obM").textContent === `屏東測站 ${hm(at + 600e3)} · 陰有雨`);
     p.$("goFc").click();
     assert.deepEqual([p.$("nTip").hidden, p.$("nGuess").textContent], [true, ""]);
   });
@@ -1008,7 +1029,7 @@ test("weather word: an answer that came later brings every copy of a station up 
     p.$("goObs").click();
     await p.until(() => p.$("oTime").textContent === `${hm(at + 600e3)} 觀測`);
     p.$("toHome").click();
-    assert.equal(p.$("obM").textContent, `${hm(at + 600e3)} 屏東測站 · 陰有雨`);
+    assert.equal(p.$("obM").textContent, `屏東測站 ${hm(at + 600e3)} · 陰有雨`);
     assert.ok(!p.$("info").textContent.includes("推測"), "the entry page's older answer is no guess any more either");
   });
 });
