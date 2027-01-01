@@ -1,5 +1,6 @@
 /**
- * Data API for the weather page (/api/overview, /api/town, /api/towns, /api/rain, /api/radar, /api/clouds, /api/stations, /api/points, /api/history).
+ * Data API for the weather page (/api/overview, /api/town, /api/towns, /api/rain, /api/radar, /api/clouds, /api/stations, /api/points, /api/history)
+ * and for the log of the requests for gusts (/api/gust-log, public/gust-log.html).
  *
  * /api/rain gives the townships' amounts; with map=1 the distribution too, as outlines to draw on the map;
  * with week=1 the periods of CWA's numerical models as well.
@@ -22,7 +23,7 @@ import {
   normalizeCounty, normalizeName, parseStations, parseGauges, parseCountyHazards, parseHazardDetails,
   parseTownAlerts, parseCounty36h, distanceKm, round,
 } from "./cwa.js";
-import { stationHistory } from "./archive.js";
+import { gustLog, stationHistory } from "./archive.js";
 import { AREAS } from "./clouds.js";
 import { cloudPicture, trueColour } from "./pictures.js";
 import { radarEchoes, rainForecast } from "./rain.js";
@@ -32,7 +33,7 @@ const RESULT_TTL = 300; // seconds: parsed API results
 const RADAR_TTL = 60; // seconds: radar echoes. New ones come every 10 minutes, and past ones are kept by the Durable Object
 const CLOUDS_TTL = 60; // seconds: cloud pictures, likewise
 const STATIONS_TTL = 60; // seconds: station observations shared by all townships
-const HISTORY_TTL = 60; // seconds: one station's saved observations, so that a new gust soon shows
+const HISTORY_TTL = 60; // seconds: one station's saved observations, so that a new gust soon shows; the log of the requests for gusts likewise
 const LIVE_TTL = 30; // seconds: CWA's 10-minute observations and gauges in the Cloudflare cache. The gauges are about 5 minutes ahead of the weather words, so waits must stay short
 const STATIC_TTL = 3600; // seconds: township lists, county forecast points, sunrise/sunset
 const FAIL_TTL = 20; // seconds: a failed build is remembered, so retries do not each reach CWA
@@ -126,6 +127,10 @@ export async function handleApi(request, env, ctx, url) {
       if (!(await stationList(env, ctx)).some((s) => s.station_id === id)) return jsonRes({ error: "找不到這個測站。" }, 404, cors);
       key = `history:${id}`;
       build = () => stationHistory(env, id);
+      ttl = HISTORY_TTL;
+    } else if (route === "/api/gust-log") {
+      key = "gust-log";
+      build = () => gustLog(env);
       ttl = HISTORY_TTL;
     } else {
       return jsonRes({ error: "not found" }, 404, cors);

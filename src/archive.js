@@ -9,11 +9,13 @@
  *  - import:  copies CWA's 30-day hourly history of staffed stations (C-B0024-001), one day at a time.
  *  - gusts:   run by the other cron trigger. Saves the 10-minute gusts of some 500 automatic stations (src/gusts.js).
  *  - history: returns one station's saved hours.
+ *  - gust-log: returns what became of each request for gusts (src/gust-log.js).
  *
  * A row holds one station's own readings for one hour. A missing value stays NULL: it is never
  * estimated or taken from another station.
  */
 import { UserError, arr, cwaFetch, cwaHistoryFile, cwaHistoryTimes, get, numClean, parseStations } from "./cwa.js";
+import { LOG_COLS, LOG_DAYS, LOG_TABLE, gustReport } from "./gust-log.js";
 import { NotThere, PACE, Refused, STEP_MS, WHOLE, gustFile, nextPace } from "./gusts.js";
 
 const HOUR_MS = 3600000;
@@ -36,6 +38,7 @@ const GUST_SITE = 70 * STEPS; // the site offers its files for 3 days
 const GUST_GIVE_UP = 3 * STEPS; // a file that fails when it is older than this is not asked for again
 const GUST_AGAIN = (tries) => Math.min(60, GUST_PAUSE * 2 ** (tries - 1)); // minutes until a file that could not be read is asked for again
 const GUST_FAILS = 4; // requests in a row without a file before the site is left alone for longer
+const GUST_STOP = (fails) => (fails < GUST_FAILS ? 0 : Math.min(360, 10 * 2 ** (fails - GUST_FAILS))); // minutes until the next request then
 const REFUSED_MS = 24 * HOUR_MS;
 
 const WEATHER_PARAMS = {
@@ -58,6 +61,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS gust_pace (one INTEGER PRIMARY KEY CHECK (one = 1), asked INTEGER NOT NULL, ${PACE_COLS.map((c) => `${c} INTEGER NOT NULL`).join(", ")})`,
   // Files that could not be read: how often they were asked for, and the minute of the last time
   "CREATE TABLE IF NOT EXISTS gust_missed (t INTEGER PRIMARY KEY, tries INTEGER NOT NULL, asked INTEGER NOT NULL)",
+  LOG_TABLE,
   "DROP TABLE IF EXISTS gust_file", // of 2026-12-31: the wait learnt from Last-Modified, which did not get shorter
 ];
 
@@ -206,6 +210,7 @@ export class ObservationArchive {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === "/collect") return Response.json(await this.collect());
     if (request.method === "POST" && url.pathname === "/gusts") return Response.json(await this.collectGusts());
+    if (url.pathname === "/gust-log") return Response.json(this.gustLog());
     if (url.pathname === "/history") return Response.json(this.history(url.searchParams.get("station") || ""));
     return new Response("Not found", { status: 404 });
   }
@@ -313,7 +318,7 @@ export class ObservationArchive {
     const [{ asked, ...pace } = { asked: -Infinity, ...PACE }] = this.sql.exec(`SELECT asked, ${PACE_COLS.join(", ")} FROM gust_pace`).toArray();
     const fail = marks("gust-fail"), no = marks("gust-refused"), stopped = fail.n >= GUST_FAILS;
     if (no.n && now < no.last * 60e3 + REFUSED_MS) return { gusts: "refused" };
-    if (stopped && minute < fail.last + Math.min(360, 10 * 2 ** (fail.n - GUST_FAILS))) return { gusts: "waiting" };
+    if (stopped && minute < fail.last + GUST_STOP(fail.n)) return { gusts: "waiting" };
     if (minute < asked + GUST_PAUSE) return { gusts: "waiting" };
     const due = dueAfter(stopped ? WHOLE : pace.wait);
     const got = new Set(this.sql.exec("SELECT at FROM done WHERE job = 'gust' AND at > ?", due - GUST_SITE).toArray().map((r) => r.at));
@@ -328,8 +333,19 @@ export class ObservationArchive {
       t = check.first;
       this.sql.exec("DELETE FROM done WHERE job = 'gust-again' AND at = ?", t); // once, whatever the answer
     }
+    const entry = { at: now, t, again: +again, wait: pace.wait, usual: pace.usual, got: null, n: null, quit: 0, next: null, fails: null };
+    this.logGust(() => entry); // before the request: if the object is stopped while it waits for the answer, the request is still known
+    try { return await this.askGusts(entry, { minute, ageOf, dueAfter, pace, got, missed, check }); } finally {
+      this.logGust(() => ({ ...entry, next: this.sql.exec("SELECT wait FROM gust_pace").toArray()[0]?.wait, fails: marks("gust-fail").n }));
+    }
+  }
+
+  /** One request, and what follows from its answer, which is noted in `entry` for the log */
+  async askGusts(entry, { minute, ageOf, dueAfter, pace, got, missed, check }) {
+    const { t } = entry, again = !!entry.again;
     let rows;
     try { rows = await gustFile(t); } catch (e) {
+      entry.got = e.why ?? (e.name === "TimeoutError" ? "no answer" : "no connection");
       console.error({ where: "archive:gusts", age: ageOf(t), message: String((e && e.message) || e) });
       if (e instanceof Refused) {
         this.setDone("gust-refused", minute);
@@ -340,17 +356,35 @@ export class ObservationArchive {
       this.setPace(minute, e instanceof NotThere && !missed.has(t) && ageOf(t) < WHOLE ? nextPace(pace, { age: ageOf(t) })[0] : pace);
       if (again) return { gusts: "failed" };
       if (dueAfter(0) - t > GUST_GIVE_UP) {
+        entry.quit = 1;
         this.setDone("gust", t);
         this.sql.exec("DELETE FROM gust_missed WHERE t = ?", t);
         this.saveHourlyGust(Math.ceil(t / STEPS));
       } else this.sql.exec("INSERT OR REPLACE INTO gust_missed (t, tries, asked) VALUES (?, ?, ?)", t, (missed.get(t)?.tries ?? 0) + 1, minute);
       return { gusts: "failed" };
     }
+    entry.got = "not saved"; // unless the next line comes to an end
     const changed = this.saveGusts(rows, t, Math.max(t, ...got), again);
-    const [next, recheck] = nextPace(pace, { age: ageOf(t), stations: rows.filter((r) => r.t === t).length, changed, again, pending: check.n > 0 });
+    entry.got = "ok";
+    entry.n = rows.filter((r) => r.t === t).length;
+    const [next, recheck] = nextPace(pace, { age: ageOf(t), stations: entry.n, changed, again, pending: check.n > 0 });
     this.setPace(minute, next);
     if (recheck) this.setDone("gust-again", t);
     return { gusts: rows.length, wait: next.wait };
+  }
+
+  /** Write or complete a row of the log. A failure here must not stop the gusts. */
+  logGust(row) {
+    try {
+      const entry = row();
+      this.sql.exec(`INSERT OR REPLACE INTO gust_log (${LOG_COLS.join(", ")}) VALUES (${LOG_COLS.map(() => "?").join(", ")})`, ...LOG_COLS.map((c) => entry[c] ?? null));
+      this.sql.exec("DELETE FROM gust_log WHERE at < ?", entry.at - LOG_DAYS * 24 * HOUR_MS);
+    } catch (e) { console.error({ where: "archive:gust-log", message: String((e && e.message) || e) }); }
+  }
+
+  /** What became of the requests of the last days */
+  gustLog(now = Date.now()) {
+    return gustReport(this.sql.exec(`SELECT ${LOG_COLS.join(", ")} FROM gust_log ORDER BY at`).toArray(), now, { pauseOf: GUST_STOP, refusedFor: REFUSED_MS / 60e3 });
   }
 
   setPace(asked, pace) {
@@ -456,6 +490,12 @@ export async function collectGusts(env) {
   if (env.QPEPLUS_GUSTS !== "on") return null;
   const res = await archive(env).fetch("https://archive/gusts", { method: "POST" });
   if (!res.ok) throw new Error(`archive gusts: HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function gustLog(env) {
+  const res = await archive(env).fetch("https://archive/gust-log");
+  if (!res.ok) throw new Error(`archive gust-log: HTTP ${res.status}`);
   return res.json();
 }
 

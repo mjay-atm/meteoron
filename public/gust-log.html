@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a1522">
+<title>陣風檔案的請求紀錄 · metéōron</title>
+<meta name="robots" content="noindex">
+<!-- Log of the requests to QPEplus (src/gust-log.js). A page of its own, linked from nowhere, so that the weather page stays as it is. -->
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{max-width:760px;margin:0 auto;padding:12px 16px 40px;background:#0a1522;color:#bccddb;font:14px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,b{color:#eef4f9}
+h1{margin:8px 0;font-size:24px}
+h2{margin:24px 0 8px;font-size:18px}
+p{margin:0 0 4px}
+ul{list-style:none;margin:0;padding:0 14px;border:1px solid #36506a;border-radius:12px;background:#152433}
+li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;padding:10px 0;border-bottom:1px solid #36506a}
+li:last-child{border-bottom:0}
+b{font-size:16px}
+li p{flex:0 0 100%;margin:0}
+</style>
+</head>
+<body>
+<h1>陣風檔案的請求紀錄</h1>
+<p>每次向氣象署 QPEplus 取每 10 分鐘的陣風檔案，結果都記在這裡，保留 31 天。</p>
+<main id="log" aria-live="polite"><p>載入中…</p></main>
+<script type="module" src="gust-log.js"></script>
+</body>
+</html>

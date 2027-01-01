@@ -35,6 +35,7 @@
 | `https://cwa-mcp.<你的名稱>.workers.dev/` | 同一個天氣頁面（Worker 直接提供） |
 | `…/lab` | 研究頁，接在上面兩個網址後面 |
 | `…/sources`、`…/privacy` | 資料來源和隱私政策，同樣接在後面 |
+| `…/gust-log` | 每 10 分鐘陣風檔案的請求紀錄，同上；頁面上沒有連結 |
 | `/api/overview` | 全台各縣市預報、觀測、警特報（頁面用） |
 | `/api/town?county=桃園市&town=桃園區` | 鄉鎮逐三小時預報、附近測站、日出日沒（頁面用） |
 | `/api/towns?county=桃園市` | 縣市內各鄉鎮的一週逐 12 小時預報（各行政區地圖用） |
@@ -45,6 +46,7 @@
 | `/api/stations?county=桃園市` | 縣市內每個測站的目前觀測（測站地圖用） |
 | `/api/points` | 全台有氣溫觀測的測站代碼與位置（頁面用來在裝置上挑最近的測站） |
 | `/api/history?station=467050` | 一個測站最近 31 天的逐時觀測，`gs`、`gd`、`ga` 是整點前一小時的最大陣風、風向和早幾分鐘發生；`g10` 是最近約一天每 10 分鐘的陣風，沒有的測站是 `null`（頁面用） |
+| `/api/gust-log` | 每 10 分鐘陣風檔案的請求紀錄，格式見 `src/gust-log.js`（`/gust-log` 用） |
 | `/mcp/<MCP_SECRET>` | Claude 連接器 |
 
 連接器提供的工具：`township_forecast`（鄉鎮預報）、`county_forecast_36h`（縣市今明 36 小時）、`current_observation`（即時觀測）、`weather_warnings`（警特報）、`cwa_raw_query`（任意資料代碼）。
@@ -58,10 +60,12 @@ public/geo/         各縣市鄉鎮界線（地圖和定位用，每個縣市一
 public/icons/       圖示，icon.svg 是原稿，PNG 由它轉成
 public/manifest.webmanifest  裝到主畫面時的名稱、圖示和顏色
 public/sw.js        連不上網路時打開頁面（service worker）
+public/gust-log.html、.js  陣風檔案的請求紀錄頁
 src/index.js        Worker 進入點：分流到頁面、資料 API、連接器
 src/api.js          頁面用的資料 API（來源檢查、次數限制、快取）
 src/archive.js      逐時觀測和每 10 分鐘陣風的存檔（Durable Object）
 src/gusts.js        讀取 QPEplus 每 10 分鐘的陣風檔案
+src/gust-log.js     把對 QPEplus 的請求紀錄整理成 /gust-log 的內容
 src/rain.js         判讀雨量圖和網格，算出各鄉鎮的預報雨量，也保存雷達回波（Durable Object）
 src/pictures.js     讀取、保存和預先讀好衛星雲圖（同一種 Durable Object）
 src/echo.js         讀取雷達回波網格，壓成文字
@@ -74,7 +78,7 @@ src/contours.js     把網格變成各級雨量的輪廓（雨量分布用）
 src/mcp.js          Claude 連接器（MCP）
 src/cwa.js          氣象署 API 用戶端與資料整理（兩邊共用）
 test/               用模擬資料的測試（npm test）
-scripts/build-pages.mjs        產生 GitHub Pages 版頁面和 /lab、/sources、/privacy（加上 Worker 網址、版本號和安全政策）
+scripts/build-pages.mjs        產生 GitHub Pages 版頁面和 /lab、/sources、/privacy、/gust-log（加上 Worker 網址、版本號和安全政策）
 scripts/csp.mjs                計算頁面程式的雜湊，更新 public/_headers（npm run csp）
 scripts/build-geo.mjs          產生 public/geo/ 的界線檔（界線資料更新時才需要重跑）
 scripts/build-coast.mjs        產生 public/geo/coast.json（雲圖的範圍改變時才需要重跑）
@@ -125,10 +129,11 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 - **每小時陣風**：開放資料的陣風是上一個整點小時內的最大值，10 分鐘資料集裡的也是每小時才更新，所以整點觀測裡的就是前一小時的。發生時間不在那一小時內或沒有時間的不存。
 - **每 10 分鐘陣風**：約 500 個自動站另外取自氣象署 [QPEplus](https://qpeplus.cwa.gov.tw/pub) 網站的「自動氣象站」圖層，每 10 分鐘一個檔案。2026-12-29 19:00 比對，6 筆的最大值和開放資料的每小時陣風在 78 個測站都相同。它們也用來補每小時的最大陣風；測站缺其中幾筆時，用有的那幾筆。
 - **對 QPEplus 的請求**：網站建議不要自動擷取，所以原則上每 10 分鐘取一個檔案，兩次請求至少隔 5 分鐘，開啟頁面不會產生請求。從網站的回應看不出檔案何時寫好，所以存檔逐步試：先在觀測後 30 分鐘取，每取到一個，下一個就早 1 分鐘。第一次取不到時退回 1 分鐘並停在那裡，之後累計取到 144 個（約一天）才再試早 1 分鐘。偶爾一個檔案較晚不改變時間：每次準時卻取不到扣掉 36 個，不夠扣才退回 1 分鐘。太早取的檔案可能還沒寫完：測站比平常少超過 3%，或剛停在一個新的時間時，同一個檔案滿 30 分鐘後再讀一次補齊；多出超過 1% 的測站就退回 1 分鐘。取不到的檔案不會耽誤下一個：5 分鐘後再取一次，仍沒有就照常取下一個，它則在後面的檔案之間補取，間隔 10、20、40 分鐘，之後每小時一次，超過 3 小時放棄。連續 4 次失敗（通常是 3 個檔案）才暫停，等待時間從 10 分鐘起加倍，最久 6 小時，恢復前不提早取。被拒絕（HTTP 401、403、429、451）就停一天，之後從 30 分鐘重新開始。上線前的檔案不補。`wrangler.toml` 的 `QPEPLUS_GUSTS` 改成 `off` 就不再向該網站請求，頁面改用每小時陣風。
+- **請求紀錄**：每次向 QPEplus 請求都記下時間、哪個檔案、結果、測站數和等候時間，保留 31 天，在 `/gust-log` 可以看。那裡列出取不到的檔案後來怎麼補、下一個檔案有沒有準時，以及拒絕、暫停、測站偏少和不正常的間隔。紀錄裡沒有訪客的資料，寫不進去也不影響陣風。
 - **缺測**：每一筆都是該測站自己的資料。沒有觀測就留空，不補值，也不取用其他測站。
 - **每小時雨量**：用測站的「過去 1 小時雨量」；沒有這項的測站，用它自己的當日累積雨量相減，前一小時缺資料時留空。
 
-資料存在一個 Durable Object 的 SQLite 裡，保留 400 天，每 10 分鐘的陣風保留 31 天。綁定、建立和排程都寫在 `wrangler.toml`，部署時自動完成，不用在 Cloudflare 另外設定。以約 900 個測站計，每天約寫入 5 萬 5 千筆，在免費方案的 10 萬筆以內；每 10 分鐘的陣風把全部測站寫成一筆，因此一天只有約 150 筆。
+資料存在一個 Durable Object 的 SQLite 裡，保留 400 天，每 10 分鐘的陣風保留 31 天。綁定、建立和排程都寫在 `wrangler.toml`，部署時自動完成，不用在 Cloudflare 另外設定。以約 900 個測站計，每天約寫入 5 萬 5 千筆，在免費方案的 10 萬筆以內；每 10 分鐘的陣風把全部測站寫成一筆，因此一天只有約 150 筆，請求紀錄幾百筆。
 
 ### 測站天氣的推測
 
@@ -340,6 +345,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 | `https://cwa-mcp.<your-subdomain>.workers.dev/` | Same page, served by the Worker |
 | `…/lab` | Research page, after either address above |
 | `…/sources`, `…/privacy` | Data sources and privacy policy, likewise |
+| `…/gust-log` | Log of the requests for 10-minute gusts, likewise; no page links to it |
 | `/api/overview` | Nationwide county forecasts, observations and warnings (for the page) |
 | `/api/town?county=桃園市&town=桃園區` | Township 3-hourly forecast, nearby stations, sunrise/sunset (for the page) |
 | `/api/towns?county=桃園市` | 12-hourly week forecast for every township in a county (for the map) |
@@ -350,6 +356,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 | `/api/stations?county=桃園市` | Current observations of every station in a county (for the station map) |
 | `/api/points` | IDs and positions of all stations reporting a temperature (the page finds the nearest one on the device) |
 | `/api/history?station=467050` | One station's hourly observations for the last 31 days; `gs`, `gd`, `ga` are the highest gust of the hour before, its direction and how many minutes earlier it blew; `g10` has the 10-minute gusts of about the last day, `null` for a station without them (for the page) |
+| `/api/gust-log` | Log of the requests for 10-minute gusts, see `src/gust-log.js` (for `/gust-log`) |
 | `/mcp/<MCP_SECRET>` | Claude connector |
 
 Connector tools: `township_forecast`, `county_forecast_36h`, `current_observation`, `weather_warnings`, `cwa_raw_query` (any dataset ID).
@@ -363,10 +370,12 @@ public/geo/         Township boundaries per county (one small file each, for the
 public/icons/       Icons; icon.svg is the original, the PNG files are made from it
 public/manifest.webmanifest  Name, icons and colours on the home screen
 public/sw.js        Opens the page without a connection (service worker)
+public/gust-log.html, .js  Page with the log of the requests for gusts
 src/index.js        Worker entry: routes to the page, data API and connector
 src/api.js          Data API for the page (origin check, rate limit, cache)
 src/archive.js      Archive of hourly observations and 10-minute gusts (Durable Object)
 src/gusts.js        Reads QPEplus's files of 10-minute gusts
+src/gust-log.js     Turns the log of the requests to QPEplus into what /gust-log shows
 src/rain.js         Reads the rain maps and grids and works out each township's forecast rain; also keeps the radar echoes (Durable Object)
 src/pictures.js     Reads, keeps and reads ahead the satellite's cloud pictures (the same kind of Durable Object)
 src/echo.js         Reads the radar echo grid and packs it as text
@@ -379,7 +388,7 @@ src/contours.js     Turns a grid into outlines per rain class (for the distribut
 src/mcp.js          Claude connector (MCP)
 src/cwa.js          CWA API client and parsing (shared)
 test/               Tests with mocked data (npm test)
-scripts/build-pages.mjs        Builds the GitHub Pages site with /lab, /sources and /privacy (adds the Worker URL, version and security policy)
+scripts/build-pages.mjs        Builds the GitHub Pages site with /lab, /sources, /privacy and /gust-log (adds the Worker URL, version and security policy)
 scripts/csp.mjs                Hashes the page script and updates public/_headers (npm run csp)
 scripts/build-geo.mjs          Builds public/geo/ (rerun only when boundary data changes)
 scripts/build-coast.mjs        Builds public/geo/coast.json (rerun only when the cloud picture's areas change)
@@ -430,10 +439,11 @@ CWA's open data has 30 days of hourly history for staffed stations only and just
 - **Hourly gusts**: a gust in the open data is the highest of the last full hour, also in the 10-minute dataset, which renews it once an hour. So the reading taken on the hour has that of the hour before. One that blew outside that hour, or has no time, is not saved.
 - **10-minute gusts**: for some 500 automatic stations they come from the station layer of CWA's [QPEplus](https://qpeplus.cwa.gov.tw/pub) site, one file per 10 minutes. Compared at 2026-12-29 19:00, the highest of the six equalled the hourly gust of the open data at all 78 stations that had both. They also fill in the hourly highest gust; when a station lacks some of the six, the others are used.
 - **Requests to QPEplus**: the site advises against automated fetching, so as a rule one file is read per 10 minutes, with 5 minutes between two requests at least, and never because of a visitor. Its answers do not tell when a file was written, so the archive finds out step by step: it asks 30 minutes after the reading at first, and 1 minute sooner after each file that was there. When one is not there for the first time it goes back 1 minute and stays; only after 144 files (about a day) does it try 1 minute sooner again. One late file now and then does not change the time: a file that is not there when it is first asked for takes 36 off that count, and only when fewer are on it does the archive go back 1 minute. A file read too early may be unfinished: when more than 3 % of the usual stations are missing, or when the archive has just settled on a new time, the file is read again once it is 30 minutes old, which fills in the rest; if that brings more than 1 % of the stations, it goes back 1 minute. A file that cannot be read does not hold up the next one: it is asked for once more 5 minutes later, then the next file has its turn as usual, and the missing one is asked for between the later ones, after 10, 20 and 40 minutes and then once an hour, and given up after 3 hours. Only after 4 failures in a row (usually 3 files) does the archive pause: the wait doubles, from 10 minutes up to 6 hours, and no file is asked for early until one is read again. When refused (HTTP 401, 403, 429, 451) it stops for a day and then starts from 30 minutes again. Files from before the start are not filled in. With `QPEPLUS_GUSTS` in `wrangler.toml` set to `off`, that site is not asked at all and the page uses the hourly gusts.
+- **Log of the requests**: each request to QPEplus is written down with its time, file, result, number of stations and wait, and kept for 31 days; `/gust-log` shows it. It lists how each missing file was dealt with and whether the next one was asked for on time, and refusals, pauses, files with few stations and unusual intervals. It holds nothing about visitors, and the gusts go on when it cannot be written.
 - **Missing values**: every reading is the station's own. Where there is none, the hour stays empty: nothing is estimated or taken from another station.
 - **Hourly rain**: the station's own past-hour rainfall. Stations without it use the rise of their own total for the day, left empty when the previous hour is missing.
 
-The data is in the SQLite storage of one Durable Object and is kept for 400 days, the 10-minute gusts for 31. The binding, its creation and the schedule are in `wrangler.toml` and take effect on deploy, with nothing to set up in Cloudflare. With about 900 stations it writes some 55,000 rows a day, within the free plan's 100,000; the 10-minute gusts of all stations share a row, so they take only some 150 a day.
+The data is in the SQLite storage of one Durable Object and is kept for 400 days, the 10-minute gusts for 31. The binding, its creation and the schedule are in `wrangler.toml` and take effect on deploy, with nothing to set up in Cloudflare. With about 900 stations it writes some 55,000 rows a day, within the free plan's 100,000; the 10-minute gusts of all stations share a row, so they take only some 150 a day, and the log of the requests a few hundred.
 
 ### Inferred station weather
 

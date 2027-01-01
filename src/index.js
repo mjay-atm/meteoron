@@ -3,6 +3,7 @@
  *
  *   /                 Weather page (public/index.html, served by Workers Static Assets)
  *   /lab, /sources, /privacy  The same file, which opens on its research page, the data sources or the privacy policy
+ *   /gust-log         Log of the requests for 10-minute gusts (public/gust-log.html), linked from nowhere
  *   /api/overview     Nationwide county forecasts, observations and warnings (for the page)
  *   /api/town         3-hourly forecast and nearby stations for one township (for the page)
  *   /api/towns        Week forecast for every township in a county (for the page's map)
@@ -11,6 +12,7 @@
  *   /api/clouds       Cloud pictures of East Asia or Taiwan, infrared or true colour (for the research page)
  *   /api/stations     Current observations of every station in a county (for the page's map)
  *   /api/history      Saved hourly observations of one station (for the page)
+ *   /api/gust-log     What became of each request for 10-minute gusts (for /gust-log)
  *   /mcp/<MCP_SECRET> Claude's CWA-MCP connector (behaviour unchanged)
  *
  * A cron trigger saves every station's hourly observations in a Durable Object (src/archive.js).

@@ -114,6 +114,8 @@ test("workerd: an archive from before the gusts keeps its rows, gets the new col
     const { v, g10 } = await res.json();
     assert.deepEqual([v.t[0], v.ws[0], v.gs[0]], [20.4, 1.2, null]);
     assert.deepEqual([g10.gs, g10.gd, g10.ga], [[6.6], [33], [0]]);
+    const log = await (await mf.dispatchFetch("http://localhost/api/gust-log", { headers: { "Sec-Fetch-Site": "same-origin" } })).json();
+    assert.deepEqual([log.total.due, log.total.read, log.last.got, log.days[0].asked, log.other], [1, 1, "ok", 1, []]);
   } finally {
     await mf.dispose();
   }
