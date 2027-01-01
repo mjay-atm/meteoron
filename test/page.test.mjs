@@ -506,9 +506,9 @@ test("entry page: the forecast card has today and tomorrow by half-days and then
   assert.equal(p.requests.filter((u) => u.includes("/api/towns")).length, 1);
   p.close();
 
-  // A whole county has its own cells, without a request; a failure is said. Fixed dates: the sample week begins at the real time of the run
+  // A whole county has its own cells, without a request; a failure is said. Fixed dates, and no 36-hour chances: the samples begin at the real time of the run, which can fall into this week
   const overview = loadedNow(() => Date.parse(at("2027-01-01T09:00")))(new URL("/api/overview", base)).then((r) => r.json());
-  const county = await open("2027-01-01T09:00", { town: "", answer: (u) => (u.pathname === "/api/overview" ? overview.then((d) => Response.json({ ...d, counties: { ...d.counties, 桃園市: { ...d.counties["桃園市"], periods: weekOf(V) } } })) : undefined) });
+  const county = await open("2027-01-01T09:00", { town: "", answer: (u) => (u.pathname === "/api/overview" ? overview.then((d) => Response.json({ ...d, counties: { ...d.counties, 桃園市: { ...d.counties["桃園市"], periods: weekOf(V), p36: [] } } })) : undefined) });
   assert.equal(county.requests.filter((u) => u.includes("/api/towns")).length, 0);
   assert.deepEqual(cellsOf(county), day1);
   county.close();
