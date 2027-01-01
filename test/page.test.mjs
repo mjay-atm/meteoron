@@ -301,6 +301,11 @@ test("warnings: nothing is left on the page when the only one leaves out the cho
   } finally { samples["W-C0033-004"] = saved; _resetForTests(); p.close(); }
 });
 
+/** The 11 readings of a current-conditions block as [name, value, time], in the order on the page; k: n on the forecast page, o on the observation page */
+const readings = (p, k) => [...[...p.$(k + "Hl").children].map((d) => [d.getAttribute("aria-label"), d]), ...[...p.$(k + "Kv").querySelectorAll(":scope > div > div")].map((d) => [d.querySelector("small").textContent, d])]
+  .map(([name, d]) => [name, d.querySelector("b").textContent, ...[...d.querySelectorAll("b + small")].map((x) => x.textContent)]);
+const NAMES = ["今日最高溫", "今日最低溫", "相對溼度", "今日雨量", "氣壓", "風勢", "最大十分鐘平均風", "最大陣風", "紫外線指數", "能見度", "今日日照"];
+
 /** A position in 中壢區 that is nearer to 新屋 station, in 新屋區, than to 中壢 station */
 const BETWEEN = [24.97, 121.165];
 /** The station named on the entry card, in the current-conditions block and on the observation page */
@@ -324,8 +329,8 @@ test("location: current conditions come from the station nearest to the device, 
   assert.deepEqual(await shownStations(p), mine);
   assert.match(p.$("oSub").textContent, /^桃園市新屋區 · 離你約 4\.7 公里$/);
   assert.equal(p.$("thPlace").textContent, "中壢區", "the forecast stays with the township");
-  assert.equal(p.$("nKv").children.length, 11);
-  assert.match(p.$("nKv").textContent, /紫外線指數-/, "a missing reading stays missing");
+  assert.deepEqual(readings(p, "n").map(([name]) => name.replace(/ \d.*/, "")), NAMES);
+  assert.deepEqual(readings(p, "n")[8], ["紫外線指數", "-"], "a missing reading stays missing");
 
   // Refreshing keeps it; the position itself is never part of a request or stored
   p.$("again").click();
@@ -532,7 +537,8 @@ test("entry page: humidity, wind, rain and pressure of the station are small pic
   const day = Array.from({ length: 25 }, (_, i) => (i === 10 ? null : 1015 + i / 4));
   const a = await shown(obs, day, (p) => {
     p.$("goFc").click();
-    assert.match(p.$("nKv").textContent, /氣壓1021\.9 hPa16:00/, "the 11 readings name the hour too");
+    assert.deepEqual(readings(p, "n")[4], ["氣壓 16:00", "1021.9 hPa"], "the current conditions name the hour too");
+    assert.match(p.$("nKv").innerHTML, /M4\.0 .*L64\.0 /, "with the same curve");
   });
   assert.deepEqual(a.text, [["溼度", "71%"], ["風", "北風 3 級"], ["今日雨量", "2.0 mm"], ["氣壓 16:00", "1021.9 hPa"]]);
   assert.match(a.svg[0], /stroke-dasharray="71 100"/);
@@ -554,6 +560,51 @@ test("entry page: humidity, wind, rain and pressure of the station are small pic
   const none = await shown({ ...obs, rh: null, ws: 0, rain: 0, p: null, pT: undefined }, day);
   assert.deepEqual(none.text.map(([, v]) => v), ["-", "靜風", "0.0 mm", "-"]);
   assert.ok(!none.svg[2].includes("<rect"), "no rain, an empty drop");
+});
+
+test("current conditions: the 11 readings as pictures, and a dash without a picture where the station has none", async () => {
+  const time = (hhmm) => `2027-01-01T${hhmm}:00+08:00`;
+  const open = async (obs) => {
+    const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, now: () => Date.parse(time("16:40")), answer: async (u) => {
+      if (u.pathname === "/api/pressure") return Response.json({ from: "2026-12-31T16:00:00+08:00", stations: {} });
+      if (!["/api/overview", "/api/town"].includes(u.pathname)) return undefined;
+      const d = await (await loadedNow(() => Date.parse(time("16:40")))(u)).json();
+      if (d.stations) d.stations[0] = { ...d.stations[0], county: "桃園市", ...obs };
+      return Response.json(d);
+    } });
+    await p.until(() => p.$("obM").textContent.startsWith("花蓮"));
+    await p.settle();
+    p.$("goFc").click();
+    assert.deepEqual(p.errors, []);
+    return p;
+  };
+  const pic = (p, name) => [...p.$("nKv").querySelectorAll(".pics > div")].find((d) => d.textContent.startsWith(name)).querySelector("svg")?.innerHTML;
+  const full = { id: "X1", st: "花蓮", time: time("16:30"), wx: "陰有雨", t: 27.4, hi: 29.1, hiT: time("03:12"), lo: 25.8, loT: time("11:47"), rh: 94, rain: 186.5, p: 962.4, pT: undefined,
+    ws: 18.6, wd: 60, m10: { ms: 29.8, wd: 50, t: time("13:41") }, gust: { ms: 47.3, wd: null, t: time("13:36") }, uv: 7, vis: "16-20", sun: 1.5 };
+  let p = await open(full);
+  assert.deepEqual(readings(p, "n"), [["今日最高溫", "29.1°", "03:12"], ["今日最低溫", "25.8°", "11:47"], ["相對溼度", "94%"], ["今日雨量", "186.5 mm"], ["氣壓", "962.4 hPa"],
+    ["風勢", "東北 18.6 m/s"], ["最大十分鐘平均風", "東北 29.8 m/s", "13:41"], ["最大陣風", "47.3 m/s", "13:36"], ["紫外線指數", "7"], ["能見度", "16–20 公里"], ["今日日照", "1.5 小時"]]);
+  assert.match(pic(p, "最大十分鐘"), /rotate\(230\)/, "the arrow points where the wind blows to");
+  assert.match(pic(p, "最大陣風"), /<circle r=/, "no direction");
+  assert.equal(pic(p, "紫外線").match(/opacity="\.3"/g).length, 2, "index 7 is in the third of five classes");
+  assert.equal(pic(p, "能見度").match(/stroke-dasharray/g).length, 1, "three of the four ridges");
+  assert.equal(pic(p, "今日日照").match(/stroke="var\(--sun\)"/g).length, 2, "one hour and a half: two rays, the second paler");
+  const ids = [...p.w.document.querySelectorAll("clipPath")].map((x) => x.id);
+  assert.equal(new Set(ids).size, ids.length, "a shape of the hidden entry card must not stand in for the one shown here");
+  p.close();
+
+  // Night at a staffed station: readings of 0 are drawn, and are not taken for missing ones
+  p = await open({ ...full, t: -10.5, hi: -8.1, lo: -12.3, rain: 0, ws: .2, uv: 0, sun: 0 });
+  assert.deepEqual(readings(p, "n").filter((_, i) => [0, 1, 3, 5, 8, 10].includes(i)).map((x) => x[1]), ["-8.1°", "-12.3°", "0.0 mm", "靜風 0.2 m/s", "0", "0 小時"]);
+  assert.ok(p.$("nT").classList.contains("long"));
+  assert.ok(pic(p, "今日日照") && pic(p, "紫外線") && !pic(p, "今日日照").includes("--sun"));
+  p.close();
+
+  // An hourly station without extremes
+  p = await open({ ...full, hi: null, lo: null, hiT: null, loT: null, p: null, m10: null, gust: null, uv: null, vis: null, sun: null });
+  assert.deepEqual(readings(p, "n").map((x) => x.slice(1).join("")), ["-", "-", "94%", "186.5 mm", "-", "東北 18.6 m/s", "-", "-", "-", "-", "-"]);
+  assert.equal(p.$("nKv").querySelectorAll("svg").length, 3, "only for what was measured");
+  p.close();
 });
 
 test("location: the county and township are the ones the position lies in, not those with the nearest forecast point", async () => {
@@ -1026,7 +1077,7 @@ test("observation page: stations on the map, the nearest one first, always 11 re
   assert.equal(map.querySelectorAll(".lab > g").length, 4, "one mark per station");
   assert.equal(map.querySelector("text.on").textContent, "新屋 18.5°", "the picked station is always labelled");
   assert.ok([...map.querySelectorAll("text.tn")].every((t) => !/[鄉鎮市區]$/.test(t.textContent) || t.textContent.length === 2));
-  assert.equal(p.$("oKv").children.length, 11);
+  assert.deepEqual(readings(p, "o").map(([name]) => name.replace(/ \d.*/, "")), NAMES);
   assert.equal(p.$("tmap").childElementCount, 0, "the forecast map is not loaded for this page");
   p.$("oVar").value = "ws"; p.$("oVar").dispatchEvent(new p.w.Event("change"));
   assert.equal(map.querySelector("text.on").textContent, "新屋 1.5");
@@ -1081,7 +1132,7 @@ test("weather word: a guess from the newer gauge is shown everywhere, with an in
     assert.ok(!p.$("info").textContent.includes("推測"));
     assert.deepEqual([p.$("nWx").textContent, drops(p.$("nIcon")), p.$("nTip").hidden, p.$("nGuess").hidden, p.$("nTip").getAttribute("aria-expanded")], ["陰有雨", true, false, true, "false"], "closed at first");
     assert.match(p.$("nM").textContent, new RegExp(`^${hm(at)} 於`), "the other readings keep their time");
-    assert.match(p.$("nKv").textContent, /今日雨量0\.0 mm/);
+    assert.deepEqual(readings(p, "n")[3], ["今日雨量", "0.0 mm"]);
     p.$("nTip").click();
     assert.deepEqual([p.$("nGuess").hidden, p.$("nGuess").textContent, p.$("nTip").getAttribute("aria-expanded")], [false, note, "true"]);
     p.$("tabObs").click();
