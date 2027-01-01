@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--bg:#0a1522;--card:#152433;--ink:#eef4f9;--soft:#bccddb;--acc:#5aaee8;--link:#9ad2f8;--sun:#f2b33d;--rain:#9ad2f8;--warm:#f0a35a;--gust:#a4e0a0;--cool:#6fb7ef;
+:root{color-scheme:dark;--bg:#0a1522;--card:#152433;--ink:#eef4f9;--soft:#bccddb;--acc:#5aaee8;--link:#9ad2f8;--sun:#f2b33d;--rain:#9ad2f8;--warm:#f0a35a;--gust:#a4e0a0;--air:#c4b8f5;--cool:#6fb7ef;
 /* Panes and heading bands let the light behind the page through; --well: tracks of bars; --ctl: buttons and menus; --on: the chosen one; --frost: what content scrolls under.
    --card: ground of the lists that menus open. Small letters are at least 4.5:1 where the light is brightest, so accents used as text have a lighter shade (--link). */
 --glass:linear-gradient(180deg,rgba(200,226,255,.15),rgba(180,212,246,.07) 26%,rgba(180,212,246,.06) 78%,rgba(200,226,255,.1));--band:linear-gradient(180deg,rgba(158,200,244,.27),rgba(120,168,220,.13));
@@ -67,10 +67,26 @@ button.card:focus-visible,a.card:focus-visible,.btn:focus-visible,.warnT:focus-v
 .card .hd span{color:var(--soft);font-size:20px}
 .big{display:flex;gap:14px;align-items:center;margin:8px 0}
 .big svg{width:46px;height:46px;flex:none}
-.big .t{font-size:30px;font-weight:500;line-height:1.1}
-.big .m{font-size:13px;color:var(--soft)}
+/* Icon, temperature and words on one centre line. Up to 14.3°C takes the same width, so the words of the two cards begin at the same place.
+   Their first part has a line of its own; the dot before each of the others is cut off where a line begins. */
+.big .t{font-size:30px;font-weight:500;line-height:1.1;min-width:3.4em;white-space:nowrap;text-box:trim-both cap alphabetic}      /* centred by the height of the figures, whatever the font */
+.big .m{flex:1;overflow:hidden;font-size:13px;line-height:1.45;color:var(--soft)}
+.big .m div{margin-left:-14px}
+.big .m span,.big .m i{display:inline-block}
+.big .m span:first-child{display:block;padding-left:14px}
+.big .m i{width:14px;text-align:center;font-style:normal}
 .card .ft{font-size:13px;color:var(--soft)}
 .card:disabled{opacity:.6;cursor:default}
+/* The small pictures on the forecast and observation cards, four in a row. Letters shrink on narrow screens, so that 東北風 8 級 and 1021.9 hPa fit side by side at 320px. */
+.pics{display:flex;gap:4px;margin-top:10px;font-size:min(14px,3.6vw);text-align:center;white-space:nowrap}
+.pics>div{flex:1 1 0}
+.pics small{display:block;font-size:min(12px,3.1vw);line-height:16px;color:var(--soft)}
+.pics svg{display:block;width:100%;height:52px;margin:4px 0 3px}
+.pics b{display:block;line-height:20px;font-weight:700}
+.pics i{font-style:normal;font-weight:400;font-size:.79em;color:var(--soft)}
+#fcF svg{height:62px}
+#fcF small svg{display:inline-block;width:9px;height:13px;margin:0 3px 0 0;vertical-align:-2px}
+#fcF.ft{display:block;text-align:left}
 /* The guide to put the page on the home screen. A key is drawn as the button that it names. */
 .inst{padding:12px}
 .inst .it{display:flex;gap:11px;align-items:flex-start}
@@ -501,13 +517,13 @@ body::before{display:none}
     <div class="card inst" id="inst" hidden></div>
     <button class="card" id="goFc" type="button">
       <div class="hd"><b>預報</b><span>›</span></div>
-      <div class="big"><svg id="fcIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div><div class="t" id="fcT">—</div><div class="m" id="fcM"></div></div></div>
-      <div class="ft" id="fcF"></div>
+      <div class="big"><svg id="fcIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div class="t" id="fcT">—</div><div class="m" id="fcM"></div></div>
+      <div class="pics" id="fcF"></div>
     </button>
     <button class="card" id="goObs" type="button">
       <div class="hd"><b>觀測</b><span>›</span></div>
-      <div class="big"><svg id="obIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div><div class="t" id="obT">—</div><div class="m" id="obM"></div></div></div>
-      <div class="ft" id="obF"></div>
+      <div class="big"><svg id="obIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div class="t" id="obT">—</div><div class="m" id="obM"></div></div>
+      <div class="pics" id="obF" hidden></div>
     </button>
     <a class="card" id="goLab" href="lab" data-go="lab">
       <div class="hd"><b>研究</b><span>›</span></div>
@@ -641,8 +657,8 @@ body::before{display:none}
     <div class="card"><p>天氣資料來自中央氣象署的<a href="https://opendata.cwa.gov.tw/">氣象資料開放平臺</a>，每 10 分鐘的陣風取自氣象署的 <a href="https://qpeplus.cwa.gov.tw/pub">QPEplus</a> 網站，衛星雲圖另外使用美國 NOAA 公開的資料。圖表都由本站整理、換算後重新繪製，不是原始資料。</p></div>
     <h2>預報</h2>
     <div class="card"><ul>
-        <li><b>鄉鎮三天與一週預報</b><span>F-D0047-001 到 -087</span><p>三天的每 3 小時一段，用在入口和預報頁；一週的每 12 小時一段，用在預報頁的地圖和研究頁。</p></li>
-        <li><b>縣市一週預報</b><span>F-D0047-091</span><p>用在入口和預報頁的天氣概況。</p></li>
+        <li><b>鄉鎮三天與一週預報</b><span>F-D0047-001 到 -087</span><p>三天的每 3 小時一段，用在入口和預報頁；一週的每 12 小時一段，用在入口頁的四天預報、預報頁的地圖和研究頁。</p></li>
+        <li><b>縣市一週預報</b><span>F-D0047-091</span><p>用在預報頁的天氣概況，沒選鄉鎮時也用在入口頁的四天預報。</p></li>
         <li><b>縣市今明 36 小時預報</b><span>F-C0032-001</span><p>一週預報沒有降雨機率時，用來補上。</p></li>
         <li><b>日出日沒</b><span>A-B0062-001</span><p>用在觀測頁。</p></li>
       </ul></div>
@@ -776,7 +792,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const DIRS = ['北','東北','東','東南','南','西南','西','西北'];
 const wdTxt = (deg, ms) => ms == null ? '' : ms < 0.3 ? '靜風' : (deg == null ? '' : DIRS[Math.round(deg/45)%8]) + '風';
-const bft = ms => { const b = [0.3,1.6,3.4,5.5,8.0,10.8,13.9,17.2,20.8]; let i = 0; while (i < b.length && ms >= b[i]) i++; return i; };
+/* Beaufort level of a speed in m/s, 0 to 17 as CWA counts */
+const bft = ms => { const b = [0.3,1.6,3.4,5.5,8.0,10.8,13.9,17.2,20.8,24.5,28.5,32.7,37.0,41.5,46.2,51.0,56.1]; let i = 0; while (i < b.length && ms >= b[i]) i++; return i; };
 const fx = v => v == null ? '—' : (Math.round(v*10)/10).toFixed(1);
 /* A township's name without 鄉/鎮/市/區; names such as 東區 stay whole */
 const townShort = n => n.length > 2 ? n.replace(/[鄉鎮市區]$/, '') : n;
@@ -1031,7 +1048,7 @@ async function goTo(at){
   if (seq !== pickSeq) return;             // another place was picked meanwhile
   if (!place) return say('你的位置不在台灣附近，請用選單選縣市');
   const name = place.c + (place.n || ''), where = place.km < 1 ? name : `最近的是${name}（約 ${kmTxt(place.km)} 公里）`;
-  await choose(place.c, place.n, `定位 · ${where}，` + (sta ? `現況用最近的測站（約 ${kmTxt(sta.km)} 公里）` : NOSTA), null, { me: { at }, sta });
+  await choose(place.c, place.n, `定位 · ${where}，` + (sta ? `距最近測站約 ${kmTxt(sta.km)} 公里` : NOSTA), null, { me: { at }, sta });
 }
 const LAST = '先顯示上次選的地點';
 const NOSTA = '最近的測站暫時抓不到，現況先用這一區的代表測站';
@@ -1042,7 +1059,7 @@ function dropFailed(){
   const R = RAIN.get(st.c);
   if (R && R.err) RAIN.delete(st.c); else if (R && R.mapErr) R.full = false;
   for (const M of [MAP, STN]) if (M.has(st.c) && M.get(st.c).err) M.delete(st.c);
-  for (const [id, s] of SER) if (s.err) SER.delete(id);
+  for (const M of [SER, PRS]) for (const [k, s] of M) if (s.err) M.delete(k);
 }
 
 /* ---------- Refresh ---------- */
@@ -1050,7 +1067,7 @@ function dropFailed(){
 const isOld = () => OV && oldData(loadedAt, 5) && Date.now() - askedAt > 30e3;
 /* Drops what was loaded before and asks for the overview; the rest follows where it is shown */
 function renew(){
-  for (const M of [TOWN, MAP, RAIN, STN, SER]) M.clear();
+  for (const M of [TOWN, MAP, RAIN, STN, SER, PRS]) M.clear();
   return (ovReady = loadOverview());
 }
 async function refresh(){
@@ -1565,6 +1582,14 @@ async function loadSeries(id){
   SER.set(id, s);
   try { s.d = await api(`/api/history?station=${encodeURIComponent(id)}`); } catch(e) { s.err = `歷史觀測暫時抓不到：${e.message}`; }
 }
+const PRS = new Map();       // county -> { d: /api/pressure, err }
+/* Pressure of the last 24 hours, for the entry card. Asked for by county, so the station nearest to me is not told. */
+async function loadPressures(c){
+  if (PRS.has(c)) return;
+  const s = { d: null, err: false };
+  PRS.set(c, s);
+  try { s.d = await api(`/api/pressure?county=${encodeURIComponent(c)}`); } catch(e) { s.err = true; }      // the card then has the figure without the curve
+}
 const stationsOf = c => { const m = STN.get(c); return m && m.d ? m.d.stations : []; };
 /* The stations to choose from: the county's, and the one nearest to me when it lies in another county */
 const stationsHere = () => { const L = stationsOf(st.c); return L.length && mySta && mySta.c !== st.c ? [...L, mySta] : L; };
@@ -1697,7 +1722,7 @@ function obsRows(o){
     ['風勢', o && o.ws != null && `${wdTxt(o.wd, o.ws)} ${o.ws} m/s`],
     ['最大陣風', o && o.gust && wtxt(o.gust)],
     ['最大十分鐘平均風', o && o.m10 && wtxt(o.m10)],
-    ['氣壓', o && o.p != null && `${o.p} hPa`],
+    ['氣壓', o && o.p != null && `${o.p} hPa${at(o.pT)}`],
     ['紫外線指數', o && o.uv != null && `${o.uv}`],
     ['能見度', o && o.vis && `${esc(o.vis)} 公里`],
     ['今日日照', o && o.sun != null && `${o.sun} 小時`],
@@ -2046,6 +2071,79 @@ $('warnHome').addEventListener('click', e => {
   warnShown = warnBoxes();
 });
 
+/* ---------- The small pictures on the forecast card: four days ---------- */
+/* Each day runs from 06:00 to 06:00, as on the research page. What is left of the first one in the evening is 今晚, and 凌晨 past midnight.
+   The weather is that of the daytime; the temperatures and the highest chance of rain are of day and night. Null where CWA gives none. */
+function nextDays(P){
+  const D = new Map();
+  for (const p of P) {
+    if (Date.parse(p.e) <= Date.now()) continue;
+    const k = dkey(new Date(Date.parse(p.s) - 6*36e5).toISOString());
+    if (!D.has(k)) D.set(k, []);
+    D.get(k).push(p);
+  }
+  return [...D].slice(0, 4).map(([k, L]) => {
+    const day = L.find(p => !isNight(p.s)), f = day || L[0], all = key => L.map(p => p[key]).filter(v => v != null), most = (fn, v) => (v.length ? fn(...v) : null), t = [...all('lo'), ...all('hi')];
+    return { name: day ? dayName(day.s) : dkey(nowIso()) > k ? '凌晨' : '今晚', wx: f.wx, night: !day, lo: most(Math.min, t), hi: most(Math.max, t), pop: most(Math.max, all('pop')) };
+  });
+}
+/* The days of the township, or of the county when none is chosen. The township's come with the forecasts for the map of the county; until then only the names stand there. */
+let daysOf = '';             // the place whose days are drawn
+function drawDays(){
+  const c = st.c, C = OV.counties[c], m = MAP.get(c), box = $('fcF');
+  const own = st.town ? m && mapTown(m, st.town)?.periods : C.periods.map(p => ({ ...p, pop: p.pop ?? (C.p36 || []).find(x => x.s === p.s)?.pop }));
+  const failed = st.town && !own && m && (m.fc || m.err), place = `${c}|${st.town}`;
+  if (st.view === 'home' && st.town && !m) loadMap(c).then(() => render());
+  if (!own && !failed && daysOf === place) return;      // while they are loaded anew, the ones of before stay
+  daysOf = own ? place : '';
+  box.className = failed ? 'ft' : 'pics';
+  if (failed) box.textContent = '這一區未來幾天的預報暫時抓不到';
+  else box.innerHTML = dayPics(nextDays(own || C.periods), !own);
+}
+function dayPics(D, wait){
+  const t = D.filter(d => d.lo != null), lo = Math.min(...t.map(d => d.lo)), hi = Math.max(...t.map(d => d.hi)), span = Math.max(hi - lo, 6), top = (lo + hi + span) / 2, y = v => 8 + (top - v) / span * 46;      // one scale for all, at least 6 degrees
+  return D.map((d, i) => {
+    const has = !wait && d.lo != null, S = has ? [d.hi, ...CSTOPS.map(s => s[0]).filter(v => v > d.lo && v < d.hi).reverse(), d.lo] : [];
+    const capsule = '<rect x="51" y="3" width="10" height="56" rx="5" fill="var(--well)"/>' + (has ? `<linearGradient id="day${i}" x1="0" x2="0" y1="0" y2="1">${S.map(v => `<stop offset="${((d.hi - v) / (d.hi - d.lo || 1)).toFixed(3)}" stop-color="${rgb(ramp(CSTOPS, v))}"/>`).join('')}</linearGradient><rect x="51" y="${(y(d.hi) - 5).toFixed(1)}" width="10" height="${(y(d.lo) - y(d.hi) + 10).toFixed(1)}" rx="5" fill="url(#day${i})"/>` : '');
+    const temp = !has ? '-' : d.lo === d.hi ? `${d.lo}°` : d.lo < 0 ? `${d.lo} 到 ${d.hi}°` : `${d.lo}–${d.hi}°`;
+    const drop = `<path d="${DROP}" fill="var(--well)"/>` + (d.pop > 0 ? `<clipPath id="wet${i}"><path d="${DROP}"/></clipPath><rect clip-path="url(#wet${i})" x="8" y="${(49 - .46*d.pop).toFixed(1)}" width="36" height="50" fill="var(--cool)"/>` : '') + `<path d="${DROP}" stroke="var(--soft)" stroke-width="2.6"/>`;
+    return `<div><small>${d.name}</small><svg viewBox="0 0 68 62" fill="none" aria-hidden="true">${wait ? '' : `<g transform="translate(3 10) scale(.6)">${icon(d.wx, d.night)}</g>`}${capsule}</svg>`
+      + (wait ? '<b>&nbsp;</b><small>&nbsp;</small></div>' : `<b${has ? '' : ' class="na"'}>${temp}</b><small><svg viewBox="8 1 36 50" fill="none" role="img" aria-label="降雨機率">${drop}</svg>${d.pop == null ? '-' : d.pop + '%'}</small></div>`);
+  }).join('');
+}
+
+/* ---------- The small pictures on the observation card: humidity, wind, rain and pressure of one station ---------- */
+/* Rain is blue only, fuller and deeper with each class of CWA's rain map; red there reads as blood. Any rain at all shows. */
+const DROP = 'M26 3C34 15 42 23 42 33A16 16 0 0 1 10 33C10 23 18 15 26 3Z', DROPS = [[142,208,255],[30,92,220]];
+function rainDrop(mm){
+  const k = mm > 0 ? Math.max(rainStep([mm]), 1) / RSTEPS.length : 0;
+  return `<path d="${DROP}" fill="var(--well)"/>` + (k ? `<clipPath id="drop"><path d="${DROP}"/></clipPath><rect clip-path="url(#drop)" x="8" y="${(49 - 46*k).toFixed(1)}" width="36" height="50" fill="${rgb(mix(...DROPS, k))}"/>` : '') + `<path d="${DROP}" fill="none" stroke="var(--soft)" stroke-width="1.5"/>`;
+}
+/* The last 24 hours up to the newest reading. The scale spans at least 8 hPa, so that a small change looks small; it has no fixed ends, because a station's pressure depends on its height.
+   An hour without a reading leaves a gap. Without a curve: a dashed line. */
+function airCurve(o){
+  const c = PRS.get(o.county || st.c), v = c && c.d && c.d.stations[o.id], t1 = Date.parse(o.pT || o.time);
+  const P = (v || []).map((p, i) => [Date.parse(c.d.from) + i*36e5, p]).filter(([t, p]) => p != null && t < t1 && t >= t1 - 864e5);
+  if (o.p != null) P.push([t1, o.p]);
+  if (P.length < 2) return '<path d="M4 26H64" stroke="var(--soft)" stroke-width="1.5" stroke-dasharray="2 4" opacity=".6"/>';
+  const ps = P.map(p => p[1]), lo = Math.min(...ps), hi = Math.max(...ps), span = Math.max(hi - lo, 8), top = (lo + hi + span) / 2;
+  const at = ([t, p]) => `${(64 - (t1 - t) / 864e5 * 60).toFixed(1)} ${(5 + (top - p) / span * 42).toFixed(1)}`, x = s => at(s).split(' ')[0];
+  const runs = []; P.forEach((p, i) => { if (!i || p[0] - P[i-1][0] > 36e5) runs.push([]); runs[runs.length - 1].push(p); });
+  return runs.map(r => { const d = `M${r.map(at).join('L')}`; return `<path d="${d}V52H${x(r[0])}Z" fill="var(--air)" opacity=".18"/><path d="${d}" fill="none" stroke="var(--air)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`; }).join('')
+    + `<circle cx="64" cy="${at(P[P.length - 1]).split(' ')[1]}" r="3" fill="var(--ink)"/>`;
+}
+function drawPics(o){
+  const has = v => v != null, calm = has(o.ws) && o.ws < .3, c = o.county || st.c;
+  const pic = (name, w, svg, v) => `<div><small>${name}</small><svg viewBox="0 0 ${w} 52" fill="none" aria-hidden="true">${svg}</svg><b${v ? '' : ' class="na"'}>${v || '-'}</b></div>`;
+  const tick = a => `<path d="M26 2.5v${a % 90 ? 3 : 5}" transform="rotate(${a} 26 26)" stroke="var(--soft)" stroke-width="${a ? 1 : 2}"${a ? ' opacity=".6"' : ''}/>`;
+  $('obF').innerHTML =
+    pic('溼度', 52, `<circle cx="26" cy="26" r="22" stroke="var(--well)" stroke-width="7"/>` + (o.rh > 0 ? `<circle cx="26" cy="26" r="22" pathLength="100" stroke="var(--cool)" stroke-width="7" stroke-dasharray="${Math.min(o.rh, 100)} 100" transform="rotate(-90 26 26)"/>` : '') + `<path transform="translate(14.3 14.1) scale(.45)" d="${DROP}" stroke="var(--soft)" stroke-width="3.3"/>`, has(o.rh) && `${o.rh}<i>%</i>`)
+    + pic('風', 52, `<circle cx="26" cy="26" r="23.5" fill="var(--well)" stroke="var(--ctl-line)"/>${[0,45,90,135,180,225,270,315].map(tick).join('')}` + (has(o.ws) ? `<g transform="translate(26 26)">${windMark(bft(o.ws), calm || o.wd == null ? null : (o.wd + 180) % 360, 1.35, true)}</g>` : ''), has(o.ws) && (calm ? '靜風' : `${wdTxt(o.wd, o.ws)} ${bft(o.ws)} 級`))
+    + pic('今日雨量', 52, rainDrop(o.rain), has(o.rain) && `${fx(o.rain)}<i> mm</i>`)
+    + pic('氣壓' + (o.pT ? ` ${hm(o.pT)}` : ''), 68, airCurve(o), has(o.p) && `${fx(o.p)}<i> hPa</i>`);
+  if (st.view === 'home' && has(o.p) && !PRS.has(c)) loadPressures(c).then(() => { const now = mainObs(); if (now && (now.county || st.c) === c) drawPics(now); });
+}
+
 function render(){
   const page = PAGES[st.view];
   $('vMain').hidden = !!page;
@@ -2078,23 +2176,24 @@ function render(){
   $('goObs').disabled = $('nBox').hidden = !!OV.saved; $('pObs').classList.toggle('gone', !!OV.saved);
 
   /* Entry cards */
+  const words = (...parts) => `<div>${parts.filter(Boolean).map((x, i) => `<span>${i ? '<i> · </i>' : ''}${esc(x)}</span>`).join('')}</div>`;
   if (s0) {
     $('fcIcon').innerHTML = icon(s0.wx, isNight(s0.s));
     $('fcT').textContent = `${nv(s0.t)}°C`;
-    $('fcM').textContent = `${dayName(s0.s)} ${String(hr(s0.s)).padStart(2,'0')}–${String(hr(s0.e)||24).padStart(2,'0')}時 ${s0.wx || ''} · 降雨 ${nv(s0.pop,'%')}`;
-    $('fcF').textContent = `未來每三小時 · ${st.c}天氣概況 · 各行政區地圖` + (p0.s ? ` · ${periodName(p0)} ${nv(p0.lo)}–${nv(p0.hi)}°C` : '');
+    $('fcM').innerHTML = words(`${dayName(s0.s)} ${String(hr(s0.s)).padStart(2,'0')}–${String(hr(s0.e)||24).padStart(2,'0')}時`, s0.wx, `降雨 ${nv(s0.pop,'%')}`);
   } else {
     $('fcIcon').innerHTML = icon(p0.wx, p0.s && isNight(p0.s));
     $('fcT').textContent = `${nv(p0.lo)}–${nv(p0.hi)}°C`;
-    $('fcM').textContent = p0.s ? `${periodName(p0)} ${p0.wx || ''} · 降雨 ${nv(p0.pop ?? p36[0]?.pop,'%')}` : '';
-    $('fcF').textContent = `${st.c}天氣概況 · 一週 · 各行政區地圖` + (st.town && !t ? ' · 鄉鎮預報載入中…' : '');
+    $('fcM').innerHTML = words(...(p0.s ? [periodName(p0), p0.wx, `降雨 ${nv(p0.pop ?? p36[0]?.pop,'%')}`] : []), st.town && !t && '鄉鎮預報載入中…');
   }
+  drawDays();
   if (o) {
     $('obIcon').innerHTML = icon(o.wx, isNight(o.time||nowIso()));
     $('obT').textContent = `${fx(o.t)}°C`;
-    $('obM').textContent = `${hm(o.time)} ${o.st}測站${o.wx ? ' · ' + o.wx : ''}`;
-    $('obF').textContent = `相對溼度 ${nv(o.rh,'%')} · ${wdTxt(o.wd,o.ws)} ${o.ws == null ? '' : bft(o.ws) + ' 級'} · 今日雨量 ${fx(o.rain)} mm`;
-  } else { $('obIcon').innerHTML = ''; $('obT').textContent = '—'; $('obM').textContent = OV.saved ? '連上網路才會顯示' : '目前沒有觀測資料'; $('obF').textContent = ''; }
+    $('obM').innerHTML = words(`${o.st}測站 ${hm(o.time)}`, o.wx);
+    drawPics(o);
+  } else { $('obIcon').innerHTML = ''; $('obT').textContent = '—'; $('obM').textContent = OV.saved ? '連上網路才會顯示' : '目前沒有觀測資料'; $('obF').innerHTML = ''; }
+  $('obF').hidden = !o;
 
   /* Tabs */
   $('tabFc').classList.toggle('on', st.tab==='fc'); $('tabObs').classList.toggle('on', st.tab==='obs');
