@@ -9,12 +9,12 @@ function section(n, size, fields) {
   return out;
 }
 
-/** The rain from hour `from` to hour `to` after the run started; the values are packed as sections 5 and 7 */
-function message({ run, from = 0, to, grid, packing, values }) {
+/** The rain from hour `from` to hour `to` after the run started, or what `product` (section 4) says; the values are packed as sections 5 and 7 */
+function message({ run, from = 0, to, grid, packing, values, product = section(4, 58, { 7: [2, 8], 9: [1, 1], 10: [1, 8], 18: [4, from], 41: [1, 1], 46: [1, 1], 48: [1, 1], 49: [4, to - from] }) }) {
   const d = new Date(run), parts = [
     section(1, 21, { 12: [2, d.getUTCFullYear()], 14: [1, d.getUTCMonth() + 1], 15: [1, d.getUTCDate()], 16: [1, d.getUTCHours()] }),
     grid,
-    section(4, 58, { 7: [2, 8], 9: [1, 1], 10: [1, 8], 18: [4, from], 41: [1, 1], 46: [1, 1], 48: [1, 1], 49: [4, to - from] }),
+    product,
     packing,
     section(6, 6, { 5: [1, 255] }),
     section(7, 5 + values.length, {}),
@@ -27,14 +27,17 @@ function message({ run, from = 0, to, grid, packing, values }) {
   return out;
 }
 
-/** Regional model: value(x, y) in mm, y from the south. grid and packing: fields to change. */
-export function region({ run, hour, value, grid = {}, packing = {}, from = 0 }) {
+/** Regional model: value(x, y) in mm, y from the south. grid and packing: fields to change. least: packed as 0, so that lower values cannot be told */
+export function region({ run, hour, value, grid = {}, packing = {}, from = 0, least = 0, product }) {
   const { nx, ny } = REGION, values = new Uint8Array(nx * ny * 3);
-  for (let y = 0, i = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const v = Math.round(value(x, y) * 1000); values[i++] = v >> 16; values[i++] = v >> 8; values[i++] = v; }
-  return message({ run, from, to: hour, values,
+  for (let y = 0, i = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const v = Math.round((value(x, y) - least) * 1000); values[i++] = v >> 16; values[i++] = v >> 8; values[i++] = v; }
+  return message({ run, from, to: hour, values, product,
     grid: section(3, 81, { 12: [2, 30], 30: [4, nx], 34: [4, ny], 38: [4, 14022240], 42: [4, 105250000], 47: [4, 10e6], 51: [4, 120e6], 55: [4, 3e6], 59: [4, 3e6], 64: [1, 64], 65: [4, 10e6], 69: [4, 40e6], ...grid }),
-    packing: section(5, 21, { 5: [4, nx * ny], 17: [2, 3], 19: [1, 24], ...packing }) });
+    packing: section(5, 21, { 5: [4, nx * ny], 11: ["f", least * 1000], 17: [2, 3], 19: [1, 24], ...packing }) });
 }
+
+/** Regional model: a part of the wind 10 m above the ground in m/s, 0: towards the east, 1: towards the north. field: fields of its description to change. */
+export const wind = ({ hour, part, field = {}, ...more }) => region({ ...more, hour, least: -60, product: section(4, 34, { 9: [1, 2], 10: [1, 2 + part], 17: [1, 1], 18: [4, hour], 22: [1, 103], 24: [4, 10], 28: [1, 255], ...field }) });
 
 /** Global model: value(x, y) in mm, y from the north, packed in groups of one row as differences of the first or second order */
 export function globe({ run, hour, value, order = 2, packing = {}, from = 0 }) {

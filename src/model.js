@@ -7,6 +7,8 @@
  * Each file holds one forecast hour as GRIB2 messages, 180 or 60 MB in all, so only the bytes around the total rain since
  * the start of the run are asked for. The rain of a period is the difference between the totals at its two ends.
  *
+ * The regional model's wind is read for src/winds.js in the same way.
+ *
  * Only what these files use of GRIB2 is read. Anything else is an error, never a guess.
  */
 const HOUR_MS = 3600000;
@@ -23,7 +25,10 @@ export const MODELS = {
 };
 // The total rain is the 62nd message; the 61 before it have the same size in every file
 const REGION_START = 142629590, REGION_NX = 1158, REGION_NY = 673, REGION_HEAD = 300; // HEAD: more than the bytes before the values
-MODELS.region.range = `bytes=${REGION_START}-${REGION_START + REGION_HEAD + (240 + 188) * REGION_NX * 3}`;
+const regionRange = (start) => `bytes=${start}-${start + REGION_HEAD + (240 + 188) * REGION_NX * 3}`;
+MODELS.region.range = regionRange(REGION_START);
+/** The bytes around the wind 10 m above the ground in every file after hour 0: its part towards the east (67th message), then towards the north (68th) */
+export const WIND_RANGES = [154320564, 156658754].map(regionRange);
 // The total rain started 0.8 to 1.4 MB before the end of the file on 2026-12-26
 MODELS.globe.range = "bytes=-2000000";
 
@@ -42,6 +47,13 @@ export function periodsOf(totals) {
     // The totals are rounded, so a dry period can come out just below 0
     return { s: t.run + from.hour * HOUR_MS, e: t.run + t.hour * HOUR_MS, mm: t.mm.map((x, n) => Math.max(x - from.mm[n], 0)) };
   });
+}
+
+/** When a run started (ms), from the description that comes with each of its files */
+export function startOf(about) {
+  const t = /^(\d{4})(\d\d)(\d\d)(\d\d)00$/.exec(about.cwaopendata.dataset.datasetInfo.InitialTime);
+  if (!t) throw new Error("unexpected start of the model run");
+  return Date.UTC(t[1], t[2] - 1, t[3], t[4]);
 }
 
 /** Place on the regional model's grid: Lambert conformal, true at 10 and 40 N, upright at 120 E, 3 km steps from its corner at 14.02224 N 105.25 E */
@@ -74,37 +86,58 @@ function sections(view, p) {
 /** Total precipitation (0-1-8) at the surface over a time range that starts with the run */
 const isTotal = (view, p) => view.getUint16(p + 7) === 8 && view.getUint8(p + 9) === 1 && view.getUint8(p + 10) === 8 && view.getUint32(p + 18) === 0;
 
+/** A part of the wind (0-2-2 towards the east, 0-2-3 towards the north) at a time in hours, 10 m above the ground */
+const isWind = (view, p, part) => view.getUint16(p + 7) === 0 && view.getUint8(p + 9) === 2 && view.getUint8(p + 10) === 2 + part && view.getUint8(p + 17) === 1
+  && view.getUint8(p + 22) === 103 && view.getUint8(p + 23) === 0 && view.getUint32(p + 24) === 10;
+
+const runOf = (view, s) => { const p = s[1] + 12; return Date.UTC(view.getUint16(p), view.getUint8(p + 2) - 1, view.getUint8(p + 3), view.getUint8(p + 4), view.getUint8(p + 5)); };
+
 function times(view, s) {
-  const p = s[1] + 12, q = s[4];
-  const run = Date.UTC(view.getUint16(p), view.getUint8(p + 2) - 1, view.getUint8(p + 3), view.getUint8(p + 4), view.getUint8(p + 5));
+  const q = s[4], run = runOf(view, s);
   // One range, accumulated, in hours
   if (view.getUint8(q + 41) !== 1 || view.getUint8(q + 46) !== 1 || view.getUint8(q + 48) !== 1) throw new Error("unexpected time range in the model file");
   return { run, hour: view.getUint32(q + 49) };
 }
 
-/** What turns a packed number into mm */
+/** What turns a packed number into a value */
 function scaling(view, d) {
   const base = view.getFloat32(d + 11), two = 2 ** signed(view.getUint16(d + 15)), ten = 10 ** signed(view.getUint16(d + 17));
   return (v) => (base + v * two) / ten;
 }
 
-/** Regional model: 3-byte numbers from south to north */
+/** Regional model: the total rain */
 export function readRegion(bytes) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const s = word(view, 0, "GRIB") && bytes[6] === 0 && bytes[7] === 2 ? sections(view, 0) : null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), s = regionSections(bytes, view);
   if (!s || !isTotal(view, s[4])) throw new Error("the total rain has moved within the regional model's file");
+  const mm = regionField(bytes, view, s);
+  return { ...times(view, s), mm };
+}
+
+/** Regional model: one part of the wind in m/s, 0: towards the east, 1: towards the north -> { run, hour, v }, on the same part of the grid as the rain */
+export function readRegionWind(bytes, part) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), s = regionSections(bytes, view);
+  if (!s || !isWind(view, s[4], part)) throw new Error("the wind has moved within the regional model's file");
+  if (view.getUint8(s[3] + 46) & 8) throw new Error("the regional model's wind follows its grid instead of east and north");
+  const v = regionField(bytes, view, s);
+  return { run: runOf(view, s), hour: view.getUint32(s[4] + 18), v };
+}
+
+const regionSections = (bytes, view) => (word(view, 0, "GRIB") && bytes[6] === 0 && bytes[7] === 2 ? sections(view, 0) : null);
+
+/** The values of a message of the regional model where MODELS.region covers it: 3-byte numbers from south to north */
+function regionField(bytes, view, s) {
   const g = s[3], d = s[5], u32 = (p) => view.getUint32(p);
   // Section 3 template 30, with the numbers that lambert() is written for, and rows from south to north
   const grid = view.getUint16(g + 12) === 30 && u32(g + 30) === REGION_NX && u32(g + 34) === REGION_NY && u32(g + 38) === 14022240 && u32(g + 42) === 105250000
     && u32(g + 51) === 120e6 && u32(g + 55) === 3e6 && u32(g + 59) === 3e6 && view.getUint8(g + 64) === 64 && u32(g + 65) === 10e6 && u32(g + 69) === 40e6;
   if (!grid || view.getUint16(d + 9) !== 0 || view.getUint8(d + 19) !== 24) throw new Error("unexpected grid or packing in the regional model's file");
-  const { x0, y0, nx, ny } = MODELS.region, mm = new Float32Array(nx * ny), toMm = scaling(view, d), at = s[7] + 5;
+  const { x0, y0, nx, ny } = MODELS.region, out = new Float32Array(nx * ny), value = scaling(view, d), at = s[7] + 5;
   if (at + ((y0 + ny - 1) * REGION_NX + x0 + nx) * 3 > bytes.length) throw new Error("incomplete regional model file");
   for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
     const p = at + ((y0 + y) * REGION_NX + x0 + x) * 3;
-    mm[y * nx + x] = toMm((bytes[p] << 16) | (bytes[p + 1] << 8) | bytes[p + 2]);
+    out[y * nx + x] = value((bytes[p] << 16) | (bytes[p + 1] << 8) | bytes[p + 2]);
   }
-  return { ...times(view, s), mm };
+  return out;
 }
 
 /** Global model: the end of a file, where the total rain is one of the last messages; the one before it is the rain of the last 6 hours alone */

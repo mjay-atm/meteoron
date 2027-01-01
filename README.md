@@ -50,6 +50,7 @@
 | `/api/history?station=467050` | 一個測站最近 31 天的逐時觀測，`gs`、`gd`、`ga` 是整點前一小時的最大陣風、風向和早幾分鐘發生；`g10` 是最近約一天每 10 分鐘的陣風，沒有的測站是 `null`（頁面用） |
 | `/api/pressure?county=桃園市` | 縣市內每個測站最近 24 小時的逐時氣壓，從 `from` 起每小時一個值，沒有存到的是 `null`（入口頁用） |
 | `/api/gust-log` | 每 10 分鐘陣風檔案的請求紀錄，格式見 `src/gust-log.js`（`/gust-log` 用） |
+| `/api/winds` | 存下來的風預報清單；加上 `?towns=<id>&kind=3h`（或 `12h`）是某一次鄉鎮預報，`?model=<id>` 是某一次模式預報，格式見 `src/winds.js`（頁面不用，直接打開網址就能看） |
 | `/mcp/<MCP_SECRET>` | Claude 連接器 |
 
 連接器提供的工具：`township_forecast`（鄉鎮預報）、`county_forecast_36h`（縣市今明 36 小時）、`current_observation`（即時觀測）、`weather_warnings`（警特報）、`cwa_raw_query`（任意資料代碼）。
@@ -75,7 +76,8 @@ src/echo.js         讀取雷達回波網格，壓成文字
 src/clouds.js       讀取 NOAA（HDF5）和氣象署（HDF4）衛星檔案的亮溫，切出頁面要的範圍
 src/truecolour.js   讀取 NOAA 衛星檔案的可見光和紅外光，算出真實色雲圖
 src/shared.js       rain.js 和 pictures.js 共用的程式
-src/model.js        讀取數值模式檔案（GRIB2）裡的雨量
+src/model.js        讀取數值模式檔案（GRIB2）裡的雨量和風
+src/winds.js        保存氣象署的風預報，之後和觀測比對（Durable Object）
 src/rain-points.js  各鄉鎮的取樣點，由 scripts/build-rain-points.mjs 產生
 src/contours.js     把網格變成各級雨量的輪廓（雨量分布用）
 src/mcp.js          Claude 連接器（MCP）
@@ -137,6 +139,17 @@ Cloudflare 的畫面偶爾改版，按鈕名稱可能略有不同。用 Safari �
 - **每小時雨量**：用測站的「過去 1 小時雨量」；沒有這項的測站，用它自己的當日累積雨量相減，前一小時缺資料時留空。
 
 資料存在一個 Durable Object 的 SQLite 裡，保留 400 天，每 10 分鐘的陣風保留 31 天。綁定、建立和排程都寫在 `wrangler.toml`，部署時自動完成，不用在 Cloudflare 另外設定。以約 900 個測站計，每天約寫入 5 萬 5 千筆，在免費方案的 10 萬筆以內；每 10 分鐘的陣風把全部測站寫成一筆，因此一天只有約 150 筆，請求紀錄幾百筆。
+
+### 風預報的存檔
+
+為了知道哪一種預報的風最接近實測，特別是 3、4、5 級，要拿過去的預報和觀測比對。氣象署每次發布都會換掉舊檔，所以由 Worker 先存下來，頁面還不顯示這些資料：
+
+- **鄉鎮預報**：全臺 368 個鄉鎮市區的風速、蒲福風級和風向，照氣象署的寫法存，包括 3 天預報（逐 3 小時）和 1 週預報（逐 12 小時）。讀的是全臺一份的壓縮檔 F-D0047-093，每次發布讀一次，約 5 MB；沒有更新時只問一聲。
+- **3 公里區域模式**（M-A0064）：離地 10 公尺的風，每 6 小時算一次，從 6 到 84 小時每 6 小時一筆。存臺灣周圍整個範圍的網格，之後可以取測站最近的一格，也可以取鄉鎮裡最強的一格。每次約讀 42 MB，存 0.6 MB。
+- **ECMWF 的預報不存**：它的公開資料一直保留過去每一次預報，比對時直接讀。
+- **排程**：和觀測存檔同一個排程，等其他工作做完才開始，開啟頁面不會產生請求。模式的檔案每次排程讀 4 個，記憶體用得少。讀取失敗只記下來，不影響其他功能。
+
+資料存在第三個 Durable Object，保留 35 天，約 80 MB，過期自動刪除。觀測的平均風和陣風在[逐時觀測存檔](#逐時觀測存檔)裡，保留得更久。`wrangler.toml` 的 `KEEP_WINDS` 改成 `off` 就不再讀取，已存的到期後刪除。
 
 ### 測站天氣的推測
 
@@ -241,7 +254,7 @@ NOAA 的檔案放在美國東岸。從東亞讀一張要 3 到 15 秒，八成�
 
 資料 API 的網址是公開的，所以有三層保護：
 
-1. **來源檢查**：只接受從本站頁面或 `ALLOWED_ORIGINS` 列出的網址發出的請求（看 `Origin`、`Sec-Fetch-Site`、`Referer`）。其他網站不能直接嵌用。
+1. **來源檢查**：只接受從本站頁面或 `ALLOWED_ORIGINS` 列出的網址發出的請求（看 `Origin`、`Sec-Fetch-Site`、`Referer`）。其他網站不能直接嵌用。`/api/winds` 例外，任何人都能讀，裡面只有氣象署公開的預報。
 2. **次數限制**：每個 IP 每分鐘最多 60 次（`wrangler.toml` 的 `RATE_LIMIT_PER_MIN`），IPv6 以 /64 網段計算。
 3. **快取**：整理好的結果快取 5 分鐘，含有測站觀測的最多 1 分鐘（和測站觀測一起到期，不會一層一層累加）；鄉鎮清單和日出日沒快取 1 小時；抓取失敗也會記住 20 秒（本站自己的錯誤 3 秒）。只有存在的縣市、鄉鎮和測站會被查詢，所以每個 Worker 執行個體打到氣象署的次數有上限。
 
@@ -363,6 +376,7 @@ A weather page built on the Central Weather Administration (CWA) open data, serv
 | `/api/history?station=467050` | One station's hourly observations for the last 31 days; `gs`, `gd`, `ga` are the highest gust of the hour before, its direction and how many minutes earlier it blew; `g10` has the 10-minute gusts of about the last day, `null` for a station without them (for the page) |
 | `/api/pressure?county=桃園市` | Hourly pressure of the last 24 hours at every station in a county, one value per hour since `from`, `null` where none is saved (for the entry page) |
 | `/api/gust-log` | Log of the requests for 10-minute gusts, see `src/gust-log.js` (for `/gust-log`) |
+| `/api/winds` | List of the wind forecasts kept; with `?towns=<id>&kind=3h` (or `12h`) one township forecast, with `?model=<id>` one run of the model, see `src/winds.js` (for no page; can be opened by its address) |
 | `/mcp/<MCP_SECRET>` | Claude connector |
 
 Connector tools: `township_forecast`, `county_forecast_36h`, `current_observation`, `weather_warnings`, `cwa_raw_query` (any dataset ID).
@@ -388,7 +402,8 @@ src/echo.js         Reads the radar echo grid and packs it as text
 src/clouds.js       Reads the brightness temperatures in the satellite files of NOAA (HDF5) and CWA (HDF4) and cuts out the areas for the page
 src/truecolour.js   Reads the visible and infrared light in NOAA's satellite files and works out the true colour cloud picture
 src/shared.js       What rain.js and pictures.js share
-src/model.js        Reads the rain in the numerical models' files (GRIB2)
+src/model.js        Reads rain and wind from the numerical models' files (GRIB2)
+src/winds.js        Keeps the winds that CWA forecasts, to compare them with the observations (Durable Object)
 src/rain-points.js  Sample points of every township, built by scripts/build-rain-points.mjs
 src/contours.js     Turns a grid into outlines per rain class (for the distribution)
 src/mcp.js          Claude connector (MCP)
@@ -450,6 +465,17 @@ CWA's open data has 30 days of hourly history for staffed stations only and just
 - **Hourly rain**: the station's own past-hour rainfall. Stations without it use the rise of their own total for the day, left empty when the previous hour is missing.
 
 The data is in the SQLite storage of one Durable Object and is kept for 400 days, the 10-minute gusts for 31. The binding, its creation and the schedule are in `wrangler.toml` and take effect on deploy, with nothing to set up in Cloudflare. With about 900 stations it writes some 55,000 rows a day, within the free plan's 100,000; the 10-minute gusts of all stations share a row, so they take only some 150 a day, and the log of the requests a few hundred.
+
+### Archive of wind forecasts
+
+To find out which forecast comes closest to the measured wind, above all at Beaufort 3, 4 and 5, past forecasts have to be compared with observations. CWA replaces its files with every issue, so the Worker keeps them first. The page does not show them yet:
+
+- **Township forecast**: wind speed, Beaufort level and direction of all 368 townships in CWA's own words, from the 3-day forecast (every 3 hours) and the week forecast (every 12 hours). They are read from F-D0047-093, one archive for all of Taiwan of about 5 MB, once per issue; while there is no new one, CWA is only asked whether there is.
+- **3 km regional model** (M-A0064): wind 10 m above the ground, a run every 6 hours with a field every 6 hours from hour 6 to 84. The whole grid around Taiwan is kept, so that the cell nearest to a station can be taken later as well as the strongest one in a township. A run takes about 42 MB to read and 0.6 MB to keep.
+- **ECMWF's forecasts are not kept**: its open data archive still has every past run, which can be read when comparing.
+- **Schedule**: the cron trigger of the observation archive, after its other jobs; no visitor causes a request. Each run of the trigger reads 4 of the model's files, which takes little memory. A failure is only noted and does not affect anything else.
+
+The data is in a third Durable Object and kept for 35 days, about 80 MB; older data is deleted automatically. The average winds and gusts that were measured are in the [hourly observation archive](#hourly-observation-archive), which keeps them for longer. With `KEEP_WINDS` in `wrangler.toml` set to `off` nothing more is read, and what is kept is deleted once it is too old.
 
 ### Inferred station weather
 
@@ -554,7 +580,7 @@ NOAA's files are on the east coast of the United States. Read from East Asia, on
 
 The data API URL is public, so it has three layers of protection:
 
-1. **Origin check**: only requests from this site's page or origins in `ALLOWED_ORIGINS` are accepted (via `Origin`, `Sec-Fetch-Site`, `Referer`), so other sites cannot embed the API.
+1. **Origin check**: only requests from this site's page or origins in `ALLOWED_ORIGINS` are accepted (via `Origin`, `Sec-Fetch-Site`, `Referer`), so other sites cannot embed the API. `/api/winds` is the exception: anyone can read it, and it holds nothing but CWA's public forecasts.
 2. **Rate limit**: at most 60 requests per IP per minute (`RATE_LIMIT_PER_MIN` in `wrangler.toml`); IPv6 is counted per /64 network.
 3. **Cache**: parsed results are cached for 5 minutes, those with station observations for at most 1 minute (they expire together with the observations, so the waits do not add up), township lists and sunrise/sunset for 1 hour, and failed fetches for 20 seconds (3 seconds for an error of this site's own). Only existing counties, townships and stations are looked up, so each Worker instance has a ceiling on CWA traffic.
 

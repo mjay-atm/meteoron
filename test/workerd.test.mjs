@@ -2,14 +2,17 @@
 // the Durable Object bindings, their storage, the cron handler, the redirect of a history file, unpacking a rain map, handing on compressed bytes and how much memory it takes.
 // Skipped in Workers Builds, so a problem starting the runtime there cannot block a deploy; GitHub's test always runs it.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gunzipSync } from "node:zlib";
-import { about, globe, region } from "./grib.mjs";
+import { gunzipSync, inflateSync } from "node:zlib";
+import { about, globe, region, wind } from "./grib.mjs";
 import { TRUE_AREAS, bandsFor, tileRows } from "../src/truecolour.js";
 import { bucket, satellite } from "./satellite.mjs";
+import { townshipZip } from "./township-zip.mjs";
+import { WIND_RANGES } from "../src/model.js";
 
 const miniflare = process.env.WORKERS_CI ? null : await import("miniflare").catch(() => null);
 const HOUR = 3600e3;
@@ -29,6 +32,12 @@ function start(reply, more = {}, entry = null) {
     ...more,
   }));
 }
+
+/** With the object that keeps the winds of CWA's forecasts, and its switch on */
+const WINDS = {
+  bindings: { CWA_API_KEY: "FAKE", KEEP_WINDS: "on" },
+  durableObjects: { ARCHIVE: { className: "ObservationArchive", useSQLite: true }, RAIN: { className: "RainForecast", useSQLite: true }, WINDS: { className: "WindForecasts", useSQLite: true } },
+};
 
 /** The last time (ms) at which a scan can be whole and night meets day all over East Asia, so that its true colour picture needs every band */
 function lastDusk() {
@@ -256,6 +265,33 @@ test("workerd: after a visitor's look, and with the cron trigger every minute, t
   }
 });
 
+test("workerd: the cron trigger keeps the winds of new forecasts, and /api/winds hands them out", { skip: miniflare ? false : "miniflare is not available" }, async () => {
+  const run = Math.floor(Date.now() / (6 * HOUR)) * 6 * HOUR - 6 * HOUR, published = Math.floor(Date.now() / 1000) * 1000 - HOUR, archive = townshipZip({ issued: published - HOUR, speed: (i, k) => (k === 1 ? "&gt;= 11" : "7") }), asked = [];
+  const mf = start((url, Response, request) => {
+    const name = url.pathname.split("/").pop(), [, hour, type] = /^M-A0064-(\d{3})\.(\w+)$/.exec(name) || [];
+    if (name === "F-D0047-093.zip") {
+      asked.push(request.headers.get("If-None-Match"));
+      return asked.length > 1 ? new Response(null, { status: 304 }) : new Response(archive, { headers: { ETag: '"a"', "Last-Modified": new Date(published).toUTCString() } });
+    }
+    if (type === "json") return new Response(JSON.stringify(about(run)));
+    const part = WIND_RANGES.indexOf(request.headers.get("Range")); // the rain is asked for with another range, and fails here
+    return part < 0 ? new Response("", { status: 404 }) : new Response(wind({ run, hour: +hour, part, value: () => (part ? 4 : -3) }).slice(0, 1487173), { status: 206 });
+  }, WINDS);
+  try {
+    const worker = await mf.getWorker(), get = async (query) => { const res = await mf.dispatchFetch(`http://localhost/api/winds${query}`); assert.equal(res.status, 200, query); return res.json(); };
+    for (let k = 0; k < 2; k++) assert.equal((await worker.scheduled({ cron: "5-40/5 * * * *" })).outcome, "ok");
+    assert.deepEqual(asked, [null, '"a"']);
+    const list = await get("");
+    assert.deepEqual([list.failed, list.towns.map((t) => [t.kind, t.id, t.towns]), list.model.map((m) => [m.id, m.hours.length, m.strongest[7]])], [{ towns: null, model: null }, [["12h", published, 44], ["3h", published, 44]], [[run, 8, 5]]]);
+    const { counties } = await get(`?towns=${published}&kind=12h`), [town] = Object.values(counties[0].towns);
+    assert.deepEqual([counties.length, town.speed.slice(0, 8), town.level.slice(0, 7), town.direction.slice(0, 7)], [22, "7 >=11 7", "4 >=6 4", "東北風 偏北風"]);
+    const { nx, ny, wind: kept } = await get(`?model=${run}`), grid = inflateSync(Buffer.from(kept[48], "base64"));
+    assert.deepEqual([grid.length, grid.readInt16LE(0), grid.readInt16LE(2), grid.readInt16LE(2 * nx * ny)], [4 * nx * ny, -30, 0, 70]);
+  } finally {
+    await mf.dispose();
+  }
+});
+
 test("workerd: with everything asked for at once, the memory stays below the 128 MB that Cloudflare allows", { skip: miniflare ? false : "miniflare is not available" }, async (t) => {
   // Files of the same size as CWA's and NOAA's
   const now = Date.now(), run = Math.floor(now / (6 * HOUR)) * 6 * HOUR - 6 * HOUR, scan = Math.floor((now - 13 * 60e3) / 600e3) * 600e3, png = readFileSync(new URL("rain-map.png", import.meta.url));
@@ -272,8 +308,11 @@ test("workerd: with everything asked for at once, the memory stays below the 128
     if (id === "M-A0064") return region({ run, hour, value: () => hour }).subarray(0, 1487173);
     const m = globe({ run, hour, value: (x, y) => 2 * hour + ((x * 7 + y) % 5), order: 1 }), out = end.slice(); out.set(m, out.length - m.length); return out;
   };
-  const reply = (url, Response) => {
-    const name = url.pathname.split("/").pop(), [, id, hour, type] = /(M-A0064|M-A0060)-(\d{3})\.(\w+)$/.exec(name) || [];
+  const townships = townshipZip({ issued: run, towns: 17, filler: 22, change: (all) => { all["10000_72hr_EN.xml"] = randomBytes(3e6).toString("latin1"); } }); // 60 MB in an archive of 4, as CWA's
+  const reply = (url, Response, request) => {
+    const name = url.pathname.split("/").pop(), [, id, hour, type] = /(M-A0064|M-A0060)-(\d{3})\.(\w+)$/.exec(name) || [], part = WIND_RANGES.indexOf(request.headers.get("Range"));
+    if (name === "F-D0047-093.zip") return new Response(townships, { headers: { ETag: '"towns"', "Last-Modified": new Date(run).toUTCString() } });
+    if (part >= 0) return new Response(wind({ run, hour: +hour, part, value: (x, y) => ((x * 7 + y * 13) % 90) / 10 }).slice(0, 1487173), { status: 206 });
     if (url.host.startsWith("noaa")) { const body = noaa(url); return new Response(body, { status: body === null ? 404 : 200 }); }
     if (id) return new Response(type === "json" ? JSON.stringify(about(run)) : model(id, +hour), { status: type === "json" ? 200 : 206 });
     if (name.endsWith(".png")) return new Response(png, { headers: { ETag: '"map"', "Last-Modified": "Thu, 24 Dec 2026 03:42:40 GMT" } });
@@ -283,11 +322,13 @@ test("workerd: with everything asked for at once, the memory stays below the 128
   /**
    * The most memory while a new runtime answers what is asked for, looked at between the steps of the work, with the garbage that is not collected yet.
    * Collecting it before each look gives chance figures: a whole step can run between the two, and what it drops is counted.
+   * trigger: with a run of the cron trigger at the same time, in which the winds of new forecasts are kept.
    */
-  const measure = async (asks) => {
-    const mf = start(reply, { inspectorPort: 9340 });
+  const measure = async (asks, trigger) => {
+    const mf = start(reply, { inspectorPort: 9340, ...WINDS });
     try {
       await mf.ready;
+      const kept = trigger && (await mf.getWorker()).scheduled({ cron: "5-40/5 * * * *" }).catch(() => {}); // the archive has no observations to read here
       const { ask, close } = await inspect(9340), from = Date.now();
       let going = true, most = 0;
       const watch = (async () => {
@@ -298,10 +339,12 @@ test("workerd: with everything asked for at once, the memory stays below the 128
         }
       })();
       const got = await Promise.all(asks.map(async (path) => { const res = await mf.dispatchFetch(`http://localhost/api/${path}`, { headers: { "Sec-Fetch-Site": "same-origin" } }); await res.arrayBuffer(); return res.status; }));
+      await kept;
       const took = Date.now() - from;
       going = false; await watch; close();
       assert.deepEqual(got, asks.map(() => 200));
-      t.diagnostic(`${asks.length} requests: ${(most / 1e6).toFixed(0)} MB, ${(took / 1e3).toFixed(1)} s`);
+      if (trigger) { const list = await (await mf.dispatchFetch("http://localhost/api/winds")).json(); assert.deepEqual([list.towns.map((x) => x.towns), list.model[0].hours.length], [[374, 374], 4]); }
+      t.diagnostic(`${asks.length} requests${trigger ? " and the trigger" : ""}: ${(most / 1e6).toFixed(0)} MB, ${(took / 1e3).toFixed(1)} s`);
       return most;
     } finally {
       await mf.dispose();
@@ -309,9 +352,11 @@ test("workerd: with everything asked for at once, the memory stays below the 128
   };
   // Which steps meet and when garbage is collected is left to chance, so the middle one of three runs counts.
   // Single runs until 2026-12-31: some 55 to 110 MB. The code from before large files were read in turn (PR #26) took 113 to 192 MB, even without the true colour pictures.
-  const all = [];
-  for (let k = 0; k < 3; k++) all.push(await measure([...paths, ...colour]));
-  const middle = all.sort((a, b) => a - b)[1];
-  t.diagnostic(`middle one: ${(middle / 1e6).toFixed(0)} MB, limit 115 MB`);
-  assert.ok(middle > 10e6 && middle < 115e6, `${middle} bytes`);
+  for (const trigger of [false, true]) {
+    const all = [];
+    for (let k = 0; k < 3; k++) all.push(await measure([...paths, ...colour], trigger));
+    const middle = all.sort((a, b) => a - b)[1];
+    t.diagnostic(`middle one${trigger ? " with the trigger" : ""}: ${(middle / 1e6).toFixed(0)} MB, limit 115 MB`);
+    assert.ok(middle > 10e6 && middle < 115e6, `${middle} bytes`);
+  }
 });
