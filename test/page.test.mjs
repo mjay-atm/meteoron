@@ -503,9 +503,11 @@ test("entry page: the forecast card has the township's next four days, each from
   p.close();
 
   // A whole county has its own days, without a request; a failure is said
-  const county = await open("2027-01-01T09:00", { town: "" });
+  const week = WEEK.map(([s, e], i) => ({ s: at(s), e: at(e), lo: V[i][0], hi: V[i][1], pop: V[i][2], wx: V[i][3] }));      // fixed dates: the sample week begins at the real time of the run, and by day holds only three days
+  const overview = loadedNow(() => Date.parse(at("2027-01-01T09:00")))(new URL("/api/overview", base)).then((r) => r.json());
+  const county = await open("2027-01-01T09:00", { town: "", answer: (u) => (u.pathname === "/api/overview" ? overview.then((d) => Response.json({ ...d, counties: { ...d.counties, 桃園市: { ...d.counties["桃園市"], periods: week } } })) : undefined) });
   assert.equal(county.requests.filter((u) => u.includes("/api/towns")).length, 0);
-  assert.equal(fourDays(county).length, 4);
+  assert.deepEqual(fourDays(county), [["今天", "14–18°", "30%"], ...rest]);
   county.close();
   const failed = await open("2027-01-01T09:00", { answer: (u) => (u.pathname === "/api/towns" ? Response.json({ error: "x" }, { status: 502 }) : undefined) });
   assert.equal(failed.$("fcF").textContent, "這一區未來幾天的預報暫時抓不到");
