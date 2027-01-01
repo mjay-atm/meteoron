@@ -12,6 +12,7 @@
  *   /api/clouds       Cloud pictures of East Asia or Taiwan, infrared or true colour (for the research page)
  *   /api/stations     Current observations of every station in a county (for the page's map)
  *   /api/history      Saved hourly observations of one station (for the page)
+ *   /api/pressure     Saved pressure of the last 24 hours at every station in a county (for the entry page)
  *   /api/gust-log     What became of each request for 10-minute gusts (for /gust-log)
  *   /mcp/<MCP_SECRET> Claude's CWA-MCP connector (behaviour unchanged)
  *

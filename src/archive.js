@@ -9,6 +9,7 @@
  *  - import:  copies CWA's 30-day hourly history of staffed stations (C-B0024-001), one day at a time.
  *  - gusts:   run by the other cron trigger. Saves the 10-minute gusts of some 500 automatic stations (src/gusts.js).
  *  - history: returns one station's saved hours.
+ *  - pressure: returns the pressure of the last 24 hours at some stations.
  *  - gust-log: returns what became of each request for gusts (src/gust-log.js).
  *
  * A row holds one station's own readings for one hour. A missing value stays NULL: it is never
@@ -22,6 +23,7 @@ const HOUR_MS = 3600000;
 const TAIPEI_H = 8; // Taiwan is UTC+8 all year
 const RETENTION_H = 400 * 24; // older hours are deleted; keeps the archive far below the free storage limit
 const HISTORY_H = 31 * 24; // longest span returned
+const PRESSURE_H = 24; // hours of pressure returned for the entry page
 const IMPORT_DAYS = 30; // days CWA keeps in C-B0024-001
 const IMPORT_BATCH = 10; // days per request while catching up
 const IMPORT_SETTLED = 3; // a day this old is not asked for again, even if CWA had no data for it
@@ -212,6 +214,7 @@ export class ObservationArchive {
     if (request.method === "POST" && url.pathname === "/gusts") return Response.json(await this.collectGusts());
     if (url.pathname === "/gust-log") return Response.json(this.gustLog());
     if (url.pathname === "/history") return Response.json(this.history(url.searchParams.get("station") || ""));
+    if (url.pathname === "/pressure") return Response.json(this.pressure((url.searchParams.get("stations") || "").split(",").filter(Boolean)));
     return new Response("Not found", { status: 404 });
   }
 
@@ -470,6 +473,18 @@ export class ObservationArchive {
     const from = inSpan[0].h, to = inSpan[inSpan.length - 1].h;
     return { station: sid, since: `${isoHour(first.h)}+08:00`, from: `${isoHour(from)}+08:00`, hours: to - from + 1, v: toColumns(rows, from, to), g10: this.gusts(sid, now) };
   }
+
+  /** Hourly pressure (hPa) of the last 24 hours: { from, stations: { station: [one value per hour since from, null where none is saved] } }. A station without any is left out. */
+  pressure(sids, now = Date.now()) {
+    const from = Math.floor(now / HOUR_MS) - PRESSURE_H, stations = {};
+    for (const sid of sids) {
+      const rows = this.sql.exec("SELECT h, pa FROM obs WHERE sid = ? AND h BETWEEN ? AND ? AND pa IS NOT NULL", sid, from, from + PRESSURE_H).toArray();
+      if (!rows.length) continue;
+      stations[sid] = Array(PRESSURE_H + 1).fill(null);
+      for (const r of rows) stations[sid][r.h - from] = r.pa / 10;
+    }
+    return { from: `${isoHour(from)}+08:00`, stations };
+  }
 }
 
 // ===================== Access from the Worker =====================
@@ -502,5 +517,11 @@ export async function gustLog(env) {
 export async function stationHistory(env, sid) {
   const res = await archive(env).fetch(`https://archive/history?station=${encodeURIComponent(sid)}`);
   if (!res.ok) throw new Error(`archive history: HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function pressureDay(env, sids) {
+  const res = await archive(env).fetch(`https://archive/pressure?stations=${sids.map(encodeURIComponent).join(",")}`);
+  if (!res.ok) throw new Error(`archive pressure: HTTP ${res.status}`);
   return res.json();
 }

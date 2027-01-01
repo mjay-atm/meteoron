@@ -4,7 +4,7 @@ import { test } from "node:test";
 import worker from "../src/index.js";
 import { installMockCwa, samples, townAlert, calls as mockCalls, H, start3h, start12h, tIso, week, town3day, TOWNS, texts, liveStation, gauges } from "./fixtures.mjs";
 import { parseGauges, parseTownAlerts } from "../src/cwa.js";
-import { _resetForTests, guessWeather, taipeiDate, townWarnings, parseTownDetail, parseWeek, summarizeWarning, toIso, isAllowedRequest, clientKey } from "../src/api.js";
+import { _resetForTests, guessWeather, withPressure, taipeiDate, townWarnings, parseTownDetail, parseWeek, summarizeWarning, toIso, isAllowedRequest, clientKey } from "../src/api.js";
 
 const KEY = "FAKE-KEY-FOR-TEST";
 const base = "https://cwa-mcp.example.workers.dev";
@@ -326,6 +326,27 @@ test("stations: every station of the county with its own readings and position",
   assert.equal(calls.length, n, "a repeated request comes from the cache");
   assert.equal((await get("/api/stations?county=x")).status, 400);
   assert.equal((await get(`/api/stations?county=${encodeURIComponent("桃園市")}`, {})).status, 403);
+});
+
+test("pressure: a 10-minute station without one gets its own reading on the hour, with that time; nothing else changes", async () => {
+  const at = (hhmm, p) => ({ station_id: "C2T990", obs_time: `2027-01-01T${hhmm}:00+08:00`, air_temperature_c: 15, air_pressure_hpa: p });
+  const of = (s, hourly) => { const { air_pressure_hpa: p, pressure_time: t, ...rest } = withPressure(s, hourly); assert.deepEqual(rest, { station_id: s.station_id, obs_time: s.obs_time, air_temperature_c: 15 }); return [p, t?.slice(11, 16)]; };
+  assert.deepEqual(of(at("16:30", null), at("16:00", 1021.9)), [1021.9, "16:00"]);
+  assert.deepEqual(of(at("16:30", 1021.5), at("16:00", 1021.9)), [1021.5, undefined], "its own newer one stays");
+  assert.deepEqual(of(at("16:00", null), at("16:00", 1021.9)), [1021.9, undefined], "the time is given only when it differs");
+  assert.deepEqual(of(at("18:10", null), at("16:00", 1021.9)), [null, undefined], "more than 2 hours old");
+  assert.deepEqual([of(at("16:30", null), at("16:00", null)), of(at("16:30", null), undefined)], [[null, undefined], [null, undefined]]);
+
+  // In the answers: 新屋 is in both files, and the 10-minute one has no pressure
+  _resetForTests();
+  const [live] = samples["O-A0003-001"].records.Station, hourly = samples["O-A0001-001"].records.Station, own = structuredClone(live), had = live.WeatherElement.AirPressure;
+  own.ObsTime = { DateTime: tIso(Date.parse(live.ObsTime.DateTime) - 30 * 60e3) }; own.WeatherElement.AirPressure = "1018.2";
+  live.WeatherElement.AirPressure = "-99"; hourly.push(own);
+  try {
+    const { stations } = await (await get(`/api/stations?county=${encodeURIComponent("桃園市")}`)).json(), xinwu = stations.filter((s) => s.id === "467050");
+    assert.deepEqual(xinwu.map((s) => [s.p, s.pT, s.t, s.time]), [[1018.2, own.ObsTime.DateTime, 18.5, live.ObsTime.DateTime]]);
+    assert.ok(stations.every((s) => s.id === "467050" || !("pT" in s)));
+  } finally { hourly.pop(); live.WeatherElement.AirPressure = had; }
 });
 
 test("points: ID and position of every station that reports a temperature, by county", async () => {
