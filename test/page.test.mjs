@@ -738,6 +738,26 @@ test("expand buttons: the same drawn arrow in both, open and closed", async () =
   p.close();
 });
 
+test("expand buttons: the current conditions open to their full height", async () => {
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } } });
+  await p.until(() => p.$("obT").textContent !== "—");
+  p.$("goFc").click();
+  // The margin above the first row is part of the box, not of the readings inside it
+  const box = p.$("nWrap"), readings = p.$("nKv"), ends = (x) => x.dispatchEvent(new p.w.Event("transitionend", { bubbles: true }));
+  for (const [x, value] of [[box, 342], [readings, 330]]) Object.defineProperty(x, "scrollHeight", { value });
+  p.$("nTog").click();
+  assert.equal(box.style.height, "342px");
+  ends(readings);
+  assert.equal(box.style.height, "342px", "the fade ends before the height does");
+  ends(box);
+  assert.equal(box.style.height, "auto", "no fixed height is left");
+  p.$("nTog").click();
+  ends(box);
+  assert.equal(box.style.height, "0px");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
 test("頁面：有新版時帶新版本號重新載入", async () => {
   const p = openPage({ local: { wxPick: { c: "桃園市", town: "" } }, version: { page: "old1", served: "new2" } });
   await p.until(() => p.navigations.length > 0);
