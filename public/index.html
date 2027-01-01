@@ -67,7 +67,7 @@ button.card:focus-visible,a.card:focus-visible,.btn:focus-visible,.warnT:focus-v
 .card .hd span{color:var(--soft);font-size:20px}
 .big{display:flex;gap:14px;align-items:center;margin:8px 0}
 .big svg{width:46px;height:46px;flex:none}
-/* Icon, temperature and words on one centre line. Up to 14.3°C takes the same width, so the words of the two cards begin at the same place.
+/* Icon, temperature and words on one centre line. Up to 14.3°C takes the same width, so the words beside it stay in their place.
    Their first part has a line of its own; the dot before each of the others is cut off where a line begins. */
 .big .t{font-size:30px;font-weight:500;line-height:1.1;min-width:3.4em;white-space:nowrap;text-box:trim-both cap alphabetic}      /* centred by the height of the figures, whatever the font */
 .big .m{flex:1;overflow:hidden;font-size:13px;line-height:1.45;color:var(--soft)}
@@ -77,16 +77,21 @@ button.card:focus-visible,a.card:focus-visible,.btn:focus-visible,.warnT:focus-v
 .big .m i{width:14px;text-align:center;font-style:normal}
 .card .ft{font-size:13px;color:var(--soft)}
 .card:disabled{opacity:.6;cursor:default}
-/* The small pictures on the forecast and observation cards, four in a row. Letters shrink on narrow screens, so that 東北風 8 級 and 1021.9 hPa fit side by side at 320px. */
+/* The small pictures on the observation card, four in a row. Letters shrink on narrow screens, so that 東北風 8 級 and 1021.9 hPa fit side by side at 320px. */
 .pics{display:flex;gap:4px;margin-top:10px;font-size:min(14px,3.6vw);text-align:center;white-space:nowrap}
 .pics>div{flex:1 1 0}
 .pics small{display:block;font-size:min(12px,3.1vw);line-height:16px;color:var(--soft)}
 .pics svg{display:block;width:100%;height:52px;margin:4px 0 3px}
 .pics b{display:block;line-height:20px;font-weight:700}
 .pics i{font-style:normal;font-weight:400;font-size:.79em;color:var(--soft)}
-#fcF svg{height:62px}
-#fcF small svg{display:inline-block;width:9px;height:13px;margin:0 3px 0 0;vertical-align:-2px}
-#fcF.ft{display:block;text-align:left}
+/* The forecast card: eight cells, about as high as wide. In a cell the name, the icon and the chance of rain are beside the highest temperature, the capsule and the lowest. */
+.cells{--h:min(38px,8.4vw);display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.cells>div{display:flex;gap:2px;padding:min(5px,1.1vw) min(7px,1.6vw);border:1px solid var(--edge);border-radius:10px;background:var(--ctl);font-size:min(13px,3.3vw);line-height:min(18px,4.6vw);text-align:center;white-space:nowrap}
+.cells>div>div:first-child{flex:1}
+.cells small,.cells b{display:block;font-size:1em}
+.cells small+svg+small{font-size:.92em;color:var(--soft)}
+.cells svg{display:block;height:var(--h);margin:2px auto}
+.cells small svg{display:inline-block;width:.7em;height:1em;margin:0 .2em 0 0;vertical-align:-.14em}
 /* The guide to put the page on the home screen. A key is drawn as the button that it names. */
 .inst{padding:12px}
 .inst .it{display:flex;gap:11px;align-items:flex-start}
@@ -526,8 +531,7 @@ body::before{display:none}
     <div class="card inst" id="inst" hidden></div>
     <button class="card" id="goFc" type="button">
       <div class="hd"><b>預報</b><span>›</span></div>
-      <div class="big"><svg id="fcIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div class="t" id="fcT">—</div><div class="m" id="fcM"></div></div>
-      <div class="pics" id="fcF"></div>
+      <div class="cells" id="fcF"></div>
     </button>
     <button class="card" id="goObs" type="button">
       <div class="hd"><b>觀測</b><span>›</span></div>
@@ -667,8 +671,8 @@ body::before{display:none}
     <div class="card"><p>天氣資料來自中央氣象署的<a href="https://opendata.cwa.gov.tw/">氣象資料開放平臺</a>，每 10 分鐘的陣風取自氣象署的 <a href="https://qpeplus.cwa.gov.tw/pub">QPEplus</a> 網站，衛星雲圖另外使用美國 NOAA 公開的資料。圖表都由本站整理、換算後重新繪製，不是原始資料。</p></div>
     <h2>預報</h2>
     <div class="card"><ul>
-        <li><b>鄉鎮三天與一週預報</b><span>F-D0047-001 到 -087</span><p>三天的每 3 小時一段，用在入口和預報頁；一週的每 12 小時一段，用在入口頁的四天預報、預報頁的地圖和研究頁。</p></li>
-        <li><b>縣市一週預報</b><span>F-D0047-091</span><p>用在預報頁的天氣概況，沒選鄉鎮時也用在入口頁的四天預報。</p></li>
+        <li><b>鄉鎮三天與一週預報</b><span>F-D0047-001 到 -087</span><p>三天的每 3 小時一段，用在入口和預報頁；一週的每 12 小時一段，用在入口頁的預報卡片、預報頁的地圖和研究頁。</p></li>
+        <li><b>縣市一週預報</b><span>F-D0047-091</span><p>用在預報頁的天氣概況，沒選鄉鎮時也用在入口頁的預報卡片。</p></li>
         <li><b>縣市今明 36 小時預報</b><span>F-C0032-001</span><p>一週預報沒有降雨機率時，用來補上。</p></li>
         <li><b>日出日沒</b><span>A-B0062-001</span><p>用在觀測頁。</p></li>
       </ul></div>
@@ -2079,44 +2083,46 @@ $('warnHome').addEventListener('click', e => {
   warnShown = warnBoxes();
 });
 
-/* ---------- The small pictures on the forecast card: four days ---------- */
-/* Each day runs from 06:00 to 06:00, as on the research page. What is left of the first one in the evening is 今晚, and 凌晨 past midnight.
-   The weather is that of the daytime; the temperatures and the highest chance of rain are of day and night. Null where CWA gives none. */
-function nextDays(P){
-  const D = new Map();
+/* ---------- The cells on the forecast card ---------- */
+/* Today and tomorrow by half-days (早 from 06:00, 晚 from 18:00), then whole days from 06:00 to 06:00, eight cells in all. Once today's daytime is over, a day moves up, so that no cell stands empty.
+   After noon 今早 reads 下午. What is left of last night past midnight has no cell.
+   A day has the weather of its daytime, the lowest and highest temperature and the higher chance of rain of day and night. Null where CWA gives none. */
+function nextCells(P){
+  const now = nowIso(), L = new Map();
   for (const p of P) {
     if (Date.parse(p.e) <= Date.now()) continue;
-    const k = dkey(new Date(Date.parse(p.s) - 6*36e5).toISOString());
-    if (!D.has(k)) D.set(k, []);
-    D.get(k).push(p);
+    const day = dkey(new Date(Date.parse(p.s) - 6*36e5).toISOString()), n = Math.round((Date.parse(day) - Date.parse(dkey(now))) / 864e5), night = isNight(p.s);
+    if (n < 0) continue;
+    const name = n > 1 ? dayName(`${day}T12:00:00+08:00`) : n === 0 && !night && Math.max(hr(now), hr(p.s)) >= 12 ? '下午' : '今明'[n] + (night ? '晚' : '早');
+    if (!L.has(name)) L.set(name, []);
+    L.get(name).push(p);
   }
-  return [...D].slice(0, 4).map(([k, L]) => {
-    const day = L.find(p => !isNight(p.s)), f = day || L[0], all = key => L.map(p => p[key]).filter(v => v != null), most = (fn, v) => (v.length ? fn(...v) : null), t = [...all('lo'), ...all('hi')];
-    return { name: day ? dayName(day.s) : dkey(nowIso()) > k ? '凌晨' : '今晚', wx: f.wx, night: !day, lo: most(Math.min, t), hi: most(Math.max, t), pop: most(Math.max, all('pop')) };
+  return [...L].slice(0, 8).map(([name, Q]) => {
+    const f = Q.find(p => !isNight(p.s)) || Q[0], all = key => Q.map(p => p[key]).filter(v => v != null), most = (fn, v) => (v.length ? fn(...v) : null), t = [...all('lo'), ...all('hi')];
+    return { name, wx: f.wx, night: isNight(f.s), lo: most(Math.min, t), hi: most(Math.max, t), pop: most(Math.max, all('pop')) };
   });
 }
-/* The days of the township, or of the county when none is chosen. The township's come with the forecasts for the map of the county; until then only the names stand there. */
-let daysOf = '';             // the place whose days are drawn
-function drawDays(){
+/* The cells of the township, or of the county when none is chosen. The township's come with the forecasts for the map of the county; until then only the names stand there. */
+let cellsOf = '';            // the place whose cells are drawn
+function drawCells(){
   const c = st.c, C = OV.counties[c], m = MAP.get(c), box = $('fcF');
   const own = st.town ? m && mapTown(m, st.town)?.periods : C.periods.map(p => ({ ...p, pop: p.pop ?? (C.p36 || []).find(x => x.s === p.s)?.pop }));
   const failed = st.town && !own && m && (m.fc || m.err), place = `${c}|${st.town}`;
   if (st.view === 'home' && st.town && !m) loadMap(c).then(() => render());
-  if (!own && !failed && daysOf === place) return;      // while they are loaded anew, the ones of before stay
-  daysOf = own ? place : '';
-  box.className = failed ? 'ft' : 'pics';
+  if (!own && !failed && cellsOf === place) return;      // while they are loaded anew, the ones of before stay
+  cellsOf = own ? place : '';
+  box.className = failed ? 'ft' : 'cells';
   if (failed) box.textContent = '這一區未來幾天的預報暫時抓不到';
-  else box.innerHTML = dayPics(nextDays(own || C.periods), !own);
+  else box.innerHTML = cellPics(nextCells(own || C.periods), !own);
 }
-function dayPics(D, wait){
-  const t = D.filter(d => d.lo != null), lo = Math.min(...t.map(d => d.lo)), hi = Math.max(...t.map(d => d.hi)), span = Math.max(hi - lo, 6), top = (lo + hi + span) / 2, y = v => 8 + (top - v) / span * 46;      // one scale for all, at least 6 degrees
+function cellPics(D, wait){
+  const t = D.filter(d => d.lo != null), lo = Math.min(...t.map(d => d.lo)), hi = Math.max(...t.map(d => d.hi)), span = Math.max(hi - lo, 6), top = (lo + hi + span) / 2, y = v => 6 + (top - v) / span * 44;      // one scale for all, at least 6 degrees
   return D.map((d, i) => {
-    const has = !wait && d.lo != null, S = has ? [d.hi, ...CSTOPS.map(s => s[0]).filter(v => v > d.lo && v < d.hi).reverse(), d.lo] : [];
-    const capsule = '<rect x="51" y="3" width="10" height="56" rx="5" fill="var(--well)"/>' + (has ? `<linearGradient id="day${i}" x1="0" x2="0" y1="0" y2="1">${S.map(v => `<stop offset="${((d.hi - v) / (d.hi - d.lo || 1)).toFixed(3)}" stop-color="${rgb(ramp(CSTOPS, v))}"/>`).join('')}</linearGradient><rect x="51" y="${(y(d.hi) - 5).toFixed(1)}" width="10" height="${(y(d.lo) - y(d.hi) + 10).toFixed(1)}" rx="5" fill="url(#day${i})"/>` : '');
-    const temp = !has ? '-' : d.lo === d.hi ? `${d.lo}°` : d.lo < 0 ? `${d.lo} 到 ${d.hi}°` : `${d.lo}–${d.hi}°`;
+    const has = !wait && d.lo != null, S = has ? [d.hi, ...CSTOPS.map(s => s[0]).filter(v => v > d.lo && v < d.hi).reverse(), d.lo] : [], deg = v => (wait ? '&nbsp;' : has ? `${v}°` : '-');
+    const capsule = '<rect width="10" height="56" rx="5" fill="var(--well)"/>' + (has ? `<linearGradient id="cell${i}" x1="0" x2="0" y1="0" y2="1">${S.map(v => `<stop offset="${((d.hi - v) / (d.hi - d.lo || 1)).toFixed(3)}" stop-color="${rgb(ramp(CSTOPS, v))}"/>`).join('')}</linearGradient><rect y="${(y(d.hi) - 5).toFixed(1)}" width="10" height="${(y(d.lo) - y(d.hi) + 10).toFixed(1)}" rx="5" fill="url(#cell${i})"/>` : '');
     const drop = `<path d="${DROP}" fill="var(--well)"/>` + (d.pop > 0 ? `<clipPath id="wet${i}"><path d="${DROP}"/></clipPath><rect clip-path="url(#wet${i})" x="8" y="${(49 - .46*d.pop).toFixed(1)}" width="36" height="50" fill="var(--cool)"/>` : '') + `<path d="${DROP}" stroke="var(--soft)" stroke-width="2.6"/>`;
-    return `<div><small>${d.name}</small><svg viewBox="0 0 68 62" fill="none" aria-hidden="true">${wait ? '' : `<g transform="translate(3 10) scale(.6)">${icon(d.wx, d.night)}</g>`}${capsule}</svg>`
-      + (wait ? '<b>&nbsp;</b><small>&nbsp;</small></div>' : `<b${has ? '' : ' class="na"'}>${temp}</b><small><svg viewBox="8 1 36 50" fill="none" role="img" aria-label="降雨機率">${drop}</svg>${d.pop == null ? '-' : d.pop + '%'}</small></div>`);
+    return `<div><div><small>${d.name}</small><svg viewBox="0 0 64 64" aria-hidden="true">${wait ? '' : icon(d.wx, d.night)}</svg><small>${wait ? '&nbsp;' : `<svg viewBox="8 1 36 50" fill="none" role="img" aria-label="降雨機率">${drop}</svg>${d.pop == null ? '-' : d.pop + '%'}`}</small></div>`
+      + `<div><b>${deg(d.hi)}</b><svg viewBox="0 0 10 56" aria-hidden="true">${capsule}</svg><b>${deg(d.lo)}</b></div></div>`;
   }).join('');
 }
 
@@ -2199,8 +2205,7 @@ function render(){
   if (!OV) return;
   const C = OV.counties[st.c]; if (!C) return;
   alignStations();
-  const P = C.periods, p0 = P[0] || {}, t = TD(), o = mainObs(), p36 = C.p36 || [];
-  const s0 = t && FUT(t)[0];
+  const P = C.periods, t = TD(), o = mainObs(), p36 = C.p36 || [];
 
   /* One date leads the line, that of the loading. A time on another day (around midnight, or a forecast kept from before) has its own date. */
   const from = (t || OV).issued, lead = OV.saved ? from : asOf(), time = iso => !iso ? '—' : (dkey(iso) === dkey(lead) ? '' : md(iso) + ' ') + hm(iso);
@@ -2215,16 +2220,7 @@ function render(){
 
   /* Entry cards */
   const words = (...parts) => `<div>${parts.filter(Boolean).map((x, i) => `<span>${i ? '<i> · </i>' : ''}${esc(x)}</span>`).join('')}</div>`;
-  if (s0) {
-    $('fcIcon').innerHTML = icon(s0.wx, isNight(s0.s));
-    $('fcT').textContent = `${nv(s0.t)}°C`;
-    $('fcM').innerHTML = words(`${dayName(s0.s)} ${String(hr(s0.s)).padStart(2,'0')}–${String(hr(s0.e)||24).padStart(2,'0')}時`, s0.wx, `降雨 ${nv(s0.pop,'%')}`);
-  } else {
-    $('fcIcon').innerHTML = icon(p0.wx, p0.s && isNight(p0.s));
-    $('fcT').textContent = `${nv(p0.lo)}–${nv(p0.hi)}°C`;
-    $('fcM').innerHTML = words(...(p0.s ? [periodName(p0), p0.wx, `降雨 ${nv(p0.pop ?? p36[0]?.pop,'%')}`] : []), st.town && !t && '鄉鎮預報載入中…');
-  }
-  drawDays();
+  drawCells();
   if (o) {
     $('obIcon').innerHTML = icon(o.wx, isNight(o.time||nowIso()));
     $('obT').textContent = `${fx(o.t)}°C`;
