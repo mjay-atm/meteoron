@@ -15,17 +15,19 @@ const LATE = 6; // how many readings back a file may still bring news of; a few 
 const CLOCK_MIN = 20; // a gust time further than this (minutes) from its reading is not believed
 export const STEP_MS = 600e3; // readings are counted in these steps since the Unix epoch
 
+/** An answer without a usable file. why: in a few words, for the log of requests (src/gust-log.js) */
+class NoFile extends Error { constructor(why) { super(`QPEplus: ${why}`); this.why = why; } }
 /** The site answered that it does not want this request */
-export class Refused extends Error {}
+export class Refused extends NoFile {}
 /** There is no such file, or only a part of one: early on that means that it is not written yet */
-export class NotThere extends Error {}
+export class NotThere extends NoFile {}
 
 // When the site writes a file could not be learnt from its answers (Last-Modified, 2026-12-31). So each file is asked for a minute sooner than the last, until one is not there.
 export const WHOLE = 30; // minutes after a reading by which its file is there with all stations
 const LEAST = 3; // minutes, no sooner than this
 const DAY = 144; // files that have to be there before another minute is tried, once the limit was found
 const LATE_FILE = 36; // a file that was not there takes this many off that count; with fewer on it, the wait gets longer
-const SHORT = 0.03; // a file with this share of the usual stations missing may be unfinished; whole ones differ by less
+export const SHORT = 0.03; // a file with this share of the usual stations missing may be unfinished; whole ones differ by less
 const GREW = 0.01; // more stations than this new or changed when a file is read again: it was not whole
 /** wait: minutes from a reading to asking for its file; files: read at that wait, less those that were not there; found: 1 once a file was not there;
  *  sure: a file read after this wait was whole; usual: how many stations a whole file has */
@@ -59,12 +61,12 @@ export function gustRows(file) {
 /** The gusts in the file of reading t. Throws Refused, NotThere, or another error when there is no answer. */
 export async function gustFile(t) {
   const res = await fetch(gustUrl(t), { headers: { "User-Agent": "weather-archive (automated, one file per 10 minutes)" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if ([401, 403, 429, 451].includes(res.status)) throw new Refused(`QPEplus: HTTP ${res.status}`);
-  if (res.status === 404) throw new NotThere("QPEplus: HTTP 404");
-  if (!res.ok) throw new Error(`QPEplus: HTTP ${res.status}`);
-  const file = await res.json().catch((e) => { throw e instanceof SyntaxError ? new NotThere(`QPEplus: ${e.message}`) : e; });
+  if ([401, 403, 429, 451].includes(res.status)) throw new Refused(`HTTP ${res.status}`);
+  if (res.status === 404) throw new NotThere("HTTP 404");
+  if (!res.ok) throw new NoFile(`HTTP ${res.status}`);
+  const file = await res.json().catch((e) => { throw e instanceof SyntaxError ? new NotThere("not readable") : e; });
   const rows = gustRows(file).filter((r) => r.t <= t && r.t > t - LATE);
-  if (!rows.length) throw new NotThere("QPEplus: no gusts in the file");
+  if (!rows.length) throw new NotThere("no gusts");
   return rows;
 }
 

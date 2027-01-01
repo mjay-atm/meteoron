@@ -40,6 +40,17 @@ test("the page can be installed: the manifest, its icons and the service worker 
   assert.equal(readFileSync(join(out, "sw.js"), "utf8"), readFileSync("public/sw.js", "utf8"));
 });
 
+test("the log of the requests for gusts is published with its script, for the same data address and under the same kind of policy", () => {
+  const out = mkdtempSync(join(tmpdir(), "pages-"));
+  execFileSync("node", ["scripts/build-pages.mjs", "https://cwa-mcp.example.workers.dev", out]);
+  const html = readFileSync(join(out, "gust-log.html"), "utf8");
+  assert.match(html, /<meta name="api-base" content="https:\/\/cwa-mcp\.example\.workers\.dev">/);
+  assert.match(html, /script-src 'self'; .*connect-src 'self' https:\/\/cwa-mcp\.example\.workers\.dev;/);
+  assert.deepEqual(html.match(/<script.*/g), ['<script type="module" src="gust-log.js"></script>'], "no script in the page itself: the policy does not allow one");
+  assert.equal(readFileSync(join(out, "gust-log.js"), "utf8"), readFileSync("public/gust-log.js", "utf8"));
+  assert.doesNotMatch(readFileSync(join(out, "index.html"), "utf8"), /gust-log/, "the weather page does not link to it");
+});
+
 test("安全政策只允許頁面自己的程式", () => {
   const hash = scriptHash(readFileSync("public/index.html", "utf8"));
   const headers = readFileSync("public/_headers", "utf8");
