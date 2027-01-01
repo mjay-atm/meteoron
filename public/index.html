@@ -58,6 +58,7 @@ select option{color:var(--ink);background:var(--card)}
 .note{border-radius:12px;padding:10px 12px;font-size:13px;color:var(--soft);margin:0 0 10px}
 h1{font-size:26px;font-weight:900;margin:0 0 2px;line-height:1.2}
 .sub{color:var(--soft);font-size:14px;margin:0 0 16px}
+#homeSub span{white-space:nowrap}
 .card{padding:13px 14px}
 button.card,a.card{display:block;width:calc(100% + 16px);text-align:left;cursor:pointer;color:inherit;text-decoration:none}
 button.card:focus-visible,a.card:focus-visible,.btn:focus-visible,.warnT:focus-visible,select:focus-visible,.seg button:focus-visible,#mZoom button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
@@ -510,7 +511,7 @@ body::before{display:none}
     </button>
     <a class="card" id="goLab" href="lab" data-go="lab">
       <div class="hd"><b>研究</b><span>›</span></div>
-      <div class="big"><svg viewBox="0 0 64 64" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8v48h48" stroke="#8fa3b5"/><path d="M16 26l11-9 11 10 15-13" stroke="#f0a35a"/><path d="M19 48V38M31 48V34M43 48v-6" stroke="#6fb7ef"/></svg><div class="m">自選全台行政區，一起比較未來一週的風勢、降雨和溫度</div></div>
+      <div class="big"><svg viewBox="0 0 64 64" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8v48h48" stroke="#8fa3b5"/><path d="M16 26l11-9 11 10 15-13" stroke="#f0a35a"/><path d="M19 48V38M31 48V34M43 48v-6" stroke="#6fb7ef"/></svg><div class="m">自選行政區，跨區一起比較未來趨勢</div></div>
       <div class="ft" id="labF"></div>
     </a>
   </div>
@@ -878,11 +879,19 @@ function saveHist(c, d){
 /* ---------- Location picker ---------- */
 /* When what is shown was loaded: the time of its oldest part */
 const asOf = () => [OV, TD()].filter(Boolean).map(d => d.fetched).sort()[0];
-const MANUAL = () => '手動選定' + (OV && !OV.saved ? ` · 資料更新於 ${hm(asOf())}` : '');
+/* The status line above the place. A function gives its text for the page in view: the entry page has the time of the data under the place, the forecast and observation pages only here. */
+let says = null;
+function say(how){
+  says = how;
+  const x = typeof how === 'function' ? how() : how;
+  if ($('stat').textContent !== x) $('stat').textContent = x;      // a screen reader reads every change out
+}
+const MANUAL = () => '手動選定' + (st.view !== 'home' && OV && !OV.saved ? ` · 資料更新於 ${hm(asOf())}` : '');
+const RENEWED = () => (st.view === 'home' ? '資料已更新' : `資料更新於 ${hm(asOf())}`) + (me && !mySta ? ` · ${NOSTA}` : '');
 let pickSeq = 0;
 /* how: what the status line says, or a function that gives it. station: the one to show on the observation page. loc: { me, sta } when the place comes from locating; any other pick ends that. */
 async function choose(c, town, how, station = null, loc = null){
-  const seq = ++pickSeq, tell = () => { if (how) $('stat').textContent = typeof how === 'function' ? how() : how; };
+  const seq = ++pickSeq, tell = () => { if (how) say(how); };
   if (isOld()) renew().catch(() => {}).then(() => { if (seq === pickSeq) { tell(); render(); } });      // the forecast, the observations and the warnings belong together
   me = loc ? loc.me : null; mySta = loc ? loc.sta : null;
   st.sel = null; st.sta = station; st.hs = null;
@@ -1007,21 +1016,20 @@ const position = () => new Promise((ok, no) => {
   } catch(e) { clearTimeout(timer); no('這個頁面不允許定位'); }
 });
 function locate(){
-  const msg = $('stat');
-  msg.textContent = '正在請求你的位置…';
-  position().then(goTo, why => { msg.textContent = `${why}，請用選單選縣市`; });
+  say('正在請求你的位置…');
+  position().then(goTo, why => say(`${why}，請用選單選縣市`));
 }
 /* Move to the place at a position, with the station nearest to it */
 async function goTo(at){
   if (isOld()) renew().catch(() => {});
-  const msg = $('stat'), here = townAt(at).catch(() => null), station = stationFor({ at });   // both can start before the overview is in
-  try { await ovReady; } catch(e) { if (!OV) { msg.textContent = '資料還沒載入，請稍後再按「定位」'; return; } }
-  if (OV.saved) { msg.textContent = LAST; return; }
-  msg.textContent = '定位 · 正在找你在哪一區和最近的測站…';
+  const here = townAt(at).catch(() => null), station = stationFor({ at });   // both can start before the overview is in
+  try { await ovReady; } catch(e) { if (!OV) return say('資料還沒載入，請稍後再按「定位」'); }
+  if (OV.saved) return say(LAST);
+  say('定位 · 正在找你在哪一區和最近的測站…');
   const seq = pickSeq, found = await soon(here);
   const [place, sta] = await Promise.all([placeOf(at, found), soon(station)]);
   if (seq !== pickSeq) return;             // another place was picked meanwhile
-  if (!place) { msg.textContent = '你的位置不在台灣附近，請用選單選縣市'; return; }
+  if (!place) return say('你的位置不在台灣附近，請用選單選縣市');
   const name = place.c + (place.n || ''), where = place.km < 1 ? name : `最近的是${name}（約 ${kmTxt(place.km)} 公里）`;
   await choose(place.c, place.n, `定位 · ${where}，` + (sta ? `現況用最近的測站（約 ${kmTxt(sta.km)} 公里）` : NOSTA), null, { me: { at }, sta });
 }
@@ -1046,14 +1054,14 @@ function renew(){
   return (ovReady = loadOverview());
 }
 async function refresh(){
-  $('stat').textContent = '正在更新資料…';
+  say('正在更新資料…');
   try {
     await renew();
     const was = me;
     const [sta] = await Promise.all([was && !OV.saved && soon(stationFor(was)), st.town && loadTown(st.c, st.town).catch(()=>{})]);
     if (me === was) mySta = sta || null;           // unless another place was picked meanwhile
-    showErr(''); $('stat').textContent = OV.saved ? LAST : `資料更新於 ${hm(asOf())}` + (me && !mySta ? ` · ${NOSTA}` : '');
-  } catch(e) { showErr(`資料更新失敗：${e.message}`); $('stat').textContent = '資料更新失敗'; }
+    showErr(''); say(OV.saved ? LAST : RENEWED);
+  } catch(e) { showErr(`資料更新失敗：${e.message}`); say('資料更新失敗'); }
   render();
 }
 $('again').addEventListener('click', () => { checkVersion(); refresh(); });
@@ -2051,13 +2059,16 @@ function render(){
   fillSelects();
   $('vHome').hidden = st.view !== 'home'; $('seg').hidden = $('vDetail').hidden = st.view === 'home';
   $('place').textContent = placeName();
+  if (says) say(says);
   if (!OV) return;
   const C = OV.counties[st.c]; if (!C) return;
   alignStations();
   const P = C.periods, p0 = P[0] || {}, t = TD(), o = mainObs(), p36 = C.p36 || [];
   const s0 = t && FUT(t)[0];
 
-  $('homeSub').innerHTML = `選擇要看預報、測站的觀測，或到研究頁比較各地。<br>預報 ${stamp(t ? t.issued : OV.issued)} 起${OV.saved ? '' : ` · 觀測 ${o ? hm(o.time) : '—'} · 更新於 ${hm(asOf())}`}`;
+  /* One date leads the line, that of the loading. A time on another day (around midnight, or a forecast kept from before) has its own date. */
+  const from = (t || OV).issued, lead = OV.saved ? from : asOf(), time = iso => !iso ? '—' : (dkey(iso) === dkey(lead) ? '' : md(iso) + ' ') + hm(iso);
+  $('homeSub').innerHTML = [(lead ? `${md(lead)}（${wk(lead)}）` : '') + `預報 ${time(from)} 起`, ...(OV.saved ? [] : [`觀測 ${time(o && o.time)}`, `更新於 ${hm(lead)}`])].map(x => `<span>${x}</span>`).join(' · ');
   const note = st.view === 'home' ? guessTxt(o) : '';      // the entry card is a button itself, so its note stands here
   $('infoTxt').textContent = (note && `觀測的${note}\n`) + `每次打開頁面都會向中央氣象署抓最新資料（伺服器會快取幾分鐘），按右上的 ↻ 可以重新整理。最後更新：${stamp(asOf())}。「定位」會依鄉鎮界線選你所在的縣市與鄉鎮，現況用離你最近的測站；換了地方請再按一次。沒有允許定位時請用選單；用選單或地圖選的地點，現況用離它的預報點最近的測站。`;
   drawWarns();
@@ -3414,8 +3425,8 @@ ovReady.then(async () => {
   return choose(st.c, saved && saved.town === '' ? '' : (st.town || undefined), undefined, null, kept && { me: kept, sta });
 }).then(() => { if (resume && resume.y) requestAnimationFrame(() => window.scrollTo(0, resume.y)); })
   .catch(e => { showErr(`資料載入失敗：${e.message}。請稍後按右上的 ↻ 再試一次。`); $('place').textContent = placeName(); });
-if (resume && saved) $('stat').textContent = '已更新到新版 · 沿用你選的地點';
-else if (navigator.onLine === false) $('stat').textContent = LAST;
+if (resume && saved) say('已更新到新版 · 沿用你選的地點');
+else if (navigator.onLine === false) say(LAST);
 else locate();
 }
 if (atPage()) {
