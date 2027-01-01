@@ -358,17 +358,17 @@ test("QPEplus: a gust from the open data stays unless a 10-minute one of the sam
   assert.deepEqual([of("C0C700"), of("C0C480")], [[9, 10, 1], [6, 40, 53]]);
 });
 
-test("QPEplus: after failures the wait grows; a missed file is asked for again between two others; an old one is given up", needsSqlite, async () => {
+test("QPEplus: a missed file is asked for again between two others; after four failures the wait grows; an old file is given up", needsSqlite, async () => {
   const { a } = make();
   let bad = (at) => at === "10:20";
   const asked = mockQpe((ms) => (bad(tw(ms).slice(11, 16)) ? 503 : [gauge10("C0C700", ms, 5)]));
   await runGusts(a, T10 + 42 * 60e3, T10 + 61 * 60e3);
   bad = () => false;
   await runGusts(a, T10 + 62 * 60e3, T10 + 72 * 60e3);
-  assert.deepEqual(asked, ["10:10", "10:20", "10:30", "10:20", "10:40"], "the newest first, then the gap");
+  assert.deepEqual(asked, ["10:10", "10:20", "10:20", "10:30", "10:20", "10:40"], "once more, then the newest first, then the gap");
   bad = () => true; asked.length = 0;
   await runGusts(a, T10 + 73 * 60e3, T10 + 24 * HOUR);
-  assert.equal(asked.length, 9, "after 10, 20, 40, 80, 160 and 320 minutes, then every 6 hours");
+  assert.deepEqual([asked.slice(0, 4), asked.length], [["10:50", "10:50", "11:00", "11:10"], 11], "three files, then after 10, 20, 40, 80, 160 and 320 minutes, then every 6 hours");
   // Back in the afternoon of the next day, but the files of its morning are gone
   const later = mockQpe((ms) => (tw(ms).slice(11, 16) < "10:00" ? 404 : [gauge10("C0C700", ms, 5)]), (ms) => ms);
   await runGusts(a, T10 + 24 * HOUR + 6 * HOUR, T10 + 24 * HOUR + 9 * HOUR);
@@ -385,6 +385,21 @@ test("QPEplus: each file is asked for a minute sooner, until one is not there; t
   at.length = 0;
   await runGusts(a, T10 + 111 * 60e3, T10 + 111 * 60e3 + 24 * HOUR);
   assert.deepEqual([at.length, at.filter((r) => !r[2]).length, at.at(-1)[1]], [145, 1, 27], "144 files; after a day 26 minutes are tried again, once");
+});
+
+test("QPEplus: one late file holds up neither the next one nor the wait", needsSqlite, async () => {
+  const { a } = make(), at = slowQpe((ms) => (tw(ms).slice(11, 16) === "21:10" ? 28.5 : 8.5));
+  await runGusts(a, T10 + 30 * 60e3, T10 + 11 * HOUR + 18 * 60e3);
+  assert.deepEqual(at.slice(-2).map((r) => r[1]), [9, 9]);
+  at.length = 0;
+  await runGusts(a, T10 + 11 * HOUR + 19 * 60e3, T10 + 12 * HOUR);
+  assert.deepEqual(at, [["21:10", 9, false], ["21:10", 14, false], ["21:20", 9, true], ["21:10", 24, false], ["21:30", 9, true], ["21:40", 9, true], ["21:10", 44, true], ["21:50", 9, true]]);
+  assert.ok(a.gusts("C0C700", T10 + 12 * HOUR).gs.every((v) => v === 5), "no reading is lost");
+  // A file that never comes is asked for 7 times in 3 hours, always between two others
+  const never = slowQpe((ms) => (tw(ms).slice(11, 16) === "06:00" ? 1e6 : 8.5));
+  await runGusts(a, T10 + 12 * HOUR + 60e3, T10 + 25 * HOUR);
+  assert.deepEqual(never.filter((r) => r[0] === "06:00").map((r) => r[1]), [9, 14, 24, 44, 84, 144, 204]);
+  assert.ok(never.filter((r) => r[0] !== "06:00").every((r) => r[1] === 9 && r[2]));
 });
 
 test("QPEplus: an archive of 2026-12-31, without a pace, goes on with the next file", needsSqlite, async () => {
@@ -420,7 +435,15 @@ test("QPEplus: a slower site is not asked again and again", needsSqlite, async (
   assert.deepEqual(at.slice(-5).map((r) => r[1]), [30, 30, 30, 30, 30]);
   lag = 1e6; at.length = 0; // no more files
   await runGusts(a, T10 + 14 * HOUR + 60e3, T10 + 26 * HOUR);
-  assert.ok(at.length <= 8, `${at.length} requests in 12 hours`);
+  assert.ok(at.length <= 11, `${at.length} requests in 12 hours`);
+  // Every file comes 15 minutes later than before
+  const { a: b } = make(), slow = slowQpe(() => lag); lag = 8.5;
+  await runGusts(b, T10 + 30 * 60e3, T10 + 6 * HOUR);
+  lag = 23.5; slow.length = 0;
+  await runGusts(b, T10 + 6 * HOUR + 60e3, T10 + 18 * HOUR);
+  assert.ok(slow.slice(-36).every((r) => r[1] === 24 && r[2]), "24 minutes from then on");
+  assert.ok(slow.filter((r) => !r[2]).length < 30, `${slow.filter((r) => !r[2]).length} requests without a file`);
+  assert.ok(b.gusts("C0C700", T10 + 18 * HOUR).gs.every((v) => v === 5), "no reading is lost");
 });
 
 test("QPEplus: when refused it stops for a day, and then does not ask early", needsSqlite, async () => {
