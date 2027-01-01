@@ -128,15 +128,28 @@ button.warnT{cursor:pointer}
 .seg button{border:1px solid transparent;background:none;border-radius:10px;min-height:40px;padding:0 12px;cursor:pointer;color:var(--soft)}
 .seg button.on{border-color:var(--acc);background:var(--on);color:#f0f8ff;font-weight:700}
 .seg .back{border-color:var(--ctl-line);background:var(--ctl);color:var(--ink)}
-.now{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;align-items:center;margin:4px 0 6px}
-.now .ic{text-align:center;font-size:20px;font-weight:700}
-.now .ic svg{width:64px;height:64px;display:block}
-.now .t{font-size:64px;font-weight:300;line-height:1}
+/* Current conditions, the same on the forecast and the observation page: icon, temperature, the day's highest and lowest; below them the word and a line about the station.
+   Sizes follow narrow screens, so that the three stand side by side at 320px; .long is for -10.0 and below. */
+.now,.nowx{--ic:min(64px,16.4vw);display:flex;align-items:center;gap:min(12px,3vw)}
+.now{margin:4px 0 0}
+.now>svg{width:var(--ic);height:var(--ic);flex:none}
+.now .t{flex:1;font-size:min(64px,14.3vw);font-weight:300;line-height:1.2;white-space:nowrap}
+.now .t.long{font-size:min(56px,11.6vw)}
 .now .t small{font-size:.4em;vertical-align:top}
-.now .m{font-size:13px;color:var(--soft)}
-.now .wx{display:flex;align-items:center;justify-content:center}
-.now .wx .tip{margin:-10px -13px -10px -9px;padding:13px}
-.now .wx .tip svg,#oCard .now .wx .tip svg{width:18px;height:18px;margin:0}
+.hl{display:flex;flex:none;font-size:min(20px,5.1vw);white-space:nowrap}
+.hl>div{min-width:2.5em}
+.hl>div+div{margin-left:10px}
+.hl span,.hl small{display:block;font-size:min(12px,3.1vw);line-height:16px;color:var(--soft)}
+.hl span{display:flex;align-items:center;gap:4px;font-weight:700;color:#f8b878}
+.hl span::after{content:"";flex:1;height:3px;border-radius:2px;background:currentColor}
+.hl div+div span{color:var(--link)}
+.hl b{display:block;line-height:1.25}
+.hl b.na{color:var(--soft);font-weight:400}
+.nowx{margin:0 0 6px}
+.nowx .m{flex:1;font-size:13px;line-height:1.4;color:var(--soft)}
+.nowx .wx{display:flex;align-items:center;justify-content:center;flex:none;min-width:var(--ic);font-size:20px;font-weight:700}
+.nowx .wx .tip{margin:-10px -13px -10px -9px;padding:13px}
+.nowx .wx .tip svg{width:18px;height:18px;margin:0}
 .pane>.cap{margin-left:8px;margin-right:8px}
 #info{white-space:pre-line}
 .toggle{display:flex;justify-content:center;margin:6px 0 14px}
@@ -145,19 +158,21 @@ button.warnT{cursor:pointer}
    The characters sit about half a pixel below the button's middle, so the arrow does too. */
 .toggle svg{width:12px;height:12px;flex:none;position:relative;top:.5px}
 .toggle [aria-expanded=true] svg{transform:rotate(180deg)}
-.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px;margin:4px 0 6px}
-.kv div{font-size:13px;color:var(--soft)}
-.kv b{display:block;font-size:17px;color:var(--ink);font-weight:700}
-.kv b.na{color:var(--soft);font-weight:400}
-.kv b small{font-size:13px;font-weight:400;color:var(--soft);margin-left:6px}
+/* The other readings: rows of three small pictures. One that the station does not have is a dash in the place of its picture; .none: the last row without any */
+.rd{padding-bottom:4px}
+.rd .pics{margin-top:12px}
+.rd b.na{line-height:59px;font-size:18px;font-weight:400;color:var(--soft)}
+.rd .none{display:flex;justify-content:space-between;margin-top:12px;padding-top:8px;border-top:1px solid var(--line);font-size:13px;color:var(--soft)}
+.rd .none small{font-size:inherit}
+.rd .none b{line-height:inherit;font-size:inherit}
 .fold{overflow:hidden;height:0;transition:height .35s cubic-bezier(.2,.7,.2,1)}
-.fold>.kv{transition:opacity .3s ease;opacity:0}
-.fold.open>.kv{opacity:1}
-@media(prefers-reduced-motion:reduce){.fold,.fold>.kv{transition:none}}
+.fold>.rd{transition:opacity .3s ease;opacity:0}
+.fold.open>.rd{opacity:1}
+@media(prefers-reduced-motion:reduce){.fold,.fold>.rd{transition:none}}
 h2{font-size:20px;font-weight:900;margin:0;display:flex;justify-content:space-between;align-items:center;gap:10px}
 h2 small{font-size:13px;color:#d0dde9;font-weight:500}
 .pane{padding:8px 7px 4px}
-.pane>.now,.pane>.legend,.pane .kv{margin-left:8px;margin-right:8px}
+.pane>.now,.pane>.nowx,.pane>.legend,.pane .rd{margin-left:8px;margin-right:8px}
 #chart{width:100%;height:270px;display:block;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;cursor:crosshair}
 #chart text{font-size:11px;fill:var(--soft)}
 .tbl{margin-top:4px;overflow:hidden}
@@ -274,12 +289,6 @@ h2 small{font-size:13px;color:#d0dde9;font-weight:500}
 .off{font-size:13px;color:var(--soft);margin:8px 2px 0}
 .off button{border:1px solid var(--ctl-line);background:var(--ctl);border-radius:999px;min-height:36px;padding:0 12px;margin:0 6px 6px 0;font-size:13px;cursor:pointer}
 #oCard{margin-top:8px}
-#oCard .now{margin:4px 0 8px}
-#oCard .now .t{font-size:46px}
-#oCard .now .ic svg{width:48px;height:48px;margin:0 auto}
-#oCard .now .ic{font-size:15px;min-width:56px}
-#oCard .kv{gap:8px 14px}
-#oCard .kv b{font-size:15px}
 #oCard hr{border:0;border-top:1px solid var(--line);margin:14px 0 12px}
 #oCard.stale{opacity:.45}
 .hh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
@@ -534,9 +543,10 @@ body::before{display:none}
 
   <div id="vDetail" hidden>
     <div id="pFc">
-      <div class="pane" id="nBox"><div class="now"><div class="ic"><svg id="nIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div class="wx"><span id="nWx"></span><button class="tip" id="nTip" type="button" aria-expanded="false" aria-controls="nGuess" hidden></button></div></div><div><div class="t" id="nT"></div><div class="m" id="nM"></div></div></div>
+      <div class="pane" id="nBox"><div class="now"><svg id="nIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div class="t" id="nT"></div><div class="hl" id="nHl"></div></div>
+      <div class="nowx"><div class="wx"><span id="nWx"></span><button class="tip" id="nTip" type="button" aria-expanded="false" aria-controls="nGuess" hidden></button></div><div class="m" id="nM"></div></div>
       <p class="cap" id="nGuess" hidden></p>
-      <div class="fold" id="nWrap"><div class="kv" id="nKv"></div></div>
+      <div class="fold" id="nWrap"><div class="rd" id="nKv"></div></div>
       <div class="toggle wide"><button type="button" id="nTog" aria-expanded="false" aria-controls="nWrap"><span>展開</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4 6 8l4-4"/></svg></button></div></div>
 
       <div id="threeH">
@@ -579,10 +589,10 @@ body::before{display:none}
       <p class="off" id="oOff" hidden></p>
       <div class="card" id="oCard">
         <div class="hd"><b id="oName" style="font-size:18px">—</b><span id="oTime" style="font-size:13px"></span></div>
-        <p class="cap" id="oSub" style="margin:2px 0 0"></p>
-        <div class="now"><div class="ic"><svg id="oIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div class="wx"><span id="oWx"></span><button class="tip" id="oTip" type="button" aria-expanded="false" aria-controls="oGuess" hidden></button></div></div><div class="t" id="oT"></div></div>
+        <div class="now"><svg id="oIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div class="t" id="oT"></div><div class="hl" id="oHl"></div></div>
+        <div class="nowx"><div class="wx"><span id="oWx"></span><button class="tip" id="oTip" type="button" aria-expanded="false" aria-controls="oGuess" hidden></button></div><div class="m" id="oSub"></div></div>
         <p class="cap" id="oGuess" hidden></p>
-        <div class="kv" id="oKv"></div>
+        <div class="rd" id="oKv"></div>
         <hr>
         <div class="hh"><b>歷史觀測</b><div class="chips" id="hRange" role="group" aria-label="時間範圍"></div></div>
         <div class="chips" id="hEl" role="group" aria-label="觀測要素"></div>
@@ -1583,12 +1593,21 @@ async function loadSeries(id){
   try { s.d = await api(`/api/history?station=${encodeURIComponent(id)}`); } catch(e) { s.err = `歷史觀測暫時抓不到：${e.message}`; }
 }
 const PRS = new Map();       // county -> { d: /api/pressure, err }
-/* Pressure of the last 24 hours, for the entry card. Asked for by county, so the station nearest to me is not told. */
+/* Pressure of the last 24 hours, for the curves. Asked for by county, so the station nearest to me is not told. */
 async function loadPressures(c){
   if (PRS.has(c)) return;
   const s = { d: null, err: false };
   PRS.set(c, s);
-  try { s.d = await api(`/api/pressure?county=${encodeURIComponent(c)}`); } catch(e) { s.err = true; }      // the card then has the figure without the curve
+  try { s.d = await api(`/api/pressure?county=${encodeURIComponent(c)}`); } catch(e) { s.err = true; }      // the figure then stands there without the curve
+}
+/* Loads what the curve of this station needs, once, and then draws the readings again */
+function wantPressures(o){
+  const c = o && (o.county || st.c);
+  if (o && o.p != null && !PRS.has(c)) loadPressures(c).then(() => {
+    const now = mainObs(), cur = st.tab === 'obs' && curStation();
+    if (now) { drawPics(now); $('nKv').innerHTML = obsPics(now, 'n'); }
+    if (cur) $('oKv').innerHTML = obsPics(cur, 'o');
+  });
 }
 const stationsOf = c => { const m = STN.get(c); return m && m.d ? m.d.stations : []; };
 /* The stations to choose from: the county's, and the one nearest to me when it lies in another county */
@@ -1711,24 +1730,6 @@ $('oOff').addEventListener('click', e => { const b = e.target.closest('button');
 $('oSta').addEventListener('change', e => pickStation(e.target.value));
 $('oVar').addEventListener('change', e => { st.ovar = e.target.value; drawObs(); });
 
-/* The 11 readings listed for every station; "-" where the station has none. One station only, never mixed. */
-function obsRows(o){
-  const at = iso => iso ? `<small>${hm(iso)}</small>` : '', wtxt = w => `${wdTxt(w.wd, w.ms)} ${w.ms} m/s${at(w.t)}`;
-  const rows = [
-    ['相對溼度', o && o.rh != null && `${o.rh}%`],
-    ['今日雨量', o && o.rain != null && `${fx(o.rain)} mm`],
-    ['今日最高溫', o && o.hi != null && `${fx(o.hi)}°C${at(o.hiT)}`],
-    ['今日最低溫', o && o.lo != null && `${fx(o.lo)}°C${at(o.loT)}`],
-    ['風勢', o && o.ws != null && `${wdTxt(o.wd, o.ws)} ${o.ws} m/s`],
-    ['最大陣風', o && o.gust && wtxt(o.gust)],
-    ['最大十分鐘平均風', o && o.m10 && wtxt(o.m10)],
-    ['氣壓', o && o.p != null && `${o.p} hPa${at(o.pT)}`],
-    ['紫外線指數', o && o.uv != null && `${o.uv}`],
-    ['能見度', o && o.vis && `${esc(o.vis)} 公里`],
-    ['今日日照', o && o.sun != null && `${o.sun} 小時`],
-  ];
-  return rows.map(([k, v]) => `<div>${k}<b${v ? '' : ' class="na"'}>${v || '-'}</b></div>`).join('');
-}
 function drawObs(){
   const c = st.c, m = STN.get(c);
   if (!m || !m.done) loadStations(c).then(() => { if (st.c === c) render(); });
@@ -1746,8 +1747,8 @@ function drawObs(){
   const near = me && me.at ? { km: dist(me.at, [cur.lat, cur.lon]) } : nearestTo([cur], st.town);
   $('oSub').textContent = `${cur.county || c}${cur.tw || ''}` + (near ? ` · 離${me && me.at ? '你' : `${st.town || c}預報點`}約 ${near.km.toFixed(1)} 公里` : '');
   drawWx('o', cur);
-  $('oT').innerHTML = `${fx(cur.t)}<small>°C</small>`;
-  $('oKv').innerHTML = obsRows(cur);
+  drawTemp('o', cur);
+  $('oKv').innerHTML = obsPics(cur, 'o'); wantPressures(cur);
   if (!SER.has(cur.id)) loadSeries(cur.id).then(() => { const now = curStation(); if (now && now.id === cur.id) drawHistory(); });
   drawHistory();
 }
@@ -2011,6 +2012,11 @@ function drawWx(k, o){
   $(k + 'Guess').hidden = !note || !guessOpen; $(k + 'Guess').textContent = note;
 }
 for (const id of ['nTip', 'oTip']) { $(id).innerHTML = INFO_ICON; $(id).addEventListener('click', () => { guessOpen = !guessOpen; drawWx('n', mainObs()); if (st.tab === 'obs') drawWx('o', curStation()); }); }
+/* The temperature, and the highest and lowest of the day with their times; k as above */
+function drawTemp(k, o){
+  $(k + 'T').innerHTML = `${o ? fx(o.t) : '—'}<small>°C</small>`; $(k + 'T').classList.toggle('long', !!o && o.t <= -9.95);
+  $(k + 'Hl').innerHTML = [['最高', 'hi'], ['最低', 'lo']].map(([n, x]) => `<div role="group" aria-label="今日${n}溫"><span>${n}</span>` + (o && o[x] != null ? `<b>${fx(o[x])}°</b>${o[x + 'T'] ? `<small>${hm(o[x + 'T'])}</small>` : ''}` : '<b class="na">-</b>') + '</div>').join('');
+}
 /* The same station can be in several answers, asked for minutes apart: every copy gets its latest reading, so that no two places disagree */
 function alignStations(){
   const answers = [{ fetched: OV.fetched, stations: Object.values(OV.counties).map(c => c.obs) }, ...TOWN.values(), ...[...STN.values()].map(m => m.d)].filter(d => d && d.stations);
@@ -2112,12 +2118,12 @@ function dayPics(D, wait){
   }).join('');
 }
 
-/* ---------- The small pictures on the observation card: humidity, wind, rain and pressure of one station ---------- */
+/* ---------- Small pictures of one station's readings: four on the entry card, nine in the current conditions of the forecast and the observation page ---------- */
 /* Rain is blue only, fuller and deeper with each class of CWA's rain map; red there reads as blood. Any rain at all shows. */
 const DROP = 'M26 3C34 15 42 23 42 33A16 16 0 0 1 10 33C10 23 18 15 26 3Z', DROPS = [[142,208,255],[30,92,220]];
-function rainDrop(mm){
+function rainDrop(mm, id){      // id: of the clipping shape, one per drawing on the page
   const k = mm > 0 ? Math.max(rainStep([mm]), 1) / RSTEPS.length : 0;
-  return `<path d="${DROP}" fill="var(--well)"/>` + (k ? `<clipPath id="drop"><path d="${DROP}"/></clipPath><rect clip-path="url(#drop)" x="8" y="${(49 - 46*k).toFixed(1)}" width="36" height="50" fill="${rgb(mix(...DROPS, k))}"/>` : '') + `<path d="${DROP}" fill="none" stroke="var(--soft)" stroke-width="1.5"/>`;
+  return `<path d="${DROP}" fill="var(--well)"/>` + (k ? `<clipPath id="${id}"><path d="${DROP}"/></clipPath><rect clip-path="url(#${id})" x="8" y="${(49 - 46*k).toFixed(1)}" width="36" height="50" fill="${rgb(mix(...DROPS, k))}"/>` : '') + `<path d="${DROP}" fill="none" stroke="var(--soft)" stroke-width="1.5"/>`;
 }
 /* The last 24 hours up to the newest reading. The scale spans at least 8 hPa, so that a small change looks small; it has no fixed ends, because a station's pressure depends on its height.
    An hour without a reading leaves a gap. Without a curve: a dashed line. */
@@ -2132,16 +2138,46 @@ function airCurve(o){
   return runs.map(r => { const d = `M${r.map(at).join('L')}`; return `<path d="${d}V52H${x(r[0])}Z" fill="var(--air)" opacity=".18"/><path d="${d}" fill="none" stroke="var(--air)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`; }).join('')
     + `<circle cx="64" cy="${at(P[P.length - 1]).split(' ')[1]}" r="3" fill="var(--ink)"/>`;
 }
+const humRing = rh => '<circle cx="26" cy="26" r="22" stroke="var(--well)" stroke-width="7"/>' + (rh > 0 ? `<circle cx="26" cy="26" r="22" pathLength="100" stroke="var(--cool)" stroke-width="7" stroke-dasharray="${Math.min(rh, 100)} 100" transform="rotate(-90 26 26)"/>` : '') + `<path transform="translate(14.3 14.1) scale(.45)" d="${DROP}" stroke="var(--soft)" stroke-width="3.3"/>`;
+/* w: { ms, wd }, or nothing for an empty compass */
+const TICKS = [0,45,90,135,180,225,270,315].map(a => `<path d="M26 2.5v${a % 90 ? 3 : 5}" transform="rotate(${a} 26 26)" stroke="var(--soft)" stroke-width="${a ? 1 : 2}"${a ? ' opacity=".6"' : ''}/>`).join('');
+const compass = w => `<circle cx="26" cy="26" r="23.5" fill="var(--well)" stroke="var(--ctl-line)"/>${TICKS}` + (w ? `<g transform="translate(26 26)">${windMark(bft(w.ms), w.ms < .3 || w.wd == null ? null : (w.wd + 180) % 360, 1.35, true)}</g>` : '');
+/* UV index on an arc in the colours of CWA's five classes, which begin at 0, 3, 6, 8 and 11. The classes it has reached are bright. */
+const UVS = [[0,'#63c07a'],[3,'#f0d04a'],[6,'#f59a3c'],[8,'#ee5a4a'],[11,'#a98cf0']], UV_END = 14;
+function uvArc(uv){
+  const at = (v, r = 22) => { const a = (Math.min(v, UV_END) / UV_END * 240 - 210) * Math.PI / 180; return `${(26 + r*Math.cos(a)).toFixed(1)} ${(28 + r*Math.sin(a)).toFixed(1)}`; }, [x, y] = at(uv).split(' ');
+  return UVS.map(([a, c], i) => `<path d="M${at(a + .18)}A22 22 0 0 1 ${at((UVS[i+1] || [UV_END])[0] - .18)}" stroke="${c}" stroke-width="6"${uv > 0 && uv >= a ? '' : ' opacity=".3"'}/>`).join('')
+    + `<circle cx="26" cy="28" r="4.2" stroke="var(--soft)" stroke-width="1.6"/><path d="M26 20.6v-2.6M26 35.4v2.6M33.4 28h2.6M18.6 28h-2.6M31.2 22.8l1.9-1.9M20.8 33.2l-1.9 1.9M31.2 33.2l1.9 1.9M20.8 22.8l-1.9-1.9" stroke="var(--soft)" stroke-width="1.6" stroke-linecap="round"/><circle cx="${x}" cy="${y}" r="4.6" fill="var(--ink)" stroke="#12263a" stroke-width="1.5"/>`;
+}
+/* Visibility: four ridges one behind the other, of which one more shows from 3, 11 and 21 km. CWA gives a range such as 16-20, <1 or >30. */
+const RIDGES = [['M2 50L16 33L27 41L42 29L66 47','#8fc3ea'],['M2 42L12 30L24 36L39 22L53 32L66 26','#6397c2'],['M2 33L14 22L28 28L40 14L55 24L66 18','#47759c'],['M2 22L18 12L30 18L46 4L58 14L66 9','#345a7c']];
+function ridges(vis){
+  const km = String(vis).startsWith('<') ? 0 : parseFloat(String(vis).replace('>', '')), n = km >= 21 ? 4 : km >= 11 ? 3 : km >= 3 ? 2 : 1;
+  return RIDGES.map(([d, c], i) => i < n ? `<path d="${d}V50H2Z" fill="${c}"/>` : `<path d="${d}" stroke="var(--soft)" stroke-dasharray="2 3" opacity=".45"/>`).reverse().join('');
+}
+/* Sunshine: a sun with 14 rays, one for each hour so far, as Taiwan's longest day has not quite 14 */
+const sunRays = h => `<circle cx="26" cy="26" r="9" ${h > 0 ? 'fill="var(--sun)"' : 'stroke="var(--soft)" stroke-width="1.5" opacity=".7"'}/>`
+  + Array.from({ length: 14 }, (_, i) => `<path d="M26 12.5V4" transform="rotate(${(i*360/14).toFixed(1)} 26 26)" stroke="var(${h > i ? '--sun' : '--soft'})" stroke-width="3" stroke-linecap="round" opacity="${h > i ? (.45 + .55*Math.min(h - i, 1)).toFixed(2) : .28}"/>`).join('');
+const has = v => v != null, airName = o => '氣壓' + (o && has(o.p) && o.pT ? ` ${hm(o.pT)}` : '');
 function drawPics(o){
-  const has = v => v != null, calm = has(o.ws) && o.ws < .3, c = o.county || st.c;
+  const calm = has(o.ws) && o.ws < .3;
   const pic = (name, w, svg, v) => `<div><small>${name}</small><svg viewBox="0 0 ${w} 52" fill="none" aria-hidden="true">${svg}</svg><b${v ? '' : ' class="na"'}>${v || '-'}</b></div>`;
-  const tick = a => `<path d="M26 2.5v${a % 90 ? 3 : 5}" transform="rotate(${a} 26 26)" stroke="var(--soft)" stroke-width="${a ? 1 : 2}"${a ? ' opacity=".6"' : ''}/>`;
-  $('obF').innerHTML =
-    pic('溼度', 52, `<circle cx="26" cy="26" r="22" stroke="var(--well)" stroke-width="7"/>` + (o.rh > 0 ? `<circle cx="26" cy="26" r="22" pathLength="100" stroke="var(--cool)" stroke-width="7" stroke-dasharray="${Math.min(o.rh, 100)} 100" transform="rotate(-90 26 26)"/>` : '') + `<path transform="translate(14.3 14.1) scale(.45)" d="${DROP}" stroke="var(--soft)" stroke-width="3.3"/>`, has(o.rh) && `${o.rh}<i>%</i>`)
-    + pic('風', 52, `<circle cx="26" cy="26" r="23.5" fill="var(--well)" stroke="var(--ctl-line)"/>${[0,45,90,135,180,225,270,315].map(tick).join('')}` + (has(o.ws) ? `<g transform="translate(26 26)">${windMark(bft(o.ws), calm || o.wd == null ? null : (o.wd + 180) % 360, 1.35, true)}</g>` : ''), has(o.ws) && (calm ? '靜風' : `${wdTxt(o.wd, o.ws)} ${bft(o.ws)} 級`))
-    + pic('今日雨量', 52, rainDrop(o.rain), has(o.rain) && `${fx(o.rain)}<i> mm</i>`)
-    + pic('氣壓' + (o.pT ? ` ${hm(o.pT)}` : ''), 68, airCurve(o), has(o.p) && `${fx(o.p)}<i> hPa</i>`);
-  if (st.view === 'home' && has(o.p) && !PRS.has(c)) loadPressures(c).then(() => { const now = mainObs(); if (now && (now.county || st.c) === c) drawPics(now); });
+  $('obF').innerHTML = pic('溼度', 52, humRing(o.rh), has(o.rh) && `${o.rh}<i>%</i>`)
+    + pic('風', 52, compass(has(o.ws) && { ms: o.ws, wd: o.wd }), has(o.ws) && (calm ? '靜風' : `${wdTxt(o.wd, o.ws)} ${bft(o.ws)} 級`))
+    + pic('今日雨量', 52, rainDrop(o.rain, 'dropE'), has(o.rain) && `${fx(o.rain)}<i> mm</i>`)
+    + pic(airName(o), 68, airCurve(o), has(o.p) && `${fx(o.p)}<i> hPa</i>`);
+}
+/* The readings beside the temperature and its highest and lowest: always the same nine, in the same places, "-" where the station has none. One station only, never mixed.
+   k: n on the forecast page, o on the observation page */
+function obsPics(o, k){
+  o = o || {};
+  const pic = (name, w, v, svg, t) => `<div><small>${name}</small>${v ? `<svg viewBox="0 0 ${w} 52" fill="none" aria-hidden="true">${svg()}</svg><b>${v}</b>${t ? `<small>${hm(t)}</small>` : ''}` : '<b class="na">-</b>'}</div>`;
+  const wind = (name, w) => pic(name, 52, w && `${w.ms < .3 ? '靜風 ' : w.wd == null ? '' : DIRS[Math.round(w.wd/45)%8] + ' '}${w.ms}<i> m/s</i>`, () => compass(w), w && w.t);      // 東北 for 東北風, to be short
+  const sky = has(o.uv) || o.vis || has(o.sun);
+  return '<div class="pics">' + pic('相對溼度', 52, has(o.rh) && `${o.rh}<i>%</i>`, () => humRing(o.rh)) + pic('今日雨量', 52, has(o.rain) && `${fx(o.rain)}<i> mm</i>`, () => rainDrop(o.rain, 'drop' + k)) + pic(airName(o), 68, has(o.p) && `${fx(o.p)}<i> hPa</i>`, () => airCurve(o))
+    + '</div><div class="pics">' + wind('風勢', has(o.ws) && { ms: o.ws, wd: o.wd }) + wind('最大十分鐘平均風', o.m10) + wind('最大陣風', o.gust)
+    + (sky ? '</div><div class="pics">' + pic('紫外線指數', 52, has(o.uv) && `${o.uv}`, () => uvArc(o.uv)) + pic('能見度', 68, o.vis && `${esc(String(o.vis).replace('-', '–'))}<i> 公里</i>`, () => ridges(o.vis)) + pic('今日日照', 52, has(o.sun) && `${o.sun}<i> 小時</i>`, () => sunRays(o.sun))
+      : '</div><div class="none">' + ['紫外線指數', '能見度', '今日日照'].map(n => `<div><small>${n}</small> <b class="na">-</b></div>`).join('')) + '</div>';
 }
 
 function render(){
@@ -2191,7 +2227,7 @@ function render(){
     $('obIcon').innerHTML = icon(o.wx, isNight(o.time||nowIso()));
     $('obT').textContent = `${fx(o.t)}°C`;
     $('obM').innerHTML = words(`${o.st}測站 ${hm(o.time)}`, o.wx);
-    drawPics(o);
+    drawPics(o); wantPressures(o);
   } else { $('obIcon').innerHTML = ''; $('obT').textContent = '—'; $('obM').textContent = OV.saved ? '連上網路才會顯示' : '目前沒有觀測資料'; $('obF').innerHTML = ''; }
   $('obF').hidden = !o;
 
@@ -2200,14 +2236,13 @@ function render(){
   $('tabFc').setAttribute('aria-selected', st.tab==='fc'); $('tabObs').setAttribute('aria-selected', st.tab==='obs');
   $('pFc').hidden = st.tab !== 'fc'; $('pObs').hidden = st.tab !== 'obs';
 
-  /* Forecast page header: observations from the nearest station only, always 11 rows, "-" where the station has none; never mix stations */
-  $('nKv').innerHTML = obsRows(o);
-  drawWx('n', o);
+  /* Forecast page header: observations from the nearest station only, "-" where the station has none; never mix stations */
+  $('nKv').innerHTML = obsPics(o, 'n');
+  drawWx('n', o); drawTemp('n', o);
   if (o) {
-    $('nT').innerHTML = `${fx(o.t)}<small>°C</small>`;
     $('nM').textContent = `${hm(o.time)} 於（${o.county && o.county !== st.c ? o.county : ''}${o.tw || st.c}）${o.st}測站`;
   } else {
-    $('nT').innerHTML = `—<small>°C</small>`; $('nM').textContent = '附近目前沒有測站觀測資料';
+    $('nM').textContent = '附近目前沒有測站觀測資料';
   }
   setFold(false);
 
