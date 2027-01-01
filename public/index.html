@@ -1172,16 +1172,18 @@ $('tabFc').addEventListener('click', () => go('detail','fc'));
 $('tabObs').addEventListener('click', () => go('detail','obs'));
 /* Label and state of an expand button; the arrow follows aria-expanded */
 function setToggle(id, open){ $(id).querySelector('span').textContent = open ? '收合' : '展開'; $(id).setAttribute('aria-expanded', String(open)); }
-/* Expand/collapse the current-conditions block: measure the content height and animate it, without re-rendering values */
+/* Expand/collapse the current-conditions block: measure the content height and animate it, without re-rendering values.
+   Measured on the clipping box, because the height of nKv leaves out the margin above its first row. */
 function setFold(animate){
   const w = $('nWrap'), open = st.nOpen;
   setToggle('nTog', open);
   w.classList.toggle('open', open);
   if (!animate) { w.style.transition = 'none'; w.style.height = open ? 'auto' : '0px'; void w.offsetHeight; w.style.transition = ''; return; }
-  const full = $('nKv').scrollHeight + 'px';
+  const full = w.scrollHeight + 'px';
   if (open) {
     w.style.height = '0px'; void w.offsetHeight; w.style.height = full;
-    const done = e => { if (e.target === w && st.nOpen) w.style.height = 'auto'; w.removeEventListener('transitionend', done); };
+    /* The readings finish fading in first and that event bubbles up here, so wait for the height's own */
+    const done = e => { if (e.target !== w) return; w.removeEventListener('transitionend', done); if (st.nOpen) w.style.height = 'auto'; };
     w.addEventListener('transitionend', done);
   } else {
     w.style.height = full; void w.offsetHeight; w.style.height = '0px';
