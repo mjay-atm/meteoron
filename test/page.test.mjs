@@ -1638,7 +1638,7 @@ test("sources and privacy: opened by their own address, they ask for no data and
 test("sources: the page lists exactly the datasets that the Worker reads for it", () => {
   const read = new Set();
   for (const f of readdirSync(new URL("../src/", import.meta.url))) {
-    if (f === "mcp.js") continue;      // the connector, not the page
+    if (["mcp.js", "winds.js"].includes(f)) continue; // the connector, and forecasts that are only kept for a comparison: the page shows nothing of either
     for (const [id] of readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8").matchAll(/\b[A-Z]-[A-Z]\d{4}(-\d{3})?\b/g)) if (/-\d{3}$/.test(id) || id.startsWith("M-")) read.add(id);
   }
   const doc = new JSDOM(html.replace(/<script>[^]*<\/script>/, "<script></script>"), { url: base, virtualConsole: new VirtualConsole(), beforeParse() {} }).window.document;
