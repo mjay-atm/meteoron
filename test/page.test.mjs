@@ -443,77 +443,80 @@ test("entry page: one date leads the times under the place, and a time on anothe
   assert.equal(await shown("2027-01-01T06:52", null, null), "1/1（五）預報 — 起 · 觀測 — · 更新於 06:52", "a missing time stays missing");
 });
 
-test("entry page: the cards name neither the county nor the day's range, and the time follows the station's name", async () => {
-  const shown = async (town, { wx = "陰", hold = false } = {}) => {
+test("entry page: the cards do not name the county, and the time follows the station's name", async () => {
+  const shown = async (town, wx) => {
     const p = openPage({ local: { wxPick: { c: "桃園市", town } }, answer: async (u) => {
-      if (hold && u.pathname === "/api/town") return new Promise(() => {});
       if (!["/api/overview", "/api/town"].includes(u.pathname)) return undefined;
       const d = await (await loadedNow(Date.now)(u)).json();
       for (const o of [...Object.values(d.counties || {}).map((c) => c.obs), ...(d.stations || [])]) if (o) Object.assign(o, { st: "花蓮", time: "2027-01-01T11:20:00+08:00", wx });
       return Response.json(d);
     } });
-    await p.until(() => p.$("obT").textContent !== "—" && (!town || /載入中…$/.test(p.$("fcM").textContent) === hold));
-    if (!hold) await p.settle();
-    const lines = ["fcM", "obM"].map((id) => p.$(id).textContent);
-    assert.ok(!/桃園/.test(p.$("goFc").textContent));
+    await p.until(() => p.$("obT").textContent !== "—");
+    await p.settle();
+    assert.doesNotMatch(p.$("goFc").textContent + p.$("goObs").textContent, /桃園/);
     assert.deepEqual(p.errors, []);
+    const line = p.$("obM").textContent;
     p.close();
-    return lines;
+    return line;
   };
-  const a = await shown("中壢區"), b = await shown("", { wx: "" }), c = await shown("中壢區", { hold: true });
-  assert.match(a[0], /^(今天|明天) \d\d–\d\d時 · \S+ · 降雨 \d+%$/);
-  assert.match(b[0], /^(今天|明天)\S{2} · \S+ · 降雨 \d+%$/);
-  assert.equal(c[0], `${b[0]} · 鄉鎮預報載入中…`);
-  assert.deepEqual([a[1], b[1]], ["花蓮測站 11:20 · 陰", "花蓮測站 11:20"], "with and without a weather word");
+  assert.equal(await shown("中壢區", "陰"), "花蓮測站 11:20 · 陰");
+  assert.equal(await shown("", ""), "花蓮測站 11:20", "without a weather word");
 });
 
-/** The four days on the forecast card: [name, temperatures, chance of rain], and the capsules as [top, bottom] of the drawing */
-const fourDays = (p) => [...p.$("fcF").children].map((x) => [x.querySelector("small").textContent, x.querySelector("b").textContent.trim(), x.lastElementChild.textContent.trim()]);
-const capsulesOf = (p) => [...p.$("fcF").children].map((x) => { const r = x.querySelector('rect[fill^="url(#day"]'); return r && [+r.getAttribute("y"), +r.getAttribute("y") + +r.getAttribute("height")]; });
+/** The cells on the forecast card: [name, highest, lowest, chance of rain], and the capsules as [top, bottom] of the drawing */
+const cellsOf = (p) => [...p.$("fcF").children].map((x) => { const [name, pop] = x.querySelectorAll("small"), [hi, lo] = x.querySelectorAll("b"); return [name, hi, lo, pop].map((e) => e.textContent.trim()); });
+const capsulesOf = (p) => [...p.$("fcF").children].map((x) => { const r = x.querySelector('rect[fill^="url(#cell"]'); return r && [+r.getAttribute("y"), +r.getAttribute("y") + +r.getAttribute("height")]; });
 
-test("entry page: the forecast card has the township's next four days, each from 06:00 to 06:00", async () => {
-  const at = (s) => `${s}:00+08:00`, day = (d) => [[`2027-01-0${d}T06:00`, `2027-01-0${d}T18:00`], [`2027-01-0${d}T18:00`, `2027-01-0${d + 1}T06:00`]];
-  const WEEK = [1, 2, 3, 4, 5].flatMap(day), V = [[15, 18, 10, "晴"], [14, 16, 30, "陰短暫雨"], [13, 17, 20, "多雲"], [12, 15, 0, "晴"], [12, 20, null, "晴"], [13, 15, 40, "陰"], [14, 21, null, "多雲"], [13, 16, null, "陰短暫雨"], [10, 22, null, "晴"], [9, 12, null, "晴"]];
-  const open = async (now, { from = 0, values = V, town = "中壢區", answer = () => undefined } = {}) => {
-    const clock = () => Date.parse(at(now)), periods = WEEK.map(([s, e], i) => ({ s: at(s), e: at(e), lo: values[i][0], hi: values[i][1], pop: values[i][2], wx: values[i][3] })).slice(from);
+test("entry page: the forecast card has today and tomorrow by half-days and then whole days, in eight cells at any time of day", async () => {
+  const at = (s) => `${s}:00+08:00`, two = (n) => String(n).padStart(2, "0"), day = (d) => [[`2027-01-${two(d)}T06:00`, `2027-01-${two(d)}T18:00`], [`2027-01-${two(d)}T18:00`, `2027-01-${two(d + 1)}T06:00`]];
+  const V = [[15, 18, 10, "晴"], [14, 16, 30, "陰短暫雨"], [13, 17, 20, "多雲"], [12, 15, 0, "晴"], [12, 20, null, "晴"], [13, 15, 40, "陰"], [14, 21, null, "多雲"], [13, 16, null, "陰短暫雨"], [10, 22, null, "晴"], [9, 12, null, "晴"], [11, 19, null, "多雲"], [12, 14, null, "陰"], [15, 23, null, "晴"], [14, 18, null, "晴"], [16, 24, null, "晴"], [15, 17, null, "晴"]];
+  const WEEK = [1, 2, 3, 4, 5, 6, 7, 8].flatMap(day), weekOf = (values, from = 0, first) => WEEK.map(([s, e], i) => ({ s: at(s), e: at(e), lo: values[i][0], hi: values[i][1], pop: values[i][2], wx: values[i][3] })).slice(from).map((p, i) => (i || !first ? p : { ...p, s: at(first) }));
+  const open = async (now, { from = 0, first, values = V, town = "中壢區", answer = () => undefined } = {}) => {
+    const clock = () => Date.parse(at(now)), periods = weekOf(values, from, first);
     const p = openPage({ local: { wxPick: { c: "桃園市", town } }, now: clock, answer: async (u) => answer(u) || (u.pathname === "/api/towns" ? Response.json({ fetched: at(now), towns: { [town]: { periods } } }) : loadedNow(clock)(u)) });
     await p.until(() => p.$("obT").textContent !== "—");
     await p.settle();
     return p;
   };
-  const days = async (...a) => { const p = await open(...a), d = fourDays(p); assert.deepEqual(p.errors, []); p.close(); return d; };
-  const rest = [["明天", "12–17°", "20%"], ["後天", "12–20°", "40%"], ["週一", "13–21°", "-"]];
-  assert.deepEqual(await days("2027-01-01T09:00"), [["今天", "14–18°", "30%"], ...rest], "the highest chance of day and night, and none where CWA gives none");
-  assert.deepEqual(await days("2027-01-01T20:00", { from: 1 }), [["今晚", "14–16°", "30%"], ...rest]);
-  assert.deepEqual(await days("2027-01-02T01:00", { from: 1 }), [["凌晨", "14–16°", "30%"], ["今天", "12–17°", "20%"], ["明天", "12–20°", "40%"], ["後天", "13–21°", "-"]], "past midnight");
-  assert.deepEqual((await days("2027-01-02T05:30", { from: 2 }))[0], ["今天", "12–17°", "20%"], "once CWA has dropped the night");
-  assert.deepEqual((await days("2027-01-01T20:00"))[0][0], "今晚", "a period that is over is left out");
+  const cells = async (...a) => { const p = await open(...a), d = cellsOf(p); assert.deepEqual(p.errors, []); p.close(); return d; };
+  const tonight = ["今晚", "16°", "14°", "30%"], after = [["明早", "17°", "13°", "20%"], ["明晚", "15°", "12°", "0%"], ["後天", "20°", "12°", "40%"], ["週一", "21°", "13°", "-"], ["週二", "22°", "9°", "-"], ["週三", "19°", "11°", "-"]];
+  const day1 = [["今早", "18°", "15°", "10%"], tonight, ...after];
+  assert.deepEqual(await cells("2027-01-01T06:00"), day1, "the chance of a day is the higher of day and night, and none where CWA gives none");
+  assert.deepEqual(await cells("2027-01-01T11:59"), day1);
+  assert.deepEqual(await cells("2027-01-01T12:00"), [["下午", "18°", "15°", "10%"], ...day1.slice(1)], "after noon");
+  assert.deepEqual(await cells("2027-01-01T11:30", { first: "2027-01-01T12:00" }), [["下午", "18°", "15°", "10%"], ...day1.slice(1)], "the period from noon on, issued before noon");
+  const evening = [tonight, ...after, ["週四", "23°", "14°", "-"]];
+  assert.deepEqual(await cells("2027-01-01T17:20", { from: 1 }), evening, "CWA has dropped today's daytime: a day moves up");
+  assert.deepEqual(await cells("2027-01-01T18:00"), evening, "a period that is over is left out");
+  assert.deepEqual(await cells("2027-01-01T23:40", { from: 1, first: "2027-01-02T00:00" }), evening, "the rest of the night, issued before midnight");
+  const day2 = [["今早", "17°", "13°", "20%"], ["今晚", "15°", "12°", "0%"], ["明早", "20°", "12°", "-"], ["明晚", "15°", "13°", "40%"], ["後天", "21°", "13°", "-"], ["週二", "22°", "9°", "-"], ["週三", "19°", "11°", "-"], ["週四", "23°", "14°", "-"]];
+  for (const [now, o] of [["00:00", { from: 1 }], ["01:00", { from: 1, first: "2027-01-02T00:00" }], ["05:30", { from: 2 }], ["06:00", { from: 1 }]]) assert.deepEqual(await cells(`2027-01-02T${now}`, o), day2, `past midnight, ${now}: the cells are those of the new day`);
 
-  // One scale for all; below zero the range is written in words; a missing temperature stays missing
-  const cold = V.map((v) => [...v]); [cold[2], cold[3]] = [[-3, 2, 0, "晴"], [-6, -1, 0, "晴"]]; [cold[4], cold[5]] = [[null, null, 10, "晴"], [null, null, 10, "晴"]]; [cold[6], cold[7]] = [[5, 5, 10, "晴"], [5, 5, 10, "晴"]];
-  const p = await open("2027-01-01T09:00", { values: cold }), cap = capsulesOf(p);
-  assert.deepEqual(fourDays(p).map((x) => x[1]), ["14–18°", "-6 到 2°", "-", "5°"]);
-  assert.deepEqual([cap[0][0], cap[1][1], cap[2]], [3, 59, null], "the warmest reaches the top, the coldest the foot");
-  const per = (cap[0][1] - cap[0][0] - 10) / 4;
-  assert.ok(Math.abs(cap[1][1] - cap[1][0] - 10 - 8 * per) < .3 && Math.abs(cap[3][1] - cap[3][0] - 10) < .1, "a degree is as high in every capsule");
+  // The icon is that of the day, or of the night in a cell of its own; one scale for all; a missing temperature stays missing
+  const cold = V.map((v) => [...v]); [cold[1], cold[2]] = [[-6, -1, 0, "晴"], [5, 5, 10, "晴"]]; [cold[6], cold[7]] = [[null, null, 10, "晴"], [null, null, 10, "晴"]]; cold[12] = [0, 1, null, "晴"];
+  const p = await open("2027-01-01T09:00", { values: cold }), cap = capsulesOf(p), icons = [...p.$("fcF").children].map((x) => x.querySelector("svg").innerHTML);
+  assert.deepEqual(cellsOf(p).map((x) => x.slice(1, 3).join(" ")), ["18° 15°", "-1° -6°", "5° 5°", "15° 12°", "20° 12°", "- -", "22° 9°", "19° 11°"]);
+  assert.ok(icons[0] === icons[2] && icons[1] === icons[3] && icons[0] !== icons[1], "sun by day, moon by night");
+  assert.deepEqual([cap[6][0], cap[1][1], cap[5]], [1, 55, null], "the warmest reaches the top, the coldest the foot");
+  const per = (cap[1][1] - cap[1][0] - 10) / 5;
+  assert.ok(Math.abs(cap[0][1] - cap[0][0] - 10 - 3 * per) < .3 && Math.abs(cap[2][1] - cap[2][0] - 10) < .1, "a degree is as high in every capsule");
   assert.equal(new Set([...p.$("vHome").querySelectorAll("[id]")].map((x) => x.id)).size, p.$("vHome").querySelectorAll("[id]").length, "no id twice");
   p.$("goFc").click();
   await p.until(() => p.$("tmap").querySelector("path"));      // loaded for the card, and used for the map as well
   assert.equal(p.requests.filter((u) => u.includes("/api/towns")).length, 1);
   p.close();
 
-  // A whole county has its own days, without a request; a failure is said
-  const week = WEEK.map(([s, e], i) => ({ s: at(s), e: at(e), lo: V[i][0], hi: V[i][1], pop: V[i][2], wx: V[i][3] }));      // fixed dates: the sample week begins at the real time of the run, and by day holds only three days
+  // A whole county has its own cells, without a request; a failure is said. Fixed dates: the sample week begins at the real time of the run
   const overview = loadedNow(() => Date.parse(at("2027-01-01T09:00")))(new URL("/api/overview", base)).then((r) => r.json());
-  const county = await open("2027-01-01T09:00", { town: "", answer: (u) => (u.pathname === "/api/overview" ? overview.then((d) => Response.json({ ...d, counties: { ...d.counties, 桃園市: { ...d.counties["桃園市"], periods: week } } })) : undefined) });
+  const county = await open("2027-01-01T09:00", { town: "", answer: (u) => (u.pathname === "/api/overview" ? overview.then((d) => Response.json({ ...d, counties: { ...d.counties, 桃園市: { ...d.counties["桃園市"], periods: weekOf(V) } } })) : undefined) });
   assert.equal(county.requests.filter((u) => u.includes("/api/towns")).length, 0);
-  assert.deepEqual(fourDays(county), [["今天", "14–18°", "30%"], ...rest]);
+  assert.deepEqual(cellsOf(county), day1);
   county.close();
   const failed = await open("2027-01-01T09:00", { answer: (u) => (u.pathname === "/api/towns" ? Response.json({ error: "x" }, { status: 502 }) : undefined) });
   assert.equal(failed.$("fcF").textContent, "這一區未來幾天的預報暫時抓不到");
   failed.close();
   const slow = await open("2027-01-01T09:00", { answer: (u) => (u.pathname === "/api/towns" ? new Promise(() => {}) : undefined) });
-  assert.ok(fourDays(slow).every(([name, t, pop]) => name && !t && !pop) && slow.$("fcF").children.length, "only the names while it loads");
+  assert.ok(cellsOf(slow).every(([name, ...rest]) => name && rest.every((x) => !x)) && slow.$("fcF").children.length, "only the names while it loads");
   slow.close();
 });
 
@@ -3181,8 +3184,7 @@ test("offline: the page opens on the forecast loaded last, says when that was, a
   await p.settle();
   assert.match(p.$("offNote").textContent, new RegExp(`^連不上網路，這是 .+${hhmm(at)} 載入的預報。警特報和觀測連上網路才會顯示。$`));
   assert.equal(p.$("place").textContent, "桃園市中壢區");
-  assert.match(p.$("goFc").textContent, /\d°C/);
-  assert.ok(fourDays(p).length && fourDays(p).every(([, t]) => /\d°$/.test(t)), "the days of the township are kept as well");
+  assert.ok(cellsOf(p).length && cellsOf(p).every(([, hi, lo]) => /\d°$/.test(hi) && /\d°$/.test(lo)), "the cells of the township are kept as well");
   assert.match(p.$("homeSub").textContent, /^\d+\/\d+（.）預報 \d\d:\d\d 起$/, "the date of the forecast, no observation and no time of loading: that is in the note above");
   assert.deepEqual([p.$("goObs").disabled, p.$("obM").textContent, p.$("warnHome").innerHTML, p.$("stat").textContent], [true, "連上網路才會顯示", "", "先顯示上次選的地點"]);
   p.$("goFc").click();
@@ -3215,7 +3217,8 @@ test("offline: periods that are over are left out, and a forecast is not shown a
   await p.until(() => !p.$("offNote").hidden);
   const next = first.find((x) => Date.parse(x.e) > later);
   assert.ok(next && next !== first[0]);
-  assert.match(p.$("fcM").textContent, new RegExp(` ${next.s.slice(11, 13)}–`));
+  p.$("goFc").click();
+  assert.match(p.$("sumTxt").textContent, new RegExp(` ${next.s.slice(11, 13)}–`));
   p.close();
   const old = openPage({ local, now: () => at + 8 * 24 * H, browser: { onLine: false }, answer: noNet });
   await old.until(() => /資料載入失敗：目前沒有網路/.test(old.w.document.body.textContent));
