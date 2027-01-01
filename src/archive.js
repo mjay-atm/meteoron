@@ -34,6 +34,8 @@ const GUST_KEEP = HISTORY_H * STEPS; // 10-minute gusts are kept this long, thei
 const GUST_SHOWN = 26 * STEPS; // 10-minute gusts returned: those of the page's 24 hours
 const GUST_SITE = 70 * STEPS; // the site offers its files for 3 days
 const GUST_GIVE_UP = 3 * STEPS; // a file that fails when it is older than this is not asked for again
+const GUST_AGAIN = (tries) => Math.min(60, GUST_PAUSE * 2 ** (tries - 1)); // minutes until a file that could not be read is asked for again
+const GUST_FAILS = 4; // requests in a row without a file before the site is left alone for longer
 const REFUSED_MS = 24 * HOUR_MS;
 
 const WEATHER_PARAMS = {
@@ -54,6 +56,8 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS gust10 (t INTEGER PRIMARY KEY, v TEXT NOT NULL)",
   // One row: the minute of the last request, and how soon files are asked for (PACE in gusts.js)
   `CREATE TABLE IF NOT EXISTS gust_pace (one INTEGER PRIMARY KEY CHECK (one = 1), asked INTEGER NOT NULL, ${PACE_COLS.map((c) => `${c} INTEGER NOT NULL`).join(", ")})`,
+  // Files that could not be read: how often they were asked for, and the minute of the last time
+  "CREATE TABLE IF NOT EXISTS gust_missed (t INTEGER PRIMARY KEY, tries INTEGER NOT NULL, asked INTEGER NOT NULL)",
   "DROP TABLE IF EXISTS gust_file", // of 2026-12-31: the wait learnt from Last-Modified, which did not get shorter
 ];
 
@@ -299,25 +303,28 @@ export class ObservationArchive {
    * Run every minute. Ask for one file of 10-minute gusts at most: the newest one due, else the newest one missing since the
    * first, else one to be checked. So while all goes well that is one request in 10 minutes, and never two within 5.
    *
-   * When the newest file is not there yet it is asked for once more, 5 minutes later. Any other failure, a second one in a row
-   * too, doubles the wait, from 10 minutes up to 6 hours, and until a file is read again none is asked for early.
+   * A file that cannot be read does not hold up the next one. It is asked for again after 5 minutes, then between the later
+   * files, after 10, 20, 40 and then every 60 minutes. After two failures in a row only files not asked for before are due.
+   * After four the wait doubles, from 10 minutes up to 6 hours, and until a file is read again none is asked for early.
    */
   async collectGusts(now = Date.now()) {
     const minute = Math.floor(now / 60e3), ageOf = (t) => minute - t * STEP_MIN, dueAfter = (wait) => Math.floor((minute - wait) / STEP_MIN);
     const marks = (job) => this.sql.exec("SELECT COUNT(*) AS n, MIN(at) AS first, MAX(at) AS last FROM done WHERE job = ?", job).toArray()[0];
     const [{ asked, ...pace } = { asked: -Infinity, ...PACE }] = this.sql.exec(`SELECT asked, ${PACE_COLS.join(", ")} FROM gust_pace`).toArray();
-    const fail = marks("gust-fail"), no = marks("gust-refused");
+    const fail = marks("gust-fail"), no = marks("gust-refused"), stopped = fail.n >= GUST_FAILS;
     if (no.n && now < no.last * 60e3 + REFUSED_MS) return { gusts: "refused" };
-    if (fail.n && minute < fail.last + Math.min(360, 10 * 2 ** (fail.n - 1))) return { gusts: "waiting" };
+    if (stopped && minute < fail.last + Math.min(360, 10 * 2 ** (fail.n - GUST_FAILS))) return { gusts: "waiting" };
     if (minute < asked + GUST_PAUSE) return { gusts: "waiting" };
-    const due = dueAfter(fail.n ? WHOLE : pace.wait);
+    const due = dueAfter(stopped ? WHOLE : pace.wait);
     const got = new Set(this.sql.exec("SELECT at FROM done WHERE job = 'gust' AND at > ?", due - GUST_SITE).toArray().map((r) => r.at));
+    const missed = new Map(this.sql.exec("SELECT t, tries, asked FROM gust_missed").toArray().map((r) => [r.t, r]));
+    const askable = (t) => { const m = missed.get(t); return !got.has(t) && (!m || stopped || (fail.n < 2 && minute >= m.asked + GUST_AGAIN(m.tries))); };
     const first = got.size ? Math.min(...got) : due, check = marks("gust-again");
     let t = due;
-    while (t >= first && got.has(t)) t--;
+    while (t >= first && !askable(t)) t--;
     const again = t < first;
     if (again) {
-      if (!check.n || check.first > dueAfter(WHOLE)) return { gusts: 0 };
+      if (fail.n || !check.n || check.first > dueAfter(WHOLE)) return { gusts: 0 };
       t = check.first;
       this.sql.exec("DELETE FROM done WHERE job = 'gust-again' AND at = ?", t); // once, whatever the answer
     }
@@ -327,13 +334,16 @@ export class ObservationArchive {
       if (e instanceof Refused) {
         this.setDone("gust-refused", minute);
         this.setPace(minute, { ...pace, wait: WHOLE, sure: WHOLE, files: 0, found: 1 }); // perhaps for asking early
-      } else if (e instanceof NotThere && ageOf(t) < WHOLE && !fail.n && !marks("gust-early").n) {
-        this.setDone("gust-early", minute);
-        this.setPace(minute, nextPace(pace, { age: ageOf(t) })[0]);
-      } else {
-        this.setDone("gust-fail", minute);
-        if (dueAfter(0) - t > GUST_GIVE_UP) { this.setDone("gust", t); this.saveHourlyGust(Math.ceil(t / STEPS)); }
+        return { gusts: "failed" };
       }
+      this.setDone("gust-fail", minute);
+      this.setPace(minute, e instanceof NotThere && !missed.has(t) && ageOf(t) < WHOLE ? nextPace(pace, { age: ageOf(t) })[0] : pace);
+      if (again) return { gusts: "failed" };
+      if (dueAfter(0) - t > GUST_GIVE_UP) {
+        this.setDone("gust", t);
+        this.sql.exec("DELETE FROM gust_missed WHERE t = ?", t);
+        this.saveHourlyGust(Math.ceil(t / STEPS));
+      } else this.sql.exec("INSERT OR REPLACE INTO gust_missed (t, tries, asked) VALUES (?, ?, ?)", t, (missed.get(t)?.tries ?? 0) + 1, minute);
       return { gusts: "failed" };
     }
     const changed = this.saveGusts(rows, t, Math.max(t, ...got), again);
@@ -370,7 +380,8 @@ export class ObservationArchive {
       for (const h of hours) this.saveHourlyGust(h);
       this.sql.exec("DELETE FROM gust10 WHERE t < ?", t - GUST_KEEP);
       this.sql.exec("DELETE FROM done WHERE job = 'gust' AND at < ?", t - GUST_SITE);
-      this.sql.exec("DELETE FROM done WHERE job IN ('gust-early', 'gust-fail', 'gust-refused')");
+      this.sql.exec("DELETE FROM done WHERE job IN ('gust-early', 'gust-fail', 'gust-refused')"); // gust-early: written until 2027-01-01
+      this.sql.exec("DELETE FROM gust_missed WHERE t = ? OR t < ?", t, t - GUST_SITE);
     });
     return changed;
   }
