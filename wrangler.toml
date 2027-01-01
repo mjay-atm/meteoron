@@ -18,6 +18,11 @@ class_name = "ObservationArchive"
 name = "RAIN"
 class_name = "RainForecast"
 
+# Winds that CWA forecasts, kept to compare them with the observations (src/winds.js): a third Durable Object.
+[[durable_objects.bindings]]
+name = "WINDS"
+class_name = "WindForecasts"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ObservationArchive"]
@@ -26,8 +31,12 @@ new_sqlite_classes = ["ObservationArchive"]
 tag = "v2"
 new_sqlite_classes = ["RainForecast"]
 
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["WindForecasts"]
+
 # The reading taken on the hour appears some 5 to 25 minutes later, so look for it every 5 minutes until minute 40.
-# The same runs have the rain forecast object look for a new run of the numerical models.
+# The same runs have the rain forecast object look for a new run of the numerical models, and then keep the winds of new forecasts.
 # Every minute: read new cloud pictures before anyone asks for them, and the next file of 10-minute gusts when it is due (src/index.js tells the two apart by their text).
 [triggers]
 crons = ["5-40/5 * * * *", "* * * * *"]
@@ -64,6 +73,8 @@ CLOUD_FIRST = "noaa"
 CLOUD_AHEAD = "on"
 # "on": the 10-minute gusts of some 500 automatic stations are read from CWA's QPEplus site, one file per 10 minutes (src/gusts.js); anything else: no request to that site.
 QPEPLUS_GUSTS = "on"
+# "on": the winds of CWA's township forecast and 3 km model are kept for 35 days (src/winds.js); anything else: none are read, and those kept go after that time.
+KEEP_WINDS = "on"
 # Max API requests per IP per minute
 RATE_LIMIT_PER_MIN = "60"
 

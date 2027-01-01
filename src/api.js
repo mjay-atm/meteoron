@@ -1,6 +1,6 @@
 /**
- * Data API for the weather page (/api/overview, /api/town, /api/towns, /api/rain, /api/radar, /api/clouds, /api/stations, /api/points, /api/history)
- * and for the log of the requests for gusts (/api/gust-log, public/gust-log.html).
+ * Data API for the weather page (/api/overview, /api/town, /api/towns, /api/rain, /api/radar, /api/clouds, /api/stations, /api/points, /api/history),
+ * for the log of the requests for gusts (/api/gust-log, public/gust-log.html) and for the winds kept to compare with observations (/api/winds).
  *
  * /api/rain gives the townships' amounts; with map=1 the distribution too, as outlines to draw on the map;
  * with week=1 the periods of CWA's numerical models as well.
@@ -10,6 +10,7 @@
  *
  * Protection:
  *  1. Origin check: only requests from this site's page (or origins in ALLOWED_ORIGINS).
+ *     Not for /api/winds, which no page uses: it is read by scripts and opened by its address, and holds only CWA's public forecasts.
  *  2. Rate limit: at most RATE_LIMIT_PER_MIN requests per client per minute (default 60).
  *     A client is an IPv4 address or an IPv6 /64 network.
  *     Uses the API_LIMITER binding (Cloudflare Rate Limiting) if set, else an in-memory counter.
@@ -28,6 +29,7 @@ import { AREAS } from "./clouds.js";
 import { cloudPicture, trueColour } from "./pictures.js";
 import { radarEchoes, rainForecast } from "./rain.js";
 import { pastTime } from "./shared.js";
+import { keptWinds } from "./winds.js";
 
 const RESULT_TTL = 300; // seconds: parsed API results
 const RADAR_TTL = 60; // seconds: radar echoes. New ones come every 10 minutes, and past ones are kept by the Durable Object
@@ -59,10 +61,10 @@ export async function handleApi(request, env, ctx, url) {
     return new Response(null, { status: 204, headers: { ...cors, "Access-Control-Allow-Methods": "GET", "Access-Control-Max-Age": "86400" } });
   }
   if (request.method !== "GET" && request.method !== "HEAD") return jsonRes({ error: "method not allowed" }, 405, { Allow: "GET" });
-  if (!isAllowedRequest(request, allowed)) return jsonRes({ error: "forbidden" }, 403);
+  const route = url.pathname.replace(/\/+$/, "");
+  if (route !== "/api/winds" && !isAllowedRequest(request, allowed)) return jsonRes({ error: "forbidden" }, 403);
   if (!(await underLimit(request, env))) return jsonRes({ error: "請求太頻繁，請稍後再試。" }, 429, { ...cors, "Retry-After": "60" });
 
-  const route = url.pathname.replace(/\/+$/, "");
   const withStations = () => Math.min(RESULT_TTL, Math.max(1, left("stations")));
   try {
     let key, build, ttl = RESULT_TTL;
@@ -132,6 +134,9 @@ export async function handleApi(request, env, ctx, url) {
       key = "gust-log";
       build = () => gustLog(env);
       ttl = HISTORY_TTL;
+    } else if (route === "/api/winds") {
+      const res = await keptWinds(env, url.searchParams); // not cached: an entry can have 1 MB
+      return new Response(res.body, { status: res.status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...cors } });
     } else {
       return jsonRes({ error: "not found" }, 404, cors);
     }

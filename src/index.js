@@ -13,6 +13,7 @@
  *   /api/stations     Current observations of every station in a county (for the page's map)
  *   /api/history      Saved hourly observations of one station (for the page)
  *   /api/gust-log     What became of each request for 10-minute gusts (for /gust-log)
+ *   /api/winds        Winds that CWA forecast in the last weeks, to compare with the observations (for no page)
  *   /mcp/<MCP_SECRET> Claude's CWA-MCP connector (behaviour unchanged)
  *
  * A cron trigger saves every station's hourly observations in a Durable Object (src/archive.js).
@@ -20,6 +21,7 @@
  * The same trigger has it look for a new run of the models.
  * Others of its class read and keep the satellite's cloud pictures (src/pictures.js). A second cron trigger, every minute, has them read before anyone asks.
  * It also has the archive look whether the next file of 10-minute gusts is due (src/gusts.js).
+ * A third Durable Object keeps the winds that CWA forecasts (src/winds.js); the first trigger has it look for new ones after everything else.
  *
  * Secrets (set in Cloudflare, never in the repo):
  *   CWA_API_KEY  CWA authorization key
@@ -30,9 +32,11 @@ import { handleApi } from "./api.js";
 import { collectGusts, collectObservations } from "./archive.js";
 import { readAhead } from "./pictures.js";
 import { readModels } from "./rain.js";
+import { keepWinds } from "./winds.js";
 
 export { ObservationArchive } from "./archive.js";
 export { RainForecast } from "./rain.js";
+export { WindForecasts } from "./winds.js";
 
 export default {
   async fetch(request, env, ctx) {
@@ -60,7 +64,7 @@ export default {
       await Promise.all([readAhead(env), collectGusts(env)]);
       return;
     }
-    await Promise.all([collectObservations(env), readModels(env)]);
+    await Promise.all([collectObservations(env), readModels(env)]).finally(() => keepWinds(env));
   },
 };
 

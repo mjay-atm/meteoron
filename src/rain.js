@@ -27,7 +27,7 @@ import { CLOUDS } from "./clouds.js";
 import { outline } from "./contours.js";
 import { UserError, cwaHistoryFile } from "./cwa.js";
 import { readEcho } from "./echo.js";
-import { MODELS, modelHours, periodsOf } from "./model.js";
+import { MODELS, modelHours, periodsOf, startOf } from "./model.js";
 import { CloudPictures } from "./pictures.js";
 import { POINTS, ZONES } from "./rain-points.js";
 import { HOUR_MS, PAST_KEEP_MS, call, cwaPublicFile, iso } from "./shared.js";
@@ -645,10 +645,7 @@ export class RainForecast {
     const old = this.models[name] || await this.storage.get(name);
     if (old && old.format === MODEL_FORMAT) this.models[name] = old;
     // The files come out in the order of their hours, so the description of the last one shows whether a run is complete
-    const about = await (await cwaPublicFile(path(model.last, "json"))).json();
-    const t = /^(\d{4})(\d\d)(\d\d)(\d\d)00$/.exec(about.cwaopendata.dataset.datasetInfo.InitialTime);
-    if (!t) throw new Error("unexpected start of the model run");
-    const run = Date.UTC(t[1], t[2] - 1, t[3], t[4]), last = this.models[name];
+    const run = startOf(await (await cwaPublicFile(path(model.last, "json"))).json()), last = this.models[name];
     if (last && last.run === run) return;
 
     const hours = modelHours(model, run), totals = [];
