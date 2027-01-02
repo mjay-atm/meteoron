@@ -91,6 +91,217 @@ function openPage({ path = "", local = {}, session = {}, pos = null, version = n
   return { w, $, towns, until, settle, errors, navigations, requests, drawn, clouds, eyes, near: () => { for (const f of eyes.splice(0)) f([{ isIntersecting: true }]); }, close: () => { open.delete(w); w.close(); } };
 }
 
+/* The observation card has its reading: all of the place is drawn in one step */
+const loaded = (p) => /°C$/.test(p.$("obT").textContent);
+
+/** Every state that the page could show from now on, as read() gives it, without repeats */
+function states(p, read) {
+  const list = [JSON.stringify(read())];
+  new p.w.MutationObserver(() => { const x = JSON.stringify(read()); if (x !== list.at(-1)) list.push(x); }).observe(p.w.document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  return () => list.map((x) => JSON.parse(x));
+}
+/** An answer for openPage() that waits: hold(test) keeps the requests back that it is true for, until the function that it returns is called */
+function gate() {
+  let test = () => false, go = () => {}, wait = null;
+  return { answer: async (u) => { if (test(u)) await wait; }, hold(t) { test = t; wait = new Promise((r) => { go = r; }); return () => { test = () => false; go(); }; } };
+}
+const entry = (p) => [p.$("place").textContent, p.$("obM").textContent, p.$("obT").textContent, [...p.$("fcF").querySelectorAll("b")].map((b) => b.textContent).join(" "), warnings(p).map((w) => w[1]).join()];
+const storedPick = (p) => JSON.parse(p.w.localStorage.getItem("wxPick"));
+
+test("another place: a county picked by hand is shown whole at once, and nothing of a single township before or after", async () => {
+  const taipei = { county: "臺北市", town: "中正區", towns: [{ n: "中正區", lat: 25.03, lon: 121.52 }, { n: "士林區", lat: 25.09, lon: 121.52 }], stations: [], slots: [], temps: [], fetched: new Date().toISOString() };
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: (u) => (u.pathname === "/api/town" && u.searchParams.get("county") === "臺北市" ? Response.json(taipei) : undefined) });
+  await p.until(() => loaded(p));
+  const seen = states(p, () => entry(p));
+  pickIn(p, "cty", "臺北市");
+  assert.deepEqual([p.$("place").textContent, p.$("cty").value, p.$("town").value, p.$("town").options[0].textContent, storedPick(p)], ["臺北市", "臺北市", "", "全市", { c: "臺北市", town: "" }], "without waiting for anything");
+  await p.until(() => p.towns().join() === "中正區,士林區"); await p.settle();
+  assert.equal(seen().length, 2, "one change, also once the list of townships is in");
+  assert.ok(!p.requests.some((r) => /county=臺北市&town=/.test(r)));
+  // The same on the observation page, from the menu and from the tiles at the bottom
+  p.$("goObs").click();
+  await p.until(() => /^臺北市/.test(p.$("oSub").textContent));
+  p.w.document.querySelector('.tile[data-c="桃園市"]').click();
+  await p.until(() => p.$("oTitle").textContent === "桃園市測站觀測");
+  assert.deepEqual([p.$("town").value, storedPick(p)], ["", { c: "桃園市", town: "" }]);
+  pickIn(p, "cty", "臺北市");
+  await p.until(() => p.$("oTitle").textContent === "臺北市測站觀測");
+  assert.equal(p.$("town").value, "");
+  // And on the forecast page, where the three-hourly block waits for a township
+  p.$("tabFc").click();
+  await p.until(() => p.$("tmap").querySelector("path[data-n]"));
+  pickIn(p, "cty", "桃園市");
+  await p.until(() => p.$("mTitle").textContent === "桃園市各行政區");
+  assert.deepEqual([p.$("threeH").hidden, p.$("noThree").hidden, p.$("town").value], [true, false, ""]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("another place: a township's page comes in one step, and until then the place before stays whole", async () => {
+  const g = gate(), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: g.answer });
+  await p.until(() => loaded(p));
+  const seen = states(p, () => entry(p)), go = g.hold((u) => u.pathname === "/api/town");
+  pickIn(p, "town", "大溪區");
+  await p.settle();
+  assert.deepEqual([p.$("place").textContent, p.$("town").value, storedPick(p).town], ["桃園市中壢區", "大溪區", "中壢區"], "only the menu shows what was picked");
+  await p.until(() => p.$("stat").textContent === "正在載入桃園市大溪區…");
+  go();
+  await p.until(() => p.$("place").textContent === "桃園市大溪區"); await p.settle();
+  assert.equal(seen().length, 2);
+  assert.ok(seen()[1].every((x, i) => i === 4 || (x && !/—/.test(x))), "nothing is empty");
+  assert.deepEqual([p.$("stat").textContent, storedPick(p).town], ["手動選定", "大溪區"]);
+  // On the forecast page the map marks the township at once; the rest follows together
+  p.$("goFc").click();
+  await p.until(() => p.$("tmap").querySelector("path.on"));
+  const back = g.hold((u) => u.pathname === "/api/town"), fc = () => [p.$("nM").textContent.match(/（(.+?)）/)?.[1], p.$("thPlace").textContent, p.$("rPlace").textContent];
+  const parts = states(p, fc);
+  p.$("tmap").querySelector('path[data-n="桃園區"]').dispatchEvent(new p.w.Event("click", { bubbles: true }));
+  assert.deepEqual([p.$("tmap").querySelector("path.on").dataset.n, p.$("mPick").querySelector("b").textContent, p.$("thPlace").textContent], ["桃園區", "桃園區", "大溪區"]);
+  back();
+  await p.until(() => p.$("thPlace").textContent === "桃園區"); await p.settle();
+  assert.deepEqual(parts().length, 2);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("another place: with a slow connection its name comes after 1.5 seconds with empty boxes, never with figures of the place before", async () => {
+  const g = gate(), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: g.answer });
+  await p.until(() => loaded(p));
+  const names = [...p.$("obF").querySelectorAll("small")].map((x) => x.textContent.split(" ")[0]), go = g.hold((u) => u.pathname.startsWith("/api/"));
+  pickIn(p, "town", "大溪區");
+  await p.until(() => p.$("place").textContent === "桃園市大溪區");
+  assert.deepEqual([p.$("obT").textContent.trim(), p.$("obM").textContent.trim(), p.$("obF").hidden, [...p.$("obF").querySelectorAll("b")].map((b) => b.textContent.trim()).join("")], ["", "", false, ""]);
+  assert.deepEqual([...p.$("obF").querySelectorAll("small")].map((x) => x.textContent), names, "the same four boxes");
+  assert.equal(storedPick(p).town, "中壢區", "not before its forecast is here");
+  p.$("goFc").click();
+  assert.deepEqual([p.$("nBox").className, p.$("threeH").hidden, p.$("threeH").className, p.$("thPlace").textContent], ["pane wait", false, "wait", "大溪區 載入中…"]);
+  pickIn(p, "cty", "臺北市");
+  await p.until(() => p.$("mTitle").textContent === "臺北市各行政區");
+  assert.deepEqual([p.$("tmap").parentElement.className, p.$("mMsg").className, p.$("mMsg").textContent], ["mapbox wait", "cap over", "地圖載入中…"]);
+  go();
+  await p.until(() => p.$("tmap").querySelector("path[data-n]") && p.$("tmap").parentElement.className === "mapbox");
+  assert.deepEqual([p.$("mMsg").className, p.$("nBox").className, p.$("rBox").className], ["cap", "pane", ""]);
+  assert.match(html, /\.wait>:not\([^)]*\)[^{]*\{visibility:hidden\}/, "what is out of sight keeps its room");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("another place: a township that cannot be loaded leaves the page where it was and says why, also when that comes late", async () => {
+  let down = false;
+  const g = gate(), answer = async (u) => { await g.answer(u); if (down && u.pathname === "/api/town") return Response.json({ error: "氣象署暫時沒有回應。" }, { status: 502 }); };
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer });
+  await p.until(() => loaded(p) && /權限/.test(p.$("stat").textContent));
+  const before = entry(p), said = "大溪區的預報暫時抓不到：氣象署暫時沒有回應。先留在原本的地點。";
+  down = true;
+  pickIn(p, "town", "大溪區");
+  await p.until(() => !p.$("err").hidden);
+  assert.deepEqual([p.$("err").textContent, entry(p), p.$("town").value, storedPick(p).town], [said, before, "中壢區", "中壢區"]);
+  const go = g.hold((u) => u.pathname === "/api/town");
+  pickIn(p, "town", "大溪區");
+  assert.equal(p.$("err").hidden, true);
+  await p.until(() => p.$("place").textContent === "桃園市大溪區");
+  go();
+  await p.until(() => !p.$("err").hidden);
+  assert.deepEqual([p.$("err").textContent, entry(p), p.$("town").value, storedPick(p).town], [said, before, "中壢區", "中壢區"]);
+  assert.match(p.$("stat").textContent, /權限/, "the line is that of the place before");
+  // Opened while it fails: the remembered township stays, in the menu, under the title and on the device
+  p.close();
+  const q = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer });
+  await q.until(() => loaded(q));
+  assert.deepEqual([q.$("place").textContent, q.$("town").value, storedPick(q).town, q.$("err").textContent], ["桃園市中壢區", "中壢區", "中壢區", "中壢區的鄉鎮預報暫時抓不到：氣象署暫時沒有回應。"]);
+  q.$("goFc").click();
+  await q.until(() => /暫時抓不到/.test(q.$("noThree").textContent));
+  await q.settle();
+  assert.equal(q.$("threeH").hidden, true);
+  down = false;
+  q.w.document.dispatchEvent(new q.w.Event("visibilitychange"));
+  await q.until(() => !q.$("threeH").hidden && q.$("err").hidden);
+  assert.deepEqual([...p.errors, ...q.errors], []);
+  q.close();
+});
+
+test("another place: one picked by hand stays, whether the position comes late or not at all", async () => {
+  for (const answer of [(ok) => ok({ coords: { latitude: 24.9, longitude: 121.3 } }), (ok, no) => no({ code: 1 })]) {
+    let give = null;
+    const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, browser: { geolocation: { getCurrentPosition: (...a) => { give = () => answer(...a); } } } });
+    await p.until(() => loaded(p));
+    pickIn(p, "cty", "臺北市");
+    const n = p.requests.length;
+    give();
+    await p.settle();
+    assert.deepEqual([p.$("place").textContent, p.$("stat").textContent, p.requests.slice(n).some((r) => r.includes("/api/points"))], ["臺北市", "手動選定", false]);
+    assert.deepEqual(p.errors, []);
+    p.close();
+  }
+});
+
+test("opening: the cards have their full height before any data, everything is asked for at once and drawn in one step", async () => {
+  const g = gate(), go = g.hold((u) => u.pathname.startsWith("/api/")), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: g.answer });
+  const shape = () => [p.$("fcF").children.length, [...p.$("fcF").querySelectorAll("small:first-child")].map((x) => x.textContent).join(), p.$("obF").hidden, p.$("obF").children.length], before = shape();
+  assert.deepEqual([before[0], before[3], before[2]], [8, 4, false]);
+  assert.match(before[1], /^(今早|下午|今晚)/);
+  await p.settle();
+  assert.deepEqual(["overview", "town?", "towns?", "pressure?"].filter((x) => p.requests.some((r) => r.includes(`/api/${x}`))), ["overview", "town?", "towns?", "pressure?"]);
+  const seen = states(p, () => entry(p));
+  go();
+  await p.until(() => loaded(p)); await p.settle();
+  assert.equal(seen().length, 2, "never the county's station first");
+  const after = shape();
+  assert.ok(before[1].startsWith(after[1]) && after[1].split(",").length === 5, "the mocked week has five of the cells");
+  assert.deepEqual(after.slice(2), before.slice(2));
+  assert.deepEqual(p.errors, []);
+  p.close();
+  // The first visit: the whole county, not one of its townships
+  const q = openPage({});
+  await q.until(() => loaded(q) && q.towns().length);
+  assert.deepEqual([q.$("place").textContent, q.$("town").value], ["桃園市", ""]);
+  q.close();
+});
+
+test("refresh: what is on the page stays until the new data are in, on all three pages", async () => {
+  const g = gate(), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: g.answer });
+  await p.until(() => loaded(p));
+  const again = async (read) => {
+    const go = g.hold((u) => u.pathname.startsWith("/api/")), seen = states(p, read);
+    p.$("again").click();
+    await p.settle();
+    assert.equal(p.$("stat").textContent, "正在更新資料…");
+    go();
+    await p.until(() => /更新/.test(p.$("stat").textContent) && !/正在/.test(p.$("stat").textContent)); await p.settle();
+    assert.equal(seen().length, 1, JSON.stringify(seen()));
+  };
+  const blank = () => [...p.w.document.querySelectorAll(".wait")].length;
+  await again(() => [entry(p), p.$("obF").textContent, blank()]);
+  p.$("goFc").click();
+  await p.until(() => p.$("tmap").querySelector("path[data-n]") && !/載入中/.test(p.$("rList").textContent));
+  pickIn(p, "mVar", "t");
+  await again(() => [p.$("nT").textContent, p.$("grid3").textContent, p.$("rList").textContent, p.$("tmap").querySelectorAll("path").length, p.$("mLeg").hidden, p.$("mPick").textContent, p.$("mMsg").hidden, blank()]);
+  p.$("tabObs").click();
+  await p.until(() => p.$("omap").querySelector("circle") && !blank());
+  await again(() => [p.$("oName").textContent, p.$("oT").textContent, p.$("oCap").textContent, p.$("obsBody").textContent, p.$("omap").querySelectorAll("circle").length, p.$("oMsg").hidden, blank()]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("observation page: while another county's stations load, the lines around the map keep their room", async () => {
+  const g = gate(), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: g.answer });
+  await p.until(() => loaded(p));
+  p.$("goObs").click();
+  await p.until(() => p.$("omap").querySelector("circle"));
+  const sun = () => p.$("obsBody").querySelector("p").className, line = sun();
+  const go = g.hold((u) => u.pathname === "/api/stations");
+  pickIn(p, "cty", "臺北市");
+  await p.until(() => p.$("oTitle").textContent === "臺北市測站觀測");
+  assert.deepEqual([p.$("oMsg").textContent, p.$("oMsg").className, p.$("omap").parentElement.className, p.$("oCard").className, p.$("oCard").hidden, p.$("oCap").className], ["測站載入中…", "cap over", "mapbox wait", "card wait", false, "cap wait"]);
+  assert.deepEqual([sun(), p.$("obsBody").querySelector("p").textContent.trim(), p.$("oSta").options.length], [line, "", 0], "an empty line where sunrise and sunset stand");
+  go();
+  await p.until(() => p.$("oCard").className === "card");
+  assert.deepEqual([p.$("oMsg").hidden, p.$("omap").parentElement.className], [true, "mapbox"]);
+  assert.match(p.$("oSub").textContent, /^臺北市/);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
 test("頁面：上次只選縣市，重開後鄉鎮選單完整、仍停在全縣", async () => {
   const p = openPage({ local: { wxPick: { c: "桃園市", town: "" } } });
   await p.until(() => p.towns().length === TAOYUAN.length);
@@ -133,7 +344,7 @@ const assertNotice = (p, when) => {
 test("notice: at the top of every page, also before any data arrives and when loading fails", async () => {
   const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } } });
   assertNotice(p, "before any data");
-  await p.until(() => p.$("obT").textContent !== "—");
+  await p.until(() => loaded(p));
   assertNotice(p, "entry page");
   p.$("goFc").click();
   assertNotice(p, "forecast page");
@@ -167,7 +378,7 @@ test("control bar: the location button reports the township and the station dist
 
 test("control bar: one row of five controls; the tabs show only on the detail pages, above the status line", async () => {
   const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } } });
-  await p.until(() => p.$("obT").textContent !== "—");
+  await p.until(() => loaded(p));
   const bar = p.$("cty").parentElement;
   assert.deepEqual([...bar.children].map((x) => x.id), ["cty", "town", "here", "again", "infoBtn"]);
   assert.ok([...bar.children].every((x) => x.getAttribute("aria-label")));
@@ -200,7 +411,7 @@ const warnButtons = (p) => [...p.$("warnHome").querySelectorAll("button")];
 
 test("warnings: titles only, the info button opens CWA's own text; the lamp is the chosen township's", async () => {
   const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } } });
-  await p.until(() => p.$("obT").textContent !== "—" && p.towns().length === TAOYUAN.length);
+  await p.until(() => loaded(p) && p.towns().length === TAOYUAN.length);
   const until = tIso(start3h + 24 * H), end = `到 ${+until.slice(5, 7)}/${+until.slice(8, 10)} ${until.slice(11, 16)}`;
   const range = "桃園市的發布範圍\n橙色燈號：桃園區、中壢區\n黃色燈號：大溪區";
   assert.deepEqual(warnings(p), [["orange", `低溫特報 · 中壢區橙色燈號 · ${end}`]]);
@@ -215,6 +426,7 @@ test("warnings: titles only, the info button opens CWA's own text; the lamp is t
   pickIn(p, "town", "中壢區"); // the same place: the page is drawn again
   assert.equal(warnButtons(p)[0], button, "not redrawn without a change, so the focus stays");
   pickIn(p, "town", "大溪區");
+  await p.until(() => p.$("place").textContent === "桃園市大溪區");
   assert.deepEqual(warnings(p), [["yellow", `低溫特報 · 大溪區黃色燈號 · ${end}`, texts.cold, range]], "stays open for another township");
   pickIn(p, "town", "");
   assert.deepEqual(warnings(p), [["orange", `低溫特報 · 最高橙色燈號 · ${end}`, texts.cold, range]]);
@@ -243,7 +455,7 @@ test("warnings: several at once open one by one; one that leaves out the chosen 
     d.warnText = { 濃霧特報: { text: "霧<b>" }, 陸上強風特報: { text: "風" } };
     return Response.json(d);
   } });
-  await p.until(() => p.$("obT").textContent !== "—" && p.towns().length === TAOYUAN.length);
+  await p.until(() => loaded(p) && p.towns().length === TAOYUAN.length);
   const wind = "陸上強風特報", fog = ["", `濃霧特報 · ${until}`], rain = ["", "大雨特報"];
   const range = "桃園市的發布範圍\n紅色燈號：大溪區";
   assert.deepEqual(warnings(p), [fog, rain], "no township list: shown for the whole county; no text: no button");
@@ -251,6 +463,7 @@ test("warnings: several at once open one by one; one that leaves out the chosen 
   warnButtons(p)[0].click();
   assert.deepEqual(warnings(p), [[...fog, "霧&lt;b&gt;"], rain]);
   pickIn(p, "town", "大溪區");
+  await p.until(() => p.$("place").textContent === "桃園市大溪區");
   assert.deepEqual(warnings(p), [["red", `${wind} · 大溪區紅色燈號 · ${until}`], [...fog, "霧&lt;b&gt;"], rain]);
   warnButtons(p)[0].click();
   assert.deepEqual(warnings(p)[0], ["red", `${wind} · 大溪區紅色燈號 · ${until}`, "風", range]);
@@ -290,10 +503,10 @@ test("warnings: nothing is left on the page when the only one leaves out the cho
   _resetForTests();
   const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } } });
   try {
-    await p.until(() => p.$("obT").textContent !== "—" && p.towns().length === TAOYUAN.length);
+    await p.until(() => loaded(p) && p.towns().length === TAOYUAN.length);
     assert.equal(warnings(p).length, 1);
     pickIn(p, "town", "大溪區");
-    assert.equal(p.$("place").textContent, "桃園市大溪區");
+    await p.until(() => p.$("place").textContent === "桃園市大溪區");
     assert.equal(p.$("warnHome").innerHTML, "");
     pickIn(p, "town", "中壢區");
     assert.equal(warnings(p).length, 1);
@@ -383,7 +596,7 @@ const updated = (p) => p.$("homeSub").textContent.match(/更新於 (.+)$/)[1];
 test("location: long after the page was opened, locating or picking a place loads all that is shown anew, and the time goes with it", async () => {
   let at = Date.now(); const now = () => at, t0 = hhmm(at), pos = [24.965, 121.225];
   const p = openPage({ local: { wxPick: { c: "桃園市", town: "桃園區" } }, now, answer: loadedNow(now) }), asked = () => p.requests.filter((u) => u.includes("/api/overview")).length;
-  await p.until(() => p.$("obT").textContent !== "—" && /更新於/.test(p.$("homeSub").textContent));
+  await p.until(() => loaded(p) && /更新於/.test(p.$("homeSub").textContent));
   await p.settle();
   assert.deepEqual([updated(p), asked()], [t0, 1]);
   p.w.navigator.geolocation.getCurrentPosition = (ok) => setTimeout(() => ok({ coords: { latitude: pos[0], longitude: pos[1] } }), 10);
@@ -406,7 +619,7 @@ test("location: long after the page was opened, locating or picking a place load
 test("status line: the time of the data stands in it on the forecast and observation pages only, as the entry page has it under the place", async () => {
   const at = Date.now(), now = () => at;
   const p = openPage({ local: { wxPick: { c: "桃園市", town: "桃園區" } }, now, answer: loadedNow(now) });
-  await p.until(() => p.$("obT").textContent !== "—");
+  await p.until(() => loaded(p));
   pickIn(p, "town", "中壢區");
   await p.settle();
   const seen = () => p.$("stat").textContent, onAll = () => [seen(), (p.$("goFc").click(), seen()), (p.$("tabObs").click(), seen()), (p.$("toHome").click(), seen())];
@@ -451,7 +664,7 @@ test("entry page: the cards do not name the county, and the time follows the sta
       for (const o of [...Object.values(d.counties || {}).map((c) => c.obs), ...(d.stations || [])]) if (o) Object.assign(o, { st: "花蓮", time: "2027-01-01T11:20:00+08:00", wx });
       return Response.json(d);
     } });
-    await p.until(() => p.$("obT").textContent !== "—");
+    await p.until(() => loaded(p));
     await p.settle();
     assert.doesNotMatch(p.$("goFc").textContent + p.$("goObs").textContent, /桃園/);
     assert.deepEqual(p.errors, []);
@@ -474,7 +687,7 @@ test("entry page: the forecast card has today and tomorrow by half-days and then
   const open = async (now, { from = 0, first, values = V, town = "中壢區", answer = () => undefined } = {}) => {
     const clock = () => Date.parse(at(now)), periods = weekOf(values, from, first);
     const p = openPage({ local: { wxPick: { c: "桃園市", town } }, now: clock, answer: async (u) => answer(u) || (u.pathname === "/api/towns" ? Response.json({ fetched: at(now), towns: { [town]: { periods } } }) : loadedNow(clock)(u)) });
-    await p.until(() => p.$("obT").textContent !== "—");
+    await p.until(() => loaded(p));
     await p.settle();
     return p;
   };
@@ -516,7 +729,8 @@ test("entry page: the forecast card has today and tomorrow by half-days and then
   assert.equal(failed.$("fcF").textContent, "這一區未來幾天的預報暫時抓不到");
   failed.close();
   const slow = await open("2027-01-01T09:00", { answer: (u) => (u.pathname === "/api/towns" ? new Promise(() => {}) : undefined) });
-  assert.ok(cellsOf(slow).every(([name, ...rest]) => name && rest.every((x) => !x)) && slow.$("fcF").children.length, "only the names while it loads");
+  assert.deepEqual([slow.$("fcF").className, cellsOf(slow).length > 0 && cellsOf(slow).every(([name]) => name), slow.$("fcF").querySelectorAll("linearGradient").length, [...slow.$("fcF").querySelectorAll("b")].every((b) => b.textContent === "00°")], ["cells blank", true, 0, true], "only the names while it loads");
+  assert.match(html, /[,}]\.cells\.blank b\{visibility:hidden\}/, "the figures are out of sight and keep the room");
   slow.close();
 });
 
@@ -634,7 +848,7 @@ test("location: the nearest station can lie in another county and is offered on 
   assert.deepEqual([...p.$("oSta").querySelectorAll("optgroup")].map((g) => g.label).filter((x) => x.includes("鶯歌")), ["新北市鶯歌區"]);
   assert.equal(p.$("omap").querySelectorAll(".lab > g").length + p.$("oOff").querySelectorAll("button").length, 5);
   pickIn(p, "oSta", "C-中德");
-  assert.equal(p.$("oName").textContent, "中德測站");
+  await p.until(() => p.$("oName").textContent === "中德測站");
   assert.deepEqual(p.errors, []);
   p.close();
 });
@@ -724,7 +938,7 @@ test("location: the station survives the automatic reload for a new version", as
 
 test("expand buttons: the same drawn arrow in both, open and closed", async () => {
   const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } } });
-  await p.until(() => p.$("obT").textContent !== "—");
+  await p.until(() => loaded(p));
   p.$("goFc").click();
   const [a, b] = [p.$("nTog"), p.$("gTog")], arrow = a.querySelector("svg").outerHTML;
   const state = (x) => [x.textContent, x.getAttribute("aria-expanded"), x.querySelector("svg").outerHTML === arrow];
@@ -743,7 +957,7 @@ test("expand buttons: the same drawn arrow in both, open and closed", async () =
 
 test("expand buttons: the current conditions open to their full height", async () => {
   const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } } });
-  await p.until(() => p.$("obT").textContent !== "—");
+  await p.until(() => loaded(p));
   p.$("goFc").click();
   // The margin above the first row is part of the box, not of the readings inside it
   const box = p.$("nWrap"), readings = p.$("nKv"), ends = (x) => x.dispatchEvent(new p.w.Event("transitionend", { bubbles: true }));
@@ -1028,7 +1242,7 @@ async function openChart(winds) {
   };
   const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer });
   Object.defineProperty(p.$("chart"), "clientWidth", { value: 427 });
-  await p.until(() => p.$("town").value === "中壢區" && p.$("obT").textContent !== "—");
+  await p.until(() => p.$("town").value === "中壢區" && loaded(p));
   p.$("goFc").click();
   p.$("gTog").click();
   await p.until(() => chartMarks(p).length === winds.length);
@@ -1081,7 +1295,7 @@ function series(cols, ago = 0) {
 /** Open the observation page for 中壢區, with 新屋 (467050) as the picked station */
 async function openObs(history) {
   const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, history: { 467050: history } });
-  await p.until(() => p.$("obT").textContent !== "—" && p.towns().length);
+  await p.until(() => loaded(p) && p.towns().length);
   p.$("goObs").click();
   await p.until(() => p.$("oSta").options.length === 4);
   p.first = p.$("oName").textContent;
@@ -1420,8 +1634,9 @@ test("forecast rain: a failed request is made again at the next look, not only o
   assert.equal(asked(), 1, "not by itself");
   // Another township of the same county
   pickIn(p, "town", "大溪區");
-  assert.equal(p.$("rList").textContent, "雨量預報載入中…");
-  await p.until(() => /內部錯誤/.test(p.$("rList").textContent));
+  assert.equal(p.$("rList").textContent, "雨量預報暫時抓不到：伺服器內部錯誤", "it stays until the new answer is in");
+  await p.until(() => p.$("place").textContent === "桃園市大溪區");
+  assert.equal(p.$("rList").textContent, "雨量預報暫時抓不到：伺服器內部錯誤");
   assert.equal(asked(), 2);
   // Another county and back
   rain = RAIN_PERIODS;
@@ -1782,7 +1997,7 @@ const goBack = async (p, press = () => p.w.history.back()) => { const was = p.w.
 test("sources and privacy: every page ends with the links to them and to the issues; the way back leads to the page they were opened from, where it was", async () => {
   const p = openPage({ local: { ...LAB_PICKS, wxPick: { c: "桃園市", town: "中壢區" } }, now: () => LAB_NOW, answer: labAnswer(both) });
   const scrolls = []; p.w.scrollTo = (...a) => scrolls.push(a);
-  await p.until(() => p.$("obT").textContent !== "—");
+  await p.until(() => loaded(p));
   const plain = [["資料來源", false], ["隱私政策", false], ["問題回報", false]];
   assert.deepEqual(footLinks(p), plain);
   // Reports go to a tab of their own, so the page with the problem stays open; the policy names the same place
@@ -2491,8 +2706,16 @@ const capLines = (p) => p.$("echoCap").innerHTML.split("<br>").map((h) => h.repl
 const caption = (p) => capLines(p).at(-1), taken = (p) => (capLines(p).length > 1 ? capLines(p)[0] : "");
 const written = (p) => p.drawn.filter((c) => c[0] === "fillText").map((c) => c[1]);
 
-test("radar: opens on the 40 km around me; the buttons change the area at once, without a new request", async () => {
-  const p = await openLab({ pos: [24.965, 121.225], answer: labRadar(twoEchoes) });
+test("radar: opens on all of Taiwan, also once my position is known; the buttons change the area at once, without a new request", async () => {
+  let asked = 0, give = null;
+  const p = await openLab({ answer: labRadar(twoEchoes), browser: { geolocation: { getCurrentPosition: (ok) => { asked++; give = () => ok({ coords: { latitude: 24.965, longitude: 121.225 } }); } } } });
+  await p.until(() => caption(p) === "全臺：最大 52 dBZ");
+  const pins = () => p.drawn.filter((c) => c[0] === "arc").length, before = pins();
+  assert.deepEqual([areas(p), asked], [["所在地", "全臺*", "中壢", "蘇澳"], 1], "the position is asked for when the page opens");
+  give();
+  await p.until(() => pins() > before);
+  assert.deepEqual([areas(p)[1], caption(p)], ["全臺*", "全臺：最大 52 dBZ"], "the map only gets the pin");
+  area(p, "所在地");
   await p.until(() => caption(p) === "所在地周圍 40×40 公里：最大 35 dBZ" && written(p).includes("平鎮"));
   assert.deepEqual(areas(p), ["所在地*", "全臺", "中壢", "蘇澳"]);
   assert.equal(taken(p), "12:00 觀測 最新");
@@ -2525,6 +2748,9 @@ test("radar: opens on the 40 km around me; the buttons change the area at once, 
 
 test("radar: without a position, or far from the radars, it shows all of Taiwan and says why", async () => {
   const p = await openLab({ answer: labRadar(() => -99) });
+  await p.until(() => /最大/.test(caption(p))); await p.settle();
+  assert.equal(caption(p), "全臺：最大 0 dBZ", "nothing to say as long as nobody asks for 所在地");
+  area(p, "所在地");
   await p.until(() => /位置權限/.test(caption(p)));
   assert.equal(caption(p), "全臺：最大 0 dBZ。沒有拿到位置權限，先顯示全臺。允許定位後再按「所在地」。");
   assert.deepEqual(areas(p), ["所在地", "全臺*", "中壢", "蘇澳"]);
@@ -2532,6 +2758,8 @@ test("radar: without a position, or far from the radars, it shows all of Taiwan 
   assert.equal(caption(p), "中壢區 20×20 公里：最大 0 dBZ", "a small township is shown with what is around it");
   p.close();
   const far = await openLab({ pos: [35.68, 139.76], answer: labRadar(() => -99) });
+  await far.until(() => /最大/.test(caption(far)));
+  area(far, "所在地");
   await far.until(() => /位置附近沒有雷達資料/.test(caption(far)));
   assert.deepEqual(areas(far)[1], "全臺*");
   assert.deepEqual([...p.errors, ...far.errors], []);
@@ -2540,14 +2768,14 @@ test("radar: without a position, or far from the radars, it shows all of Taiwan 
 
 test("radar: the buttons follow the list of townships, and the map leaves one that is taken off", async () => {
   const p = await openLab({ pos: [24.965, 121.225], answer: labRadar(twoEchoes) });
-  await p.until(() => /35 dBZ/.test(caption(p)));
-  area(p, "蘇澳");
   await p.until(() => /52 dBZ/.test(caption(p)));
+  area(p, "蘇澳");
+  await p.until(() => /^蘇澳鎮/.test(caption(p)));
   p.$("labTags").querySelector('[data-n="蘇澳鎮"]').click();
-  assert.deepEqual(areas(p), ["所在地*", "全臺", "中壢"]);
-  assert.match(caption(p), /^所在地周圍/);
+  assert.deepEqual(areas(p), ["所在地", "全臺*", "中壢"]);
+  assert.match(caption(p), /^全臺/);
   p.$("labTags").querySelector("button").click();
-  assert.deepEqual([areas(p), p.$("echoTown").hidden], [["所在地*", "全臺"], true], "the map stays with nothing picked");
+  assert.deepEqual([areas(p), p.$("echoTown").hidden], [["所在地", "全臺*"], true], "the map stays with nothing picked");
   assert.deepEqual([p.$("labEcho").closest("[hidden]"), p.$("labCharts").hidden], [null, true]);
   assert.deepEqual(p.errors, []);
   p.close();
@@ -2557,6 +2785,8 @@ test("radar: no data is not shown as no echo; an old picture and a failure are n
   // The radars see nothing north of 24.9 N
   let answer = labRadar((lon, lat) => (lat > 24.9 ? -999 : -99), LAB_NOW - 50 * 60e3);
   const p = await openLab({ pos: [24.965, 121.225], answer: (u) => answer(u) });
+  await p.until(() => /^全臺/.test(caption(p)));
+  area(p, "所在地");
   await p.until(() => /^所在地/.test(caption(p)));
   assert.equal(caption(p), "所在地周圍 40×40 公里：最大 0 dBZ。這是約 50 分鐘前的回波。灰色是沒有雷達資料的地方。");
   answer = (u) => (u.pathname === "/api/radar" ? Response.json({ error: "測試" }, { status: 502 }) : labAnswer(both)(u));
@@ -2658,7 +2888,7 @@ test("radar: the menu keeps the townships in one row, with the county where two 
   const picks = [["新竹市", "東區"], ["嘉義市", "東區"], ["桃園市", "中壢區"], ["宜蘭縣", "蘇澳鎮"]];
   // The radars see nothing north of 24.7 N
   const p = await openLab({ local: { wxLab: picks }, answer: labRadar((lon, lat) => (lat > 24.7 ? -999 : -99)) });
-  await p.until(() => /位置權限/.test(caption(p)));
+  await p.until(() => /最大/.test(caption(p)));
   assert.deepEqual(areas(p), ["所在地", "全臺*", "新竹東區", "嘉義東區", "中壢", "蘇澳"]);
   assert.equal(p.$("echoPick").children.length, 3);
   area(p, "中壢");
@@ -2701,9 +2931,11 @@ const picture = (area, at = 10, { cold = [], min = -44.4, time = LAB_NOW - 50 * 
 };
 const straightDown = gridPoint(0, 140.7);
 const QUIET = (area) => (area === "taiwan" ? picture(area, 10, { cold: [[23.7, 121, -10]], time: LAB_NOW - 40 * 60e3 }) : picture(area));
-/** A page whose cloud picture is answered by reply(area, time, look), without a time for the latest and with the look "colour" for the true colour one; near: the section is already in view */
-async function openClouds(reply, { near = true, answer = labAnswer(both), ...options } = {}) {
+/** A page whose cloud picture is answered by reply(area, time, look), without a time for the latest and with the look "colour" for the true colour one.
+ * near: the section is already in view. start: what is pressed before anything of it is loaded; [] for what the page itself starts with */
+async function openClouds(reply, { near = true, start = ["東亞", "色調強化"], answer = labAnswer(both), ...options } = {}) {
   const p = await openLab({ answer: async (u) => (u.pathname === "/api/clouds" ? reply(u.searchParams.get("area"), u.searchParams.get("time"), u.searchParams.get("look")) : answer(u)), ...options });
+  for (const name of start) cloudPress(p, name);
   if (near) p.near();
   return p;
 }
@@ -2768,8 +3000,9 @@ test("clouds: the colours change without a request, and each file has a picture 
 test("clouds: around me and for a township, the area is that of the radar map, cut out on the device", async () => {
   const me = [24.965, 121.225], cold = [[me[0] + 5 / 110.6, me[1], -62], [me[0], me[1] + 30 / 100.9, -75]];
   const p = await openClouds((area) => (area === "taiwan" ? picture(area, 10, { cold }) : picture(area)), { pos: me, answer: labRadar(twoEchoes) });
-  await p.until(() => /觀測/.test(cloudCap(p)) && /所在地周圍/.test(caption(p)));
-  cloudPress(p, "所在地");
+  await p.until(() => /觀測/.test(cloudCap(p)) && /全臺：/.test(caption(p)));
+  cloudPress(p, "所在地"); area(p, "所在地");
+  await p.until(() => /所在地周圍/.test(caption(p)));
   await p.until(() => /所在地/.test(cloudCap(p)));
   await allCounties(p);
   assert.equal(cloudCap(p), "11:20 觀測 約 50 分鐘前 / 所在地周圍 40×40 公里：最低亮溫 -62°C", "not the colder point outside the area");
@@ -3011,15 +3244,14 @@ const noTrue = async (area, time) => new Response(gunzipSync(await packTrue(time
 const inColour = (answer = () => null, latest = () => LAB_NOW - 50 * 60e3) => async (area, time, look) => (look === "colour" ? (await answer(time.slice(11, 16), area, time)) || truePicture(area, time) : cloudPast(() => null, latest)(area, time));
 const colourAsked = (p) => cloudTimes(p).filter((x) => x.includes("look=colour")).map((x) => x.replace("&look=colour", ""));
 
-test("true colour: only a tap shows it, of the same time; its colours are those sent, without the scale and the temperature of the infrared ones", async () => {
+test("true colour: the map starts with it, for all of Taiwan, and only a tap changes that; its colours are those sent, without the scale and the temperature of the infrared ones", async () => {
   // Green land in the west, sea in the east, a red cell in the middle
-  const p = await openClouds(inColour((clock, area, time) => (area === "taiwan" ? truePicture(area, time, (lat, lon) => (Math.hypot(lat - 24.1, lon - 120.35) < .15 ? [60, 40, 110] : lon < 120.35 ? [50, 60, 55] : [25, 80, 58])) : null)));
-  await p.until(() => /觀測/.test(cloudCap(p)));
+  const p = await openClouds(inColour((clock, area, time) => (area === "taiwan" ? truePicture(area, time, (lat, lon) => (Math.hypot(lat - 24.1, lon - 120.35) < .15 ? [60, 40, 110] : lon < 120.35 ? [50, 60, 55] : [25, 80, 58])) : null)), { start: [] });
+  await p.until(() => /載入中/.test(cloudCap(p)) && cloudAsked(p).length);
+  assert.deepEqual(cloudOn(p), ["全臺", "真實色"], "also before there is a picture");
   assert.deepEqual([...p.$("cloudLook").querySelectorAll("button")].map((b) => b.textContent), ["色調強化", "紅外光", "真實色"]);
-  assert.deepEqual([cloudOn(p), colourAsked(p)], [["東亞", "色調強化"], []], "the look at the start is the same as before, and nothing is loaded for the other");
-  cloudPress(p, "全臺"); cloudPress(p, "真實色");
   await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 全臺");
-  assert.deepEqual([cloudOn(p), cloudSource(p), colourAsked(p)], [["全臺", "真實色"], "來源：NOAA、日本氣象廳", ["taiwan 11:20"]]);
+  assert.deepEqual([cloudOn(p), cloudSource(p), cloudAsked(p).length, colourAsked(p)], [["全臺", "真實色"], "來源：NOAA、日本氣象廳", 2, ["taiwan 11:20"]], "nothing of East Asia or another look is loaded");
   assert.deepEqual([p.$("cloudLeg").textContent, p.$("cloudMap").getAttribute("aria-label"), p.$("cloudMap").className], ["", "衛星雲圖，真實色，全臺，11:20 觀測", ""]);
   const at = cloudColour(p, 270), want = ([light, blue, red]) => { const y = (light - 1) / 125 * 255, b = (blue - 64) / 110 * 255, r = (red - 64) / 110 * 255; return [y + 1.402 * r, y - .344 * b - .714 * r, y + 1.772 * b].map((v) => Math.max(0, Math.min(255, v))); };
   for (const [x, y, bytes] of [[0, 0, [60, 40, 110]], [-150, 0, [50, 60, 55]], [-150, 200, [50, 60, 55]], [150, 0, [25, 80, 58]], [150, -200, [25, 80, 58]]]) assert.ok(at(x, y).every((v, i) => Math.abs(v - [...want(bytes), 255][i]) <= 1.5), `${x}, ${y}: ${at(x, y)} for ${want(bytes)}`);
@@ -3036,12 +3268,10 @@ test("true colour: only a tap shows it, of the same time; its colours are those 
   p.close();
 });
 
-test("true colour: at night it stays chosen, and what red means stands behind the info button only; the arrows lead to the day and back", async () => {
+test("true colour: at night it is the one shown too and stays, and what red means stands behind the info button only; the arrows lead to the day and back", async () => {
   // From 17:30 on infrared, of which a part is marked, but not at 17:40; at 17:50 it could not be
   const night = (clock) => (lat, lon) => (clock !== "17:40" && lon > 121.5 ? [60, 53 + 128, 89 + 128] : [20, 64 + 128, 64]);
-  const evening = () => tpe("2026-12-24T18:40"), p = await openClouds(inColour((clock, area, time) => (clock >= "17:30" ? truePicture(area, time, clock === "17:50" ? () => [20, 64 + 128, 64] : night(clock), clock !== "17:50") : null), () => tpe("2026-12-24T18:20")), { now: evening });
-  await p.until(() => /觀測/.test(cloudCap(p)));
-  cloudPress(p, "全臺"); cloudPress(p, "真實色");
+  const evening = () => tpe("2026-12-24T18:40"), p = await openClouds(inColour((clock, area, time) => (clock >= "17:30" ? truePicture(area, time, clock === "17:50" ? () => [20, 64 + 128, 64] : night(clock), clock !== "17:50") : null), () => tpe("2026-12-24T18:20")), { now: evening, start: [] });
   await p.until(() => cloudCap(p) === "18:20 觀測 約 20 分鐘前 / 全臺");
   assert.match(p.$("tip-cloud").textContent, /晚上沒有陽光，改畫 10\.4 微米紅外線.*夜間的紅色可能是低雲或霧/s);
   assert.deepEqual([cloudOn(p), cloudSource(p), p.$("cloudMap").className, p.$("cloudLeg").textContent], [["全臺", "真實色"], "來源：NOAA、日本氣象廳", "", ""]);
@@ -3077,16 +3307,52 @@ test("true colour: with the sun down in a part of the picture, only a view that 
   p.close();
 });
 
-test("true colour: a time that NOAA does not have is told, and a failure only asks again on a tap", async () => {
+test("true colour: without the latest picture the map starts with the one before, which has its own time", async () => {
+  // NOAA has the infrared picture of 11:20 but not yet the other channels; 11:10 cannot be read
   let down = true;
-  const p = await openClouds(inColour((clock, area, time) => (clock === "11:20" && down ? Response.json({ error: "測試" }, { status: 502 }) : clock === "11:10" ? noTrue(area, time) : null)));
-  await p.until(() => /觀測/.test(cloudCap(p)));
-  cloudPress(p, "全臺"); cloudPress(p, "真實色");
-  await p.until(() => cloudCap(p) === "11:20 暫時抓不到，請按 ↻ 再試 / 全臺");
+  const p = await openClouds(inColour((clock, area, time) => (!down ? null : clock === "11:20" ? noTrue(area, time) : clock === "11:10" ? Response.json({ error: "測試" }, { status: 502 }) : null)), { start: [] });
+  await p.until(() => cloudCap(p) === "11:00 觀測 約 70 分鐘前 / 全臺");
   await p.settle();
-  assert.deepEqual([colourAsked(p), cloudWritten(p).includes("真實色雲圖暫時抓不到")], [["taiwan 11:20"], true], "not asked for over and over");
+  assert.deepEqual([colourAsked(p), p.$("cloudNext").disabled, cloudWritten(p).filter((x) => /沒有|抓不到/.test(x))], [["taiwan 11:20", "taiwan 11:10", "taiwan 11:00"], true, []], "each time is asked for once");
+  p.$("cloudPrev").click();
+  await p.until(() => cloudCap(p) === "10:50 觀測 最新是 11:00 / 全臺");
+  p.$("cloudNext").click();
+  assert.equal(cloudCap(p), "11:00 觀測 約 70 分鐘前 / 全臺");
+  cloudPress(p, "色調強化");
+  await p.until(() => /^11:20 觀測 約 50 分鐘前 .*亮溫/.test(cloudCap(p)));
+  cloudPress(p, "真實色");
+  down = false;
+  p.$("labAgain").click();
+  await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 全臺");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("true colour: when nothing can be read for over an hour back, the map says so and does not go on asking", async () => {
+  for (const [answer, cap, said] of [[() => Response.json({ error: "測試" }, { status: 502 }), "11:20 暫時抓不到，請按 ↻ 再試 / 全臺", "真實色雲圖暫時抓不到"], [(clock, area, time) => noTrue(area, time), "11:20 約 50 分鐘前 / 全臺：沒有真實色雲圖", "NOAA 沒有這個時間的資料"]]) {
+    const p = await openClouds(inColour(answer), { start: [] });
+    await p.until(() => cloudCap(p) === cap);
+    await p.settle();
+    assert.deepEqual([colourAsked(p).length, colourAsked(p).at(-1), cloudWritten(p).includes(said)], [7, "taiwan 10:20", true]);
+    cloudPress(p, "色調強化");
+    await p.until(() => /^11:20 觀測 約 50 分鐘前 .*亮溫/.test(cloudCap(p)));
+    assert.deepEqual(p.errors, []);
+    p.close();
+  }
+});
+
+test("true colour: a time that NOAA does not have is told, and a failure only asks again on a tap", async () => {
+  let down = false;
+  const p = await openClouds(inColour((clock, area, time) => (clock === "11:00" && down ? Response.json({ error: "測試" }, { status: 502 }) : clock === "11:10" ? noTrue(area, time) : null)), { start: [] });
+  await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 全臺");
+  down = true;
   p.$("cloudPrev").click();
   await p.until(() => cloudCap(p) === "11:10 最新是 11:20 / 全臺：沒有真實色雲圖");
+  p.$("cloudPrev").click();
+  await p.until(() => /11:00 暫時抓不到/.test(cloudCap(p)));
+  const n = colourAsked(p).length;
+  await p.settle();
+  assert.equal(colourAsked(p).length, n, "not asked for over and over");
   assert.ok(cloudWritten(p).includes("NOAA 沒有這個時間的資料"));
   // The words stand above the middle, where the pin or the township is, and no name lies under them
   await allCounties(p);
@@ -3166,7 +3432,7 @@ async function visited(town = "中壢區", now = Date.now) {
   const v = { 中壢區: [5, 10, 2, 4] }, issued = later(now()), part = (k, from, to) => ({ k, issued, s: later(now() + from * H), e: later(now() + to * H), v });
   const rain = () => Response.json({ county: "桃園市", fetched: new Date(now()).toISOString(), periods: [part("radar", 0, 1), part("map", 1, 13)] });
   const p = openPage({ local: { wxPick: { c: "桃園市", town } }, now, answer: (u) => (u.pathname === "/api/rain" ? rain() : loadedNow(now)(u)) });
-  await p.until(() => p.$("obT").textContent !== "—" && p.$("town").value === town);
+  await p.until(() => loaded(p) && p.$("town").value === town);
   p.$("goFc").click();
   await p.until(() => Object.keys(p.w.localStorage).filter((k) => /^wxKept:.*(towns|rain)/.test(k)).length === 2);
   await p.settle();
@@ -3203,7 +3469,7 @@ test("offline: everything is loaded anew once there is a connection", async () =
   const p = openPage({ local, browser: { onLine: false }, answer: (u) => (on ? undefined : noNet(u)) });
   await p.until(() => !p.$("offNote").hidden);
   on = true; setOnline(p, true);
-  await p.until(() => p.$("offNote").hidden && p.$("obT").textContent !== "—");
+  await p.until(() => p.$("offNote").hidden && loaded(p));
   assert.match(p.$("homeSub").textContent, /觀測 .+ 更新於 \d/);
   assert.equal(p.$("goObs").disabled, false);
   assert.equal(warnings(p).length, 1);
@@ -3308,7 +3574,7 @@ test("install: the first visit shows the steps of the browser in use, and none w
 
 test("install: once closed the guide stays away, and the button in the info panel opens it again", async () => {
   const userAgent = `${IPHONE} Version/26.7 Mobile/15E148 Safari/604.1`, p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, browser: { userAgent } });
-  await p.until(() => p.$("obT").textContent !== "—");
+  await p.until(() => loaded(p));
   p.$("inst").querySelector(".x").click();
   assert.deepEqual([guide(p), p.w.localStorage.getItem("wxInstall")], [null, "1"]);
   p.close();

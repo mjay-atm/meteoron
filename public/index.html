@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0a1522">
 <title>metéōron</title>
-<meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或按定位，入口有預報、觀測與研究三張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和各鄉鎮市區的地圖預報，觀測頁有測站地圖、測站讀數與歷史曲線，以及全台測站格子；研究頁（/lab）有附近、全臺和自選行政區的雷達回波圖，以及範圍相同、另可看臺灣和東亞的紅外線衛星雲圖，並比較多個行政區未來一週的風勢、降雨與溫度。像手機天氣 App 的單頁。">
+<meta name="description" content="深色的台灣天氣儀表板，資料取自中央氣象署開放資料：縣市一週與今明預報、鄉鎮三天預報、各縣市測站觀測與警特報。上方選縣市與鄉鎮或按定位，入口有預報、觀測與研究三張卡片；預報頁有每三小時溫度曲線與天氣格子、縣市天氣概況和各鄉鎮市區的地圖預報，觀測頁有測站地圖、測站讀數與歷史曲線，以及全台測站格子；研究頁（/lab）有全臺、附近和自選行政區的雷達回波圖，以及範圍相同、另可看東亞的真實色和紅外線衛星雲圖，並比較多個行政區未來一週的風勢、降雨與溫度。像手機天氣 App 的單頁。">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-32.png" sizes="32x32">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml" sizes="any">
@@ -92,6 +92,10 @@ button.card:focus-visible,a.card:focus-visible,.btn:focus-visible,.warnT:focus-v
 .cells small+svg+small{font-size:.92em;color:var(--soft)}
 .cells svg{display:block;height:var(--h);margin:2px auto}
 .cells small svg{display:inline-block;width:.7em;height:1em;margin:0 .2em 0 0;vertical-align:-.14em}
+.cells b+svg{width:6px}
+@media(min-width:430px){.cells b+svg{width:7px}}
+/* iOS cuts a picture off at whole pixels, and sun and moon reach a little out of theirs */
+.big svg,.pics svg,.cells svg,.now>svg,.tbl td svg,.ov svg,.tile svg,.pick svg,#tmap svg{overflow:visible}
 /* The guide to put the page on the home screen. A key is drawn as the button that it names. */
 .inst{padding:12px}
 .inst .it{display:flex;gap:11px;align-items:flex-start}
@@ -237,7 +241,8 @@ h2 small{font-size:13px;color:#d0dde9;font-weight:500}
 .rn .v{text-align:right;min-width:92px;font-size:13px;color:var(--soft)}
 .rn .v b{font-size:18px;color:var(--ink);font-variant-numeric:tabular-nums}
 .rn .v .key{margin:1px 0;color:#0b1520}
-#rBox.stale{opacity:.45}
+#rBox{position:relative}
+#rBox.wait::after{content:"雨量預報載入中…";visibility:visible;position:absolute;top:14px;left:0;right:0;text-align:center;font-size:13px;color:var(--soft)}
 #rCap{margin:0 8px}
 .ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .ctl select{min-height:44px;border-radius:12px;border:1px solid var(--ctl-line);background-color:var(--ctl);padding:0 10px;font-size:16px;flex:1 1 140px}
@@ -255,11 +260,13 @@ h2 small{font-size:13px;color:#d0dde9;font-weight:500}
 .mhd .btn{min-height:40px;width:40px;border-radius:50%;border:1px solid var(--ctl-line);background:var(--ctl);font-size:18px}
 .mhd .btn:disabled{opacity:.35}
 #mCap span{white-space:nowrap}
-.stale #chart,.stale #wLeg,.stale .tbl,.stale .sum{opacity:.45;transition:opacity .15s}
-#tmap.wait{opacity:.45}
+/* A place whose data are not here yet: what was there before keeps its room, so that nothing moves, but out of sight, so that no figure stands under another name */
+.wait>:not(h2,.over,#hRead,.pane,.card,.sum),.wait>:is(.pane,.card)>*,#oCap.wait,.cells.blank b{visibility:hidden}
+.wait>.sum{color:transparent}
 /* Maps stand on an opaque ground, so that the light changes none of their colours */
 .mapbox{padding:8px;position:relative}
 .mapbox .legend{margin-left:2px;margin-right:2px}
+.mapbox .over{position:absolute;inset:8px;margin:0!important;display:flex;align-items:center;justify-content:center;text-align:center}
 #tmap,#omap{border-radius:7px;background:#121d27}
 #tmap{display:block;width:100%;height:auto;max-height:72vh;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 #tmap>path{stroke:#0e1a26;stroke-width:1.6;stroke-linejoin:round;cursor:pointer;vector-effect:non-scaling-stroke;transition:fill .2s}
@@ -282,7 +289,6 @@ h2 small{font-size:13px;color:#d0dde9;font-weight:500}
 #mZoom svg{width:16px;height:16px;flex:none}
 #mMsg{margin:6px 2px 0}
 #omap{display:block;width:100%;height:auto;max-height:72vh;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;cursor:pointer}
-#omap.wait{opacity:.45}
 #omap>path{stroke:#0e1a26;stroke-width:1.4;stroke-linejoin:round;vector-effect:non-scaling-stroke;transition:fill .2s}
 #omap>path.on{stroke:#cfe3f3;stroke-width:1.6}
 #omap .frame{fill:none;stroke:#263848;stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
@@ -295,7 +301,6 @@ h2 small{font-size:13px;color:#d0dde9;font-weight:500}
 .off button{border:1px solid var(--ctl-line);background:var(--ctl);border-radius:999px;min-height:36px;padding:0 12px;margin:0 6px 6px 0;font-size:13px;cursor:pointer}
 #oCard{margin-top:8px}
 #oCard hr{border:0;border-top:1px solid var(--line);margin:14px 0 12px}
-#oCard.stale{opacity:.45}
 .hh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
 .hh b{font-size:16px;font-weight:900;white-space:nowrap}
 .chips{display:flex;gap:5px}
@@ -332,7 +337,6 @@ h2 small{font-size:13px;color:#d0dde9;font-weight:500}
 #hist .gustA{fill:var(--gust);fill-opacity:.13}
 #hist.halo text.hi{paint-order:stroke;stroke:#13243a;stroke-width:3px;stroke-linejoin:round}
 #hBox{transition:opacity .15s}
-#hBox.stale{opacity:.45}
 #hNote{margin:6px 0 0;min-height:3.1em}
 .legend{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--soft);margin:8px 2px 0}
 .legend i{flex:1;height:8px;border-radius:4px}
@@ -641,7 +645,7 @@ body::before{display:none}
         <button class="tip" id="cloudTip" type="button" data-tip="cloud" aria-label="衛星雲圖的說明" aria-expanded="false" aria-controls="tip-cloud"></button></div>
       <div class="tipX" id="tip-cloud" hidden><p><b>色調強化</b>和<b>紅外光</b>畫的是亮溫，日夜都有。<b>亮溫</b>是由衛星收到的紅外線（向日葵九號頻道 13，10.4 微米）換算的溫度：有雲的地方接近雲頂的溫度，沒有雲的地方接近地面或海面的溫度，都不是氣溫。通常越冷，雲頂越高；薄雲會透出下方的熱，亮溫比雲頂高。</p>
         <p><b>色調強化</b>的顏色是拿氣象署的色調強化雲圖比對出來的，換色的溫度可能差約 0.5°C。<b>紅外光</b>平常是灰階，-20°C 以下才上色。兩種都只看溫度，所以很冷的地面也會上色。</p>
-        <p><b>真實色</b>白天由衛星收到的藍、綠、紅光合成（綠色加了一點近紅外光），接近肉眼看到的顏色。空氣本身散射的光已大致扣掉；太陽低時扣不準，圖會偏藍。晚上沒有陽光，改畫 10.4 微米紅外線，越冷越白；日出和日落前後兩種慢慢交替。</p>
+        <p><b>真實色</b>白天由衛星收到的藍、綠、紅光合成（綠色加了一點近紅外光），接近肉眼看到的顏色。空氣本身散射的光已大致扣掉；太陽低時扣不準，圖會偏藍。晚上沒有陽光，改畫 10.4 微米紅外線，越冷越白；日出和日落前後兩種慢慢交替。最新一次觀測還沒有真實色時，先顯示前一張。</p>
         <p>夜間的<b>紅色</b>可能是低雲或霧：小水滴組成的雲，在 3.9 微米紅外線看起來比 10.4 微米冷，差越多越紅。這種雲不一定低；上方有高雲時看不到；乾燥的沙地也可能變紅。</p>
         <p>「全臺」、「所在地」和行政區的範圍和雷達回波圖相同。一格約 2 公里，真實色白天約 0.5 公里（東亞 4 公里），放大後只看得出大概。衛星從東南方斜看臺灣，高雲在圖上會偏向西北：雲頂 10 公里高時約偏 7 公里。兩張圖的時間不一定相同，按 ‹ › 調到同一個時間再比較。</p>
         <p>每 10 分鐘觀測一次，每天 10:40 和 22:40 除外。‹ 和 › 每次移動 10 分鐘，最早到 24 小時前；↻ 回到最新。</p>
@@ -817,9 +821,25 @@ function dist(a,b){ const R=6371, r=x=>x*Math.PI/180, dLa=r(b[0]-a[0]), dLo=r(b[
 /* ---------- State ---------- */
 const st = { c:'桃園市', town:'', view:'home', tab:'fc', nOpen:false, gOpen:false, slotS:null, rainS:null, hourS:null, mvar:'wx', rmode:'town', part:'', sel:null, sta:null, ovar:'t', hr:0, hel:'t', hs:null };
 let OV = null;               // /api/overview
-const TOWN = new Map();      // "county|township" -> /api/town result
 const TOWNS = new Map();     // county -> [{n,lat,lon}]
 let loadedAt = 0;
+/* Answers by key: key -> { ready: promise of the end, done, err: why it failed, and what it holds }. Each key is asked for once, until renew() begins anew; what was there
+   before then stays until the new answer is in, so that nothing goes out meanwhile. draw(key): what to do once an answer is in. */
+class Answers extends Map {
+  constructor(draw){ super(); this.draw = draw; this.asked = new Map(); }
+  ask(key, load){
+    const now = this.asked.get(key); if (now) return now;
+    const x = { done: false, err: '' };
+    this.asked.set(key, x); if (!this.has(key)) this.set(key, x);
+    x.ready = load(x).then(() => { x.done = true; if (this.asked.get(key) === x) { this.set(key, x); this.draw(key); } });
+    return x;
+  }
+}
+/* While everything for one change of the page is being waited for, what comes in is not drawn by itself: gather is the number of that wait, 0 without one */
+let gather = 0, gathers = 0;
+const arrived = () => { if (!gather) render(); };
+const ofCounty = key => { if (key.split('|')[0] === st.c) arrived(); };
+const TOWN = new Answers(ofCounty);      // "county|township" -> { d: /api/town }; without a township: the answer that lists them
 const store = { get(){ try { return JSON.parse(localStorage.getItem('wxPick')||'null'); } catch(e){ return null; } }, set(v){ try { localStorage.setItem('wxPick', JSON.stringify(v)); } catch(e){} } };
 
 /* ---------- Offline: the forecasts loaded last, kept on the device ---------- */
@@ -866,33 +886,33 @@ async function api(path, raw = false){
 }
 function showErr(t){ $('err').hidden = !t; $('err').textContent = t || ''; }
 
-let loadFailed = false, askedAt = 0;
-async function loadOverview(){
+let loadFailed = false, askedAt = 0, ovBusy = null;      // ovBusy: resolves when the overview that is on its way is in, or has failed
+function loadOverview(){
   loadFailed = false; askedAt = Date.now();
-  try { OV = await api('/api/overview'); } catch(e) { loadFailed = true; throw e; }
-  loadedAt = OV.saved ? 0 : Date.now();      // a kept one counts as old, so that the next look asks again
-  return OV;
-}
-async function loadTown(c, town){
-  const key = c + '|' + (town || '');
-  if (TOWN.has(key)) return TOWN.get(key);
-  const q = `/api/town?county=${encodeURIComponent(c)}`, named = n => `${q}&town=${encodeURIComponent(n)}`;
-  const d = await api(town ? named(town) : q);
-  TOWN.set(key, d); TOWN.set(c + '|' + d.town, d);
-  if (!d.saved) { saveHist(c, d); if (d.town !== town) keep(named(d.town), d); }      // the next visit asks for it by its name
-  TOWNS.set(c, d.towns);
+  const d = api('/api/overview').then(d => { OV = d; loadedAt = d.saved ? 0 : Date.now(); }, e => { loadFailed = true; throw e; });      // a kept one counts as old, so that the next look asks again
+  const busy = ovBusy = d.catch(() => {}).then(() => { if (ovBusy === busy) ovBusy = null; arrived(); });
   return d;
+}
+function loadTown(c, town = ''){
+  const old = TOWN.get(`${c}|${town}`), q = `/api/town?county=${encodeURIComponent(c)}`, named = n => `${q}&town=${encodeURIComponent(n)}`;
+  return TOWN.ask(`${c}|${town}`, async e => {
+    /* What is there already stays when it cannot be loaded anew; it has its time, and err is shown */
+    try { e.d = await api(town ? named(town) : q); } catch(x) { e.err = x.message.replace(/。$/, ''); e.d = old && old.d; return; }
+    const d = e.d, own = `${c}|${d.town}`;
+    TOWNS.set(c, d.towns);
+    if (!d.saved) saveHist(c, d);
+    if (d.town === town) return;
+    if (!d.saved) keep(named(d.town), d);      // the next visit asks for it by its name
+    TOWN.set(own, e); TOWN.asked.set(own, e);
+    for (const p of [st, next]) if (town && p && p.c === c && p.town === town) p.town = d.town;      // CWA can write a name in another way
+  });
 }
 /* A part kept from an earlier visit can be older than the rest, so it has its own time */
 const keptTxt = d => (d && d.saved ? `${stamp(d.fetched)} 載入` : '');
-/* Current township's data. While a new township in the same county loads, keep showing the previous one (dimmed) so the layout does not collapse and expand */
-let shownT = null, loadingTown = '';
-const TD = () => {
-  if (!st.town) return null;
-  const t = TOWN.get(st.c + '|' + st.town);
-  if (t) return (shownT = t);
-  return loadingTown === st.town && shownT && shownT.county === st.c ? shownT : null;
-};
+/* The township shown: its answer, and its data, null without a township, while they are on their way and when they cannot be loaded */
+const townNow = () => (st.town && TOWN.get(`${st.c}|${st.town}`)) || null, townErr = () => (st.town && TOWN.asked.get(`${st.c}|${st.town}`)?.err) || '';
+const TD = () => townNow()?.d || null;
+const townWait = () => !!st.town && !TD() && !townNow()?.done;
 const FUT = t => t.slots.filter(s => Date.parse(s.e) > Date.now());
 
 /* Per-device memory of the last forecast seen for each slot (used for today's past slots that CWA no longer returns) */
@@ -917,53 +937,74 @@ function say(how){
   const x = typeof how === 'function' ? how() : how;
   if ($('stat').textContent !== x) $('stat').textContent = x;      // a screen reader reads every change out
 }
+/* Everything that the page in view shows of a place is asked for at once. -> promises of what is not here yet */
+function load(p){
+  const wait = [], on = x => { if (!x.done) wait.push(x.ready); return x; }, home = st.view === 'home', obs = !home && st.tab === 'obs', cut = !!OV && !!OV.saved;
+  if (ovBusy && !cut) wait.push(ovBusy);
+  if (p.town) on(loadTown(p.c, p.town)); else if (!TOWNS.has(p.c)) loadTown(p.c);      // the latter only fills the menu of townships
+  if (PAGES[st.view]) return wait;
+  if (home ? p.town : !obs) on(loadMap(p.c));
+  if (!home && !obs) on(loadRain(p.c, asField()));
+  if (cut) return wait;      // without a connection there are no observations
+  const air = loadPressures(mineAt(p)?.c || p.c);
+  if (obs && on(loadStations(p.c)).done && OV) { const s = curStation(p); if (s) on(loadSeries(s.id)); }
+  if (wait.length) on(air);      // the curve comes with the rest, but nothing waits for it alone
+  return wait;
+}
+/* Waits until all of that is in, but not longer than ms. Some of it is asked for only when another part is in. */
+async function whole(p, ms){
+  let late = false; const end = new Promise(r => setTimeout(r, ms)).then(() => { late = true; });
+  for (let w; !late && (w = load(p)).length;) await Promise.race([Promise.all(w), end]);
+}
+const PATIENT = 1500, MENTION = 400;      // ms: a place that was picked is shown after that long at the latest, with empty boxes for what is not here yet; until then, when the status line says that it is loading
+let next = null;             // the place picked last, while the page waits for it: { c, town, sta, me, mySta }. The menus and the maps mark it at once.
+const aim = () => next || st, marked = () => (next && next.c === st.c ? next : st).town;
 const MANUAL = () => '手動選定' + (st.view !== 'home' && OV && !OV.saved ? ` · 資料更新於 ${hm(asOf())}` : '');
 const RENEWED = () => (st.view === 'home' ? '資料已更新' : `資料更新於 ${hm(asOf())}`) + (me && !mySta ? ` · ${NOSTA}` : '');
 let pickSeq = 0;
-/* how: what the status line says, or a function that gives it. station: the one to show on the observation page. loc: { me, sta } when the place comes from locating; any other pick ends that. */
-async function choose(c, town, how, station = null, loc = null){
-  const seq = ++pickSeq, tell = () => { if (how) say(how); };
-  if (isOld()) renew().catch(() => {}).then(() => { if (seq === pickSeq) { tell(); render(); } });      // the forecast, the observations and the warnings belong together
-  me = loc ? loc.me : null; mySta = loc ? loc.sta : null;
-  st.sel = null; st.sta = station; st.hs = null;
-  if (st.part) st.part = (c === st.c && partOf(c, town)?.n) || '';     // the map stays enlarged only for a township in it
-  showErr('');
-  st.c = c;
-  dropFailed();
-  st.town = town === undefined ? '' : town;
-  loadingTown = st.town;
-  tell(); render();
-  if (town === '') {   // county only
-    store.set({c, town:''});
-    // Load the township list too, so the township menu is complete (it comes with /api/town)
-    if (!TOWNS.has(c)) loadTown(c, '').then(() => { if (seq === pickSeq) render(); }, () => {});
-    return;
-  }
-  try {
-    const d = await loadTown(c, town || '');
-    if (seq === pickSeq) loadingTown = '';
+/* Without a town: the whole county. how: what the status line says, or a function that gives it. station: the one to show on the observation page. loc: { me, sta } when the place comes from locating; any other pick ends that. */
+const choose = (c, town, how, station = null, loc = null) => move({ c, town: town || '', sta: station, me: loc ? loc.me : null, mySta: loc ? loc.sta : null }, how);
+/* Goes to another place, or to another station, in one step: the one of before stays whole until everything of the new one is in */
+async function move(to, how){
+  const seq = ++pickSeq, same = to.c === st.c && to.town === st.town, was = { ...st }, by = [me, mySta], said = says;
+  dropFailed(); showErr('');
+  if (!same && isOld()) renew().catch(() => {});      // the forecast, the observations and the warnings belong together
+  next = to;
+  if (load(to).length) {
+    gather = ++gathers;
+    render();
+    const slow = setTimeout(() => { if (seq === pickSeq && how === MANUAL) say(`正在載入${to.c}${to.town}…`); }, MENTION);
+    await whole(to, PATIENT);
+    clearTimeout(slow);
     if (seq !== pickSeq) return;
-    st.town = d.town; showErr('');
-  } catch(e) {
-    if (seq !== pickSeq) return;
-    loadingTown = '';
-    st.town = ''; showErr(`鄉鎮預報暫時抓不到：${e.message}`);
-    if (OV && OV.saved) return render();      // without a connection the last place stays the saved one
+    gather = 0;
   }
-  store.set({c:st.c, town:st.town});
-  tell(); render();
+  const t = to.town && TOWN.asked.get(`${to.c}|${to.town}`), put = ({ c, town, sta, sel, hs, part }, [m, s]) => { next = null; Object.assign(st, { c, town, sta, sel, hs, part }); me = m; mySta = s; };
+  /* A township that cannot be loaded: back to the place of before */
+  let left = false;
+  const back = () => { left = true; put(was, by); say(said); showErr(`${to.town}的預報暫時抓不到：${t.err}。先留在原本的地點。`); render(); };
+  const stay = () => { store.set({ c: to.c, town: to.town }); dropOld(); };
+  if (t && t.err && !t.d) return back();
+  put({ ...to, sel: same ? st.sel : null, hs: null, part: (st.part && to.c === st.c && partOf(to.c, to.town)?.n) || '' }, [to.me, to.mySta]);      // the map stays enlarged only for a township in it
+  if (how === MANUAL && load(st).length) whole(st, 30e3).then(() => { if (seq === pickSeq && !left) say(how); }); else if (how) say(how);      // until all is here the line says that it is loading
+  render();
+  if (!t || TD()) return stay();
+  await t.ready;
+  if (seq === pickSeq) if (t.err) back(); else stay();
 }
+let townMenu = '';           // what the menu of townships lists; written only when that changes, as it may be open
 function fillSelects(){
-  const names = OV ? ORDER.filter(n => OV.counties[n]) : ORDER;
+  const names = OV ? ORDER.filter(n => OV.counties[n]) : ORDER, { c, town } = aim();
   if ($('cty').options.length !== names.length) $('cty').innerHTML = names.map(n=>`<option value="${n}">${n}</option>`).join('');
-  $('cty').value = st.c;
-  const t = TOWNS.get(st.c) || [];
-  const extra = st.town && !t.some(x => x.n === st.town) ? [{n:st.town}] : [];
-  $('town').innerHTML = `<option value="">全${st.c.slice(-1)}</option>` + [...t, ...extra].map(x=>`<option value="${esc(x.n)}">${esc(x.n)}</option>`).join('');
-  $('town').value = st.town || '';
+  $('cty').value = c;
+  const t = TOWNS.get(c) || [];
+  const extra = town && !t.some(x => x.n === town) ? [{n:town}] : [];
+  const list = `<option value="">全${c.slice(-1)}</option>` + [...t, ...extra].map(x=>`<option value="${esc(x.n)}">${esc(x.n)}</option>`).join('');
+  if (list !== townMenu) $('town').innerHTML = townMenu = list;
+  $('town').value = town || '';
 }
-$('cty').addEventListener('change', e => choose(e.target.value, undefined, MANUAL));
-$('town').addEventListener('change', e => choose(st.c, e.target.value, MANUAL));
+$('cty').addEventListener('change', e => choose(e.target.value, '', MANUAL));
+$('town').addEventListener('change', e => choose(aim().c, e.target.value, MANUAL));
 $('infoBtn').addEventListener('click', () => { const h = $('info').hidden; $('info').hidden = !h; $('infoBtn').setAttribute('aria-expanded', String(h)); });
 
 /* ---------- Geolocation: forecasts for the county and township I am in, current conditions from the station nearest to me ---------- */
@@ -1009,10 +1050,11 @@ const closest = (at, list) => list.reduce((best, [n, lat, lon]) => {
 }, null);
 /* Where to show the forecast for: { c, n, km }, with km 0 in that township. here: what townAt() found; without it, the nearest forecast points decide. */
 async function placeOf(at, here){
-  if (here && await loadTown(here.c, here.n).then(() => true, () => false)) return here;
+  const town = async (c, n) => { const e = loadTown(c, n); await e.ready; return !!e.d; };
+  if (here && await town(here.c, here.n)) return here;
   const c = here ? { n: here.c, km: here.km } : closest(at, Object.entries(OV.counties).map(([n, c]) => [n, c.lat, c.lon]));
   if (!c || c.km > 150) return null;
-  if (!TOWNS.has(c.n)) await loadTown(c.n, '').catch(() => {});
+  if (!TOWNS.has(c.n)) await town(c.n);
   const t = closest(at, (TOWNS.get(c.n) || []).map(t => [t.n, t.lat, t.lon]));
   return { c: c.n, n: t ? t.n : undefined, km: t ? t.km : c.km };
 }
@@ -1025,7 +1067,8 @@ async function findStation({ at, c, id }){
     near = all.flatMap(([c, list]) => list.map(([id, lat, lon]) => ({ c, id, km: dist(at, [lat, lon]) }))).sort((a, b) => a.km - b.km).slice(0, 5);
   }
   for (const n of near) {
-    const m = await loadStations(n.c);
+    const m = loadStations(n.c);
+    await m.ready;
     if (!m.d) return null;
     const s = m.d.stations.find(x => x.id === n.id && x.t != null);
     if (s) return { ...s, ...n };
@@ -1046,18 +1089,23 @@ const position = () => new Promise((ok, no) => {
       err => { clearTimeout(timer); no(err && err.code === 1 ? '沒有拿到位置權限' : '沒有取得位置'); }, {timeout:12000, maximumAge:600000});
   } catch(e) { clearTimeout(timer); no('這個頁面不允許定位'); }
 });
+/* A place picked by hand meanwhile stays, also when the position comes late or not at all */
 function locate(){
+  const seq = pickSeq;
   say('正在請求你的位置…');
-  position().then(goTo, why => say(`${why}，請用選單選縣市`));
+  position().then(at => { if (seq === pickSeq) goTo(at); }, why => { if (seq === pickSeq) say(`${why}，請用選單選縣市`); });
 }
 /* Move to the place at a position, with the station nearest to it */
 async function goTo(at){
   if (isOld()) renew().catch(() => {});
-  const here = townAt(at).catch(() => null), station = stationFor({ at });   // both can start before the overview is in
-  try { await ovReady; } catch(e) { if (!OV) return say('資料還沒載入，請稍後再按「定位」'); }
+  const seq = pickSeq, here = townAt(at).catch(() => null), station = stationFor({ at });   // both can start before the overview is in
+  await ovReady.catch(() => {});
+  if (seq !== pickSeq) return;
+  if (!OV) return say('資料還沒載入，請稍後再按「定位」');
   if (OV.saved) return say(LAST);
   say('定位 · 正在找你在哪一區和最近的測站…');
-  const seq = pickSeq, found = await soon(here);
+  const found = await soon(here);
+  if (found) load({ c: found.c, town: found.n });      // most likely the place; asked for while its station is being looked for
   const [place, sta] = await Promise.all([placeOf(at, found), soon(station)]);
   if (seq !== pickSeq) return;             // another place was picked meanwhile
   if (!place) return say('你的位置不在台灣附近，請用選單選縣市');
@@ -1068,38 +1116,42 @@ const LAST = '先顯示上次選的地點';
 const NOSTA = '最近的測站暫時抓不到，現況先用這一區的代表測站';
 $('here').addEventListener('click', locate);
 
-/* What failed is asked for again at the next look, so that an error does not stay longer than its cause */
+/* What failed is asked for again at the next look, so that an error does not stay longer than its cause. That of the place shown is there until the new answer is in. */
 function dropFailed(){
-  const R = RAIN.get(st.c);
-  if (R && R.err) RAIN.delete(st.c); else if (R && R.mapErr) R.full = false;
-  for (const M of [MAP, STN]) if (M.has(st.c) && M.get(st.c).err) M.delete(st.c);
-  for (const M of [SER, PRS]) for (const [k, s] of M) if (s.err) M.delete(k);
+  const here = [st.c, `${st.c}|${st.town}`];
+  for (const M of [TOWN, MAP, RAIN, STN, SER, PRS]) for (const [k, x] of M.asked) if (x.err) { M.asked.delete(k); if (!x.d && M !== SER && !here.includes(k)) M.delete(k); } else if (x.mapErr) x.full = false;
 }
+/* What was loaded before the last renew() and not since */
+function dropOld(){ for (const M of [TOWN, MAP, RAIN, STN, SER, PRS]) for (const k of [...M.keys()]) if (!M.asked.has(k)) M.delete(k); }
 
 /* ---------- Refresh ---------- */
 /* Before another place is shown: time to load everything anew. Without a connection, not for every pick. */
 const isOld = () => OV && oldData(loadedAt, 5) && Date.now() - askedAt > 30e3;
-/* Drops what was loaded before and asks for the overview; the rest follows where it is shown */
+/* Everything is to be asked for anew: the overview at once, the rest where it is shown, see Answers */
 function renew(){
-  for (const M of [TOWN, MAP, RAIN, STN, SER, PRS]) M.clear();
+  for (const M of [TOWN, MAP, RAIN, STN, SER, PRS]) M.asked.clear();
   return (ovReady = loadOverview());
 }
+/* The same place with new data, in one step */
 async function refresh(){
+  const id = gather = ++gathers, seq = pickSeq, was = me, tell = x => { if (seq === pickSeq) say(x); };
   say('正在更新資料…');
   try {
-    await renew();
-    const was = me;
-    const [sta] = await Promise.all([was && !OV.saved && soon(stationFor(was)), st.town && loadTown(st.c, st.town).catch(()=>{})]);
-    if (me === was) mySta = sta || null;           // unless another place was picked meanwhile
-    showErr(''); say(OV.saved ? LAST : RENEWED);
-  } catch(e) { showErr(`資料更新失敗：${e.message}`); say('資料更新失敗'); }
-  render();
+    const anew = renew(), sta = was && stationFor(was);
+    load(aim());
+    await anew;
+    const [found] = await Promise.all([sta && !OV.saved && soon(sta), whole(aim(), 8000)]);
+    if (me === was && was) mySta = found || null;           // unless another place was picked meanwhile
+    dropOld(); showErr(''); tell(OV.saved ? LAST : RENEWED);
+  } catch(e) { showErr(`資料更新失敗：${e.message}`); tell('資料更新失敗'); }
+  if (gather === id) gather = 0;
+  arrived();
 }
 $('again').addEventListener('click', () => { checkVersion(); refresh(); });
 /* When the page is seen again, or has a connection again */
 function look(){
   checkVersion();
-  if (st.view === 'lab') { loadLab(); drawLab(); loadEcho(); loadClouds(); } else if (loadFailed || (OV && oldData(loadedAt, 5))) refresh();       // something new comes every 5 minutes or so: the gauges, then the weather words
+  if (st.view === 'lab') { loadLab(); drawLab(); loadEcho(); loadClouds(); } else if (loadFailed || townErr() || (OV && oldData(loadedAt, 5))) refresh();       // something new comes every 5 minutes or so: the gauges, then the weather words
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') look(); });
 window.addEventListener('online', look);
@@ -1251,19 +1303,15 @@ function loadGeo(c){
     .catch(e => { GEO.delete(c); throw e; }));
   return GEO.get(c);
 }
-const MAP = new Map();       // county -> { geo, fc, err }
-async function loadMap(c){
-  if (MAP.has(c)) return MAP.get(c);
-  const m = { geo: null, fc: null, err: '' };
-  MAP.set(c, m);
+const MAP = new Answers(ofCounty);       // county -> { geo, fc: /api/towns }
+const loadMap = c => MAP.ask(c, async m => {
   const [g, f] = await Promise.allSettled([
     loadGeo(c),
     api(`/api/towns?county=${encodeURIComponent(c)}`),
   ]);
   if (g.status === 'fulfilled') m.geo = g.value; else m.err = '地圖暫時載不到';
   if (f.status === 'fulfilled') m.fc = f.value; else m.err = m.err || `鄉鎮預報暫時抓不到：${f.reason.message}`;
-  return m;
-}
+});
 const mapTown = (m, n) => m.fc && (m.fc.towns[n] || Object.entries(m.fc.towns).find(([, v]) => v.code && m.geo && m.geo.towns.some(t => t.n === n && t.c === v.code))?.[1]) || null;
 const slotList = () => {
   const m = MAP.get(st.c); if (!m || !m.fc) return (OV && OV.counties[st.c] ? OV.counties[st.c].periods : []);
@@ -1274,14 +1322,15 @@ const slotList = () => {
 /* Lower bounds and colours of the classes on CWA's rain map; below 0.5 mm it forecasts no amount */
 const RSTEPS = [[.5,'#c2c2c2'],[1,'#9cfcff'],[2,'#03c8ff'],[5,'#059bff'],[10,'#0363ff'],[15,'#059902'],[20,'#39ff03'],[30,'#fffb03'],[40,'#ffc800'],[50,'#ff9500'],[70,'#ff0000'],[90,'#cc0000'],[110,'#990000'],[130,'#960099'],[150,'#c900cc'],[200,'#fb00ff'],[300,'#fdc9ff']];
 const DRY = '#edf9fe';      // below 0.5 mm: white, as on CWA's map. Places without data have NOWIND
-const RAIN = new Map();      // county -> { d: /api/rain, full: asked with the distribution, done, err, mapErr: only the distribution failed }
-async function loadRain(c, full){
-  const old = RAIN.get(c), r = { d: full && old ? old.d : null, full, done: false, err: '', mapErr: '' };     // the amounts stay while the distribution loads
-  RAIN.set(c, r);
-  try { r.d = await api(`/api/rain?county=${encodeURIComponent(c)}${full ? '&map=1' : ''}`); }
-  catch(e) { if (r.d) r.mapErr = `雨量分布暫時抓不到：${e.message}`; else r.err = `雨量預報暫時抓不到：${e.message}`; }
-  r.done = true;
-  if (st.c === c && RAIN.get(c) === r) render();
+const RAIN = new Answers(ofCounty);      // county -> { d: /api/rain, full: asked with the distribution, mapErr: only the distribution failed }
+function loadRain(c, full){
+  const now = RAIN.asked.get(c); if (now && (now.full || !full)) return now;
+  RAIN.asked.delete(c);      // now asked for with the distribution; the amounts stay meanwhile
+  return RAIN.ask(c, async r => {
+    r.full = full;
+    try { r.d = await api(`/api/rain?county=${encodeURIComponent(c)}${full ? '&map=1' : ''}`); }
+    catch(e) { if (now && now.d) { r.d = now.d; r.mapErr = `雨量分布暫時抓不到：${e.message}`; } else r.err = `雨量預報暫時抓不到：${e.message}`; }
+  });
 }
 /* The map shows rain: every period (rain) or only the next hour (rain1) */
 const isRain = () => st.mvar === 'rain' || st.mvar === 'rain1';
@@ -1308,8 +1357,8 @@ const rainName = p => p.k === 'radar' ? '未來 1 小時' : periodName(p);
 function drawRain(){
   const r = RAIN.get(st.c), P = rainList(), wait = !r || (!r.d && !r.err);
   $('rPlace').textContent = st.town || `全${st.c.slice(-1)}最大`;
-  $('rBox').classList.toggle('stale', wait);
-  if (wait && $('rList').querySelector('.rn')) return;          // keep the previous list, dimmed, so the layout holds
+  $('rBox').classList.toggle('wait', wait && !!$('rList').querySelector('.rn'));
+  if (wait && $('rList').querySelector('.rn')) return;          // the previous list stays, out of sight, so the layout holds
   /* Without a township: the wettest one of the county */
   const own = p => st.town ? [st.town, p.v[st.town]] : Object.entries(p.v).reduce((a, x) => (x[1] && (!a[1] || x[1][0] > a[1][0] || (x[1][0] === a[1][0] && x[1][2] > a[1][2])) ? x : a), ['', null]);
   /* The most rain of the list stands on a light plate, by class and from 10 mm on */
@@ -1388,14 +1437,21 @@ function partBox(G, part){
 $('tmap').addEventListener('click', e => {
   const g = e.target.closest('[data-n]'), n = g && g.dataset.n, part = n && partOf(st.c, n);
   if (part && !st.part) { st.part = part.n; drawMap(); }
-  else if (n && n !== st.town) choose(st.c, n, MANUAL);
+  else if (n && n !== marked()) choose(st.c, n, MANUAL);
 });
 $('mZoom').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b || $('tmap').classList.contains('wait')) return;     // wait: still the previous county's buttons
+  const b = e.target.closest('button'); if (!b) return;
   const focused = document.activeElement === b;
   st.part = b.dataset.p; drawMap();
   if (focused) $('mZoom').querySelector('button').focus();      // drawMap() replaced the button
 });
+/* While another county's map is loading, the map of before keeps the room, out of sight, and says stands in its middle */
+function mapWait(map, msg, wait, says){
+  const svg = $(map), line = $(msg);
+  svg.parentElement.classList.toggle('wait', wait); line.classList.toggle('over', wait);
+  if (wait) { if (!svg.firstChild) svg.removeAttribute('viewBox'); line.textContent = says; line.hidden = false; }
+  return wait;
+}
 let mapW = 0;
 window.addEventListener('resize', () => { const w = $('tmap').clientWidth; if (w && Math.abs(w - mapW) > 24 && st.view !== 'home' && st.tab === 'fc') drawMap(); });
 
@@ -1458,8 +1514,8 @@ const RKEY = `<div>${[[0, DRY], ...RSTEPS].map(s => `<i style="background:${s[1]
 function drawMap(){
   const svg = $('tmap'), m = MAP.get(st.c);
   $('mTitle').textContent = `${st.c}各行政區`;
-  svg.classList.toggle('wait', !m || !m.geo);
-  if (!m || !m.geo) { if (!svg.firstChild) svg.removeAttribute('viewBox');   /* new county loading: keep the old map so the layout does not shrink */ $('mMsg').textContent = m && m.err ? m.err : '地圖載入中…'; $('mLeg').hidden = true; return; }
+  const blank = mapWait('tmap', 'mMsg', !m || !m.geo, m && m.err ? m.err : '地圖載入中…');
+  if (blank) return;
   const parts = PARTS[st.c] || [], part = parts.find(p => p.n === st.part);      // part: the one shown enlarged
   const rain = isRain(), G = m.geo, L = mapList(), cur = L.find(p => pid(p) === mapPid()) || L[0], field = asField() && !!cur && !!cur.a, night = cur ? isNight(cur.s) : false;
   const box = part ? partBox(G, part) : [0, 0, G.w, G.h];
@@ -1475,7 +1531,7 @@ function drawMap(){
     const own = partOf(st.c, t.n), dense = !!own && !part;
     if (part && own !== part) { paths += `<path d="${t.d}" class="far"/>`; continue; }
     const f = rain ? null : mapTown(m, t.n), v = rain ? (cur && cur.v[t.n]) || null : f && cur ? f.periods.find(p => p.s === cur.s) : null;
-    const on = t.n === st.town;
+    const on = t.n === marked();
     let fill = on ? BASE_ON : BASE;
     if (v && st.mvar === 't' && v.hi != null) fill = rgb(ramp(TSTOPS, (v.hi + (v.lo ?? v.hi)) / 2));
     if (v && st.mvar === 'pop' && v.pop != null) fill = rgb(ramp(PSTOPS, v.pop));
@@ -1575,63 +1631,47 @@ function drawMap(){
   else if (st.mvar === 'pop') { leg.hidden = false; leg.innerHTML = `<span>0%</span><i style="background:linear-gradient(90deg,${PSTOPS.map(s => rgb(s[1])).join(',')})"></i><span>100%</span>`; }
   else leg.hidden = true;
 }
-$('obsBody').addEventListener('click', e => { const b = e.target.closest('.tile'); if (b) choose(b.dataset.c, undefined, MANUAL); });
+$('obsBody').addEventListener('click', e => { const b = e.target.closest('.tile'); if (b) choose(b.dataset.c, '', MANUAL); });
 
 /* ---------- Observation page: a county's stations on the map, one station's readings and its history ---------- */
-const STN = new Map();       // county -> { d: /api/stations, geo, err, done, ready: promise of this entry }
-async function loadStations(c){
-  if (STN.has(c)) return STN.get(c).ready;
-  const m = { d: null, geo: null, err: '', done: false };
-  STN.set(c, m);
-  m.ready = Promise.allSettled([loadGeo(c), api(`/api/stations?county=${encodeURIComponent(c)}`)]).then(([g, d]) => {
-    if (g.status === 'fulfilled') m.geo = g.value; else m.err = '地圖暫時載不到';
-    if (d.status === 'fulfilled') m.d = d.value; else m.err = `測站觀測暫時抓不到：${d.reason.message}`;
-    m.done = true;
-    return m;
-  });
-  return m.ready;
-}
-const SER = new Map();       // station ID -> { d: /api/history, err }
-async function loadSeries(id){
-  if (SER.has(id)) return;
-  const s = { d: null, err: '' };
-  SER.set(id, s);
-  try { s.d = await api(`/api/history?station=${encodeURIComponent(id)}`); } catch(e) { s.err = `歷史觀測暫時抓不到：${e.message}`; }
-}
-const PRS = new Map();       // county -> { d: /api/pressure, err }
-/* Pressure of the last 24 hours, for the curves. Asked for by county, so the station nearest to me is not told. */
-async function loadPressures(c){
-  if (PRS.has(c)) return;
-  const s = { d: null, err: false };
-  PRS.set(c, s);
-  try { s.d = await api(`/api/pressure?county=${encodeURIComponent(c)}`); } catch(e) { s.err = true; }      // the figure then stands there without the curve
-}
-/* Loads what the curve of this station needs, once, and then draws the readings again */
-function wantPressures(o){
-  const c = o && (o.county || st.c);
-  if (o && o.p != null && !PRS.has(c)) loadPressures(c).then(() => {
-    const now = mainObs(), cur = st.tab === 'obs' && curStation();
-    if (now) { drawPics(now); $('nKv').innerHTML = obsPics(now, 'n'); }
-    if (cur) $('oKv').innerHTML = obsPics(cur, 'o');
-  });
+const STN = new Answers(ofCounty);       // county -> { d: /api/stations, geo }
+const loadStations = c => STN.ask(c, async m => {
+  const [g, d] = await Promise.allSettled([loadGeo(c), api(`/api/stations?county=${encodeURIComponent(c)}`)]);
+  if (g.status === 'fulfilled') m.geo = g.value; else m.err = '地圖暫時載不到';
+  if (d.status === 'fulfilled') m.d = d.value; else m.err = `測站觀測暫時抓不到：${d.reason.message}`;
+});
+const SER = new Answers(arrived);        // station ID -> { d: /api/history }
+const loadSeries = id => SER.ask(id, async s => { try { s.d = await api(`/api/history?station=${encodeURIComponent(id)}`); } catch(e) { s.err = `歷史觀測暫時抓不到：${e.message}`; } });
+const PRS = new Answers(drawAir);        // county -> { d: /api/pressure }
+/* Pressure of the last 24 hours, for the curves. Asked for by county, so the station nearest to me is not told. Without it the figure stands there without the curve. */
+const loadPressures = c => PRS.ask(c, async s => { try { s.d = await api(`/api/pressure?county=${encodeURIComponent(c)}`); } catch(e) { s.err = e.message; } });
+/* Asks for what the curve of this station needs */
+const wantPressures = o => { if (o && o.p != null) loadPressures(o.county || st.c); };
+/* The readings once more, with the curve */
+function drawAir(){
+  if (gather || !OV || PAGES[st.view]) return;
+  const o = mainObs(), cur = st.view !== 'home' && st.tab === 'obs' && curStation();
+  if (o) { drawPics(o); $('nKv').innerHTML = obsPics(o, 'n'); }
+  if (cur) $('oKv').innerHTML = obsPics(cur, 'o');
 }
 const stationsOf = c => { const m = STN.get(c); return m && m.d ? m.d.stations : []; };
-/* The stations to choose from: the county's, and the one nearest to me when it lies in another county */
-const stationsHere = () => { const L = stationsOf(st.c); return L.length && mySta && mySta.c !== st.c ? [...L, mySta] : L; };
-/* Of these stations, the one nearest a township's forecast point (the county's when town is empty) that reports a temperature */
-function nearestTo(list, town){
-  const t = (TOWNS.get(st.c) || []).find(x => x.n === town), c = OV.counties[st.c];
+const mineAt = p => p === st ? mySta : p.mySta;
+/* The stations to choose from at a place: the county's, and the one nearest to me when it lies in another county */
+const stationsHere = (p = st) => { const L = stationsOf(p.c), s = mineAt(p); return L.length && s && s.c !== p.c ? [...L, s] : L; };
+/* Of these stations, the one nearest the forecast point of a place's township (the county's without one) that reports a temperature */
+function nearestTo(list, { c: county, town }){
+  const t = (TOWNS.get(county) || []).find(x => x.n === town), c = OV.counties[county];
   const at = t && t.lat != null ? [t.lat, t.lon] : [c.lat, c.lon];
   let best = null, km = Infinity;
   for (const x of list) { if (x.t == null) continue; const k = dist(at, [x.lat, x.lon]); if (k < km) { km = k; best = x; } }
   return best && { ...best, km };
 }
 /* The station shown: the one picked, else the nearest one (to me when located, else to the township's forecast point), as on the entry card */
-const curStation = () => { const L = stationsHere(), by = id => L.find(x => x.id === id); return by(st.sta) || (mySta && by(mySta.id)) || nearestTo(stationsOf(st.c), st.town) || L[0] || null; };
-function pickStation(id){ st.sta = id; st.hs = null; drawObs(); }
+const curStation = (p = st) => { const L = stationsHere(p), by = id => L.find(x => x.id === id), s = mineAt(p); return by(p.sta) || (s && by(s.id)) || nearestTo(stationsOf(p.c), p) || L[0] || null; };
+const pickStation = id => move({ c: st.c, town: st.town, sta: id, me, mySta });
 /* Tapping a township moves to it and to its own nearest station; without a station of its own, the nearest one overall */
 function tapTown(n){
-  const own = nearestTo(stationsOf(st.c).filter(x => x.tw === n), n);
+  const own = nearestTo(stationsOf(st.c).filter(x => x.tw === n), { c: st.c, town: n });
   if (n === st.town) { if (own) pickStation(own.id); return; }
   choose(st.c, n, MANUAL, own ? own.id : null);
 }
@@ -1652,12 +1692,10 @@ function legendHtml(v){
 const textW = (txt, f) => [...txt].reduce((w, c) => w + (/[\x00-\xff°]/.test(c) ? f * 0.58 : f), 0);
 let oMap = null;             // what is drawn, in screen pixels: { px, pts: [{ s, x, y, box }] }
 function drawStations(cur){
-  const svg = $('omap'), m = STN.get(st.c), msg = $('oMsg');
+  const svg = $('omap'), m = STN.get(st.c);
   $('oTitle').textContent = `${st.c}測站觀測`;
-  const ready = m && m.geo && m.d;
-  svg.classList.toggle('wait', !ready);
-  msg.textContent = ready ? '' : m && m.err ? m.err : '測站載入中…'; msg.hidden = !!ready;
-  if (!ready) { if (!svg.firstChild) svg.removeAttribute('viewBox'); return; }   // keep the previous map while loading, so the layout holds
+  if (mapWait('omap', 'oMsg', !(m && m.geo && m.d), m && m.err ? m.err : '測站載入中…')) return;
+  $('oMsg').hidden = true;
   const G = m.geo, V = OVARS[st.ovar], list = stationsHere();
   svg.setAttribute('viewBox', `0 0 ${G.w} ${G.h}`);
   oW = svg.clientWidth || 340;
@@ -1665,7 +1703,7 @@ function drawStations(cur){
   const R = list.length > 60 ? 4 : 5, W = G.w * px, H = G.h * px;
   let paths = '', top = '', frames = '';
   for (const t of G.towns) {
-    const on = t.n === st.town, el = `<path d="${t.d}" fill="${on ? '#3b7099' : '#263f55'}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on ? 'on' : ''}"><title>${esc(t.n)}</title></path>`;
+    const on = t.n === marked(), el = `<path d="${t.d}" fill="${on ? '#3b7099' : '#263f55'}" fill-rule="evenodd" data-n="${esc(t.n)}" class="${on ? 'on' : ''}"><title>${esc(t.n)}</title></path>`;
     if (on) top = el; else paths += el;
     if (t.f) frames += `<rect class="frame" x="${t.f[0]}" y="${t.f[1]}" width="${t.f[2]}" height="${t.f[3]}" rx="${u(6)}"/>`;
   }
@@ -1737,25 +1775,24 @@ $('oSta').addEventListener('change', e => pickStation(e.target.value));
 $('oVar').addEventListener('change', e => { st.ovar = e.target.value; drawObs(); });
 
 function drawObs(){
-  const c = st.c, m = STN.get(c);
-  if (!m || !m.done) loadStations(c).then(() => { if (st.c === c) render(); });
-  const cur = curStation(), list = stationsOf(c);
-  drawStations(cur);
-  $('oCard').classList.toggle('stale', !cur);
-  if (!cur) return;
+  const c = st.c, m = STN.get(c), cur = curStation(), list = stationsOf(c), seen = next && next.c === c ? curStation(next) : cur;      // seen: the one marked on the map
+  drawStations(seen);
+  /* Without the stations the card keeps its room, out of sight; when they cannot be loaded it goes */
+  for (const id of ['oCard', 'oCap', 'oOff']) $(id).classList.toggle('wait', !cur);
+  $('oCard').hidden = !cur && !!m && m.done;
+  if (!cur) { $('oSta').innerHTML = ''; return; }
   const times = list.map(x => x.time).filter(Boolean).sort(), latest = times[times.length - 1];
   const V = OVARS[st.ovar], none = list.filter(x => V.val(x) == null).length;
   $('oCap').textContent = (times[0] === latest ? '觀測：' : '各站觀測時間不同，最新 ') + `${stamp(latest)} · ${list.length} 個測站` + (none ? `，${none} 個沒有${V.n}` : '') + '。測站重疊時，再點一次換下一個。';
   const byTown = new Map(); stationsHere().forEach(x => { const k = x === mySta ? x.c + x.tw : x.tw; if (!byTown.has(k)) byTown.set(k, []); byTown.get(k).push(x); });
   $('oSta').innerHTML = [...byTown].map(([t, L]) => `<optgroup label="${esc(t)}">${L.map(x => `<option value="${esc(x.id)}">${esc(x.st)}</option>`).join('')}</optgroup>`).join('');
-  $('oSta').value = cur.id; $('oVar').value = st.ovar;
+  $('oSta').value = seen.id; $('oVar').value = st.ovar;
   $('oName').textContent = `${cur.st}測站`; $('oTime').textContent = `${hm(cur.time)} 觀測`;
-  const near = me && me.at ? { km: dist(me.at, [cur.lat, cur.lon]) } : nearestTo([cur], st.town);
+  const near = me && me.at ? { km: dist(me.at, [cur.lat, cur.lon]) } : nearestTo([cur], st);
   $('oSub').textContent = `${cur.county || c}${cur.tw || ''}` + (near ? ` · 離${me && me.at ? '你' : `${st.town || c}預報點`}約 ${near.km.toFixed(1)} 公里` : '');
   drawWx('o', cur);
   drawTemp('o', cur);
   $('oKv').innerHTML = obsPics(cur, 'o'); wantPressures(cur);
-  if (!SER.has(cur.id)) loadSeries(cur.id).then(() => { const now = curStation(); if (now && now.id === cur.id) drawHistory(); });
   drawHistory();
 }
 
@@ -1792,8 +1829,8 @@ function drawHistory(){
   const cur = curStation(), S = cur && SER.get(cur.id), box = $('hBox'), svg = $('hist');
   const E = ELS.find(e => e.k === st.hel), wait = !S || (!S.d && !S.err);
   $('hEl').querySelectorAll('button').forEach(b => { const on = b.dataset.k === st.hel; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  box.classList.toggle('stale', wait);
-  if (wait && hGeom) { $('hRead').textContent = '載入中…'; return; }      // keep the previous chart, dimmed
+  box.classList.toggle('wait', wait && !!hGeom);
+  if (wait && hGeom) { $('hRead').textContent = '載入中…'; return; }      // the previous chart stays, out of sight, so the layout holds
   const D = S && S.d, base = D && D.hours ? Date.parse(D.from) / HR + 8 : null;
   const end = base == null ? twNow() : Math.max(base + D.hours - 1, twNow() - 1);    // the latest hour appears some 15 minutes late
   const span = base == null ? 0 : end - base + 1;
@@ -2025,7 +2062,7 @@ function drawTemp(k, o){
 }
 /* The same station can be in several answers, asked for minutes apart: every copy gets its latest reading, so that no two places disagree */
 function alignStations(){
-  const answers = [{ fetched: OV.fetched, stations: Object.values(OV.counties).map(c => c.obs) }, ...TOWN.values(), ...[...STN.values()].map(m => m.d)].filter(d => d && d.stations);
+  const answers = [{ fetched: OV.fetched, stations: Object.values(OV.counties).map(c => c.obs) }, ...[...TOWN.values(), ...STN.values()].map(x => x.d)].filter(d => d && d.stations);
   const latest = new Map();
   for (const d of answers.sort((a, b) => Date.parse(a.fetched) - Date.parse(b.fetched))) for (const s of d.stations) if (s) latest.set(s.id, s);
   for (const s of [...answers.flatMap(d => d.stations), mySta]) {
@@ -2038,8 +2075,8 @@ function alignStations(){
 }
 
 const placeName = () => st.c + (st.town || '');
-/* The one station behind the entry card and the current-conditions block */
-const mainObs = () => { const t = TD(); return mySta || (t && t.stations && t.stations[0]) || (OV && OV.counties[st.c] && OV.counties[st.c].obs) || null; };
+/* The one station behind the entry card and the current-conditions block. While a township's own is on its way there is none, not the county's first. */
+const mainObs = () => { const t = TD(); return mySta || (t && t.stations && t.stations[0]) || (OV && !townWait() && OV.counties[st.c] && OV.counties[st.c].obs) || null; };
 
 /* One warning of the county: a title line, and a panel with CWA's own text that opens on a press. It can come with a
    lamp colour per township (levels, highest first): the title has the chosen township's own, the panel all of them. */
@@ -2102,27 +2139,28 @@ function nextCells(P){
     return { name, wx: f.wx, night: isNight(f.s), lo: most(Math.min, t), hi: most(Math.max, t), pop: most(Math.max, all('pop')) };
   });
 }
+/* Half-days of the coming week, which name the cells before any forecast is here */
+function halfDays(){
+  const first = Math.floor((Date.now() + 2*36e5) / 432e5) * 432e5 - 2*36e5, at = i => new Date(first + i * 432e5).toISOString();      // from 06:00 or 18:00
+  return Array.from({ length: 15 }, (_, i) => ({ s: at(i), e: at(i + 1) }));
+}
 /* The cells of the township, or of the county when none is chosen. The township's come with the forecasts for the map of the county; until then only the names stand there. */
-let cellsOf = '';            // the place whose cells are drawn
 function drawCells(){
-  const c = st.c, C = OV.counties[c], m = MAP.get(c), box = $('fcF');
-  const own = st.town ? m && mapTown(m, st.town)?.periods : C.periods.map(p => ({ ...p, pop: p.pop ?? (C.p36 || []).find(x => x.s === p.s)?.pop }));
-  const failed = st.town && !own && m && (m.fc || m.err), place = `${c}|${st.town}`;
-  if (st.view === 'home' && st.town && !m) loadMap(c).then(() => render());
-  if (!own && !failed && cellsOf === place) return;      // while they are loaded anew, the ones of before stay
-  cellsOf = own ? place : '';
-  box.className = failed ? 'ft' : 'cells';
+  const C = OV && OV.counties[st.c], m = MAP.get(st.c), box = $('fcF');
+  const own = !C ? null : st.town ? m && mapTown(m, st.town)?.periods : C.periods.map(p => ({ ...p, pop: p.pop ?? (C.p36 || []).find(x => x.s === p.s)?.pop }));
+  const failed = C && st.town && !own && m && m.done;
+  box.className = failed ? 'ft' : own ? 'cells' : 'cells blank';
   if (failed) box.textContent = '這一區未來幾天的預報暫時抓不到';
-  else box.innerHTML = cellPics(nextCells(own || C.periods), !own);
+  else box.innerHTML = cellPics(nextCells(own || C?.periods || halfDays()), !own);
 }
 function cellPics(D, wait){
   const t = D.filter(d => d.lo != null), lo = Math.min(...t.map(d => d.lo)), hi = Math.max(...t.map(d => d.hi)), span = Math.max(hi - lo, 6), top = (lo + hi + span) / 2, y = v => 6 + (top - v) / span * 44;      // one scale for all, at least 6 degrees
   return D.map((d, i) => {
-    const has = !wait && d.lo != null, S = has ? [d.hi, ...CSTOPS.map(s => s[0]).filter(v => v > d.lo && v < d.hi).reverse(), d.lo] : [], deg = v => (wait ? '&nbsp;' : has ? `${v}°` : '-');
+    const has = !wait && d.lo != null, S = has ? [d.hi, ...CSTOPS.map(s => s[0]).filter(v => v > d.lo && v < d.hi).reverse(), d.lo] : [], deg = v => (wait ? '00°' : has ? `${v}°` : '-');      // 00° is out of sight and keeps the room
     const capsule = '<rect width="10" height="56" rx="5" fill="var(--well)"/>' + (has ? `<linearGradient id="cell${i}" x1="0" x2="0" y1="0" y2="1">${S.map(v => `<stop offset="${((d.hi - v) / (d.hi - d.lo || 1)).toFixed(3)}" stop-color="${rgb(ramp(CSTOPS, v))}"/>`).join('')}</linearGradient><rect y="${(y(d.hi) - 5).toFixed(1)}" width="10" height="${(y(d.lo) - y(d.hi) + 10).toFixed(1)}" rx="5" fill="url(#cell${i})"/>` : '');
     const drop = `<path d="${DROP}" fill="var(--well)"/>` + (d.pop > 0 ? `<clipPath id="wet${i}"><path d="${DROP}"/></clipPath><rect clip-path="url(#wet${i})" x="8" y="${(49 - .46*d.pop).toFixed(1)}" width="36" height="50" fill="var(--cool)"/>` : '') + `<path d="${DROP}" stroke="var(--soft)" stroke-width="2.6"/>`;
     return `<div><div><small>${d.name}</small><svg viewBox="0 0 64 64" aria-hidden="true">${wait ? '' : icon(d.wx, d.night)}</svg><small>${wait ? '&nbsp;' : `<svg viewBox="8 1 36 50" fill="none" role="img" aria-label="降雨機率">${drop}</svg>${d.pop == null ? '-' : d.pop + '%'}`}</small></div>`
-      + `<div><b>${deg(d.hi)}</b><svg viewBox="0 0 10 56" aria-hidden="true">${capsule}</svg><b>${deg(d.lo)}</b></div></div>`;
+      + `<div><b>${deg(d.hi)}</b><svg viewBox="0 0 10 56" preserveAspectRatio="none" aria-hidden="true">${capsule}</svg><b>${deg(d.lo)}</b></div></div>`;
   }).join('');
 }
 
@@ -2134,9 +2172,10 @@ function rainDrop(mm, id){      // id: of the clipping shape, one per drawing on
   return `<path d="${DROP}" fill="var(--well)"/>` + (k ? `<clipPath id="${id}"><path d="${DROP}"/></clipPath><rect clip-path="url(#${id})" x="8" y="${(49 - 46*k).toFixed(1)}" width="36" height="50" fill="${rgb(mix(...DROPS, k))}"/>` : '') + `<path d="${DROP}" fill="none" stroke="var(--soft)" stroke-width="1.5"/>`;
 }
 /* The last 24 hours up to the newest reading. The scale spans at least 8 hPa, so that a small change looks small; it has no fixed ends, because a station's pressure depends on its height.
-   An hour without a reading leaves a gap. Without a curve: a dashed line. */
+   An hour without a reading leaves a gap. Without a curve: a dashed line; nothing while the readings are on their way. */
 function airCurve(o){
-  const c = PRS.get(o.county || st.c), v = c && c.d && c.d.stations[o.id], t1 = Date.parse(o.pT || o.time);
+  const c = PRS.get(o.county || st.c); if (o.p != null && !c?.done) return '';
+  const v = c && c.d && c.d.stations[o.id], t1 = Date.parse(o.pT || o.time);
   const P = (v || []).map((p, i) => [Date.parse(c.d.from) + i*36e5, p]).filter(([t, p]) => p != null && t < t1 && t >= t1 - 864e5);
   if (o.p != null) P.push([t1, o.p]);
   if (P.length < 2) return '<path d="M4 26H64" stroke="var(--soft)" stroke-width="1.5" stroke-dasharray="2 4" opacity=".6"/>';
@@ -2167,7 +2206,9 @@ function ridges(vis){
 const sunRays = h => `<circle cx="26" cy="26" r="9" ${h > 0 ? 'fill="var(--sun)"' : 'stroke="var(--soft)" stroke-width="1.5" opacity=".7"'}/>`
   + Array.from({ length: 14 }, (_, i) => `<path d="M26 12.5V4" transform="rotate(${(i*360/14).toFixed(1)} 26 26)" stroke="var(${h > i ? '--sun' : '--soft'})" stroke-width="3" stroke-linecap="round" opacity="${h > i ? (.45 + .55*Math.min(h - i, 1)).toFixed(2) : .28}"/>`).join('');
 const has = v => v != null, airName = o => '氣壓' + (o && has(o.p) && o.pT ? ` ${hm(o.pT)}` : '');
+/* Without a station (on its way): the names and the room for the rest */
 function drawPics(o){
+  if (!o) { $('obF').innerHTML = ['溼度', '風', '今日雨量', '氣壓'].map(n => `<div><small>${n}</small><svg viewBox="0 0 52 52" aria-hidden="true"></svg><b>&nbsp;<i>&nbsp;</i></b></div>`).join(''); return; }
   const calm = has(o.ws) && o.ws < .3;
   const pic = (name, w, svg, v) => `<div><small>${name}</small><svg viewBox="0 0 ${w} 52" fill="none" aria-hidden="true">${svg}</svg><b${v ? '' : ' class="na"'}>${v || '-'}</b></div>`;
   $('obF').innerHTML = pic('溼度', 52, humRing(o.rh), has(o.rh) && `${o.rh}<i>%</i>`)
@@ -2202,7 +2243,18 @@ function render(){
   $('vHome').hidden = st.view !== 'home'; $('seg').hidden = $('vDetail').hidden = st.view === 'home';
   $('place').textContent = placeName();
   if (says) say(says);
-  if (!OV) return;
+  if (!gather) load(st);
+  /* Entry cards: at their full height from the start, also while nothing is here yet */
+  const words = (...parts) => `<div>${parts.filter(Boolean).map((x, i) => `<span>${i ? '<i> · </i>' : ''}${esc(x)}</span>`).join('')}</div>`;
+  const card = (o, wait) => {
+    drawCells();
+    $('obIcon').innerHTML = o ? icon(o.wx, isNight(o.time || nowIso())) : '';
+    $('obT').textContent = o ? `${fx(o.t)}°C` : wait ? '\u00a0' : '—';
+    $('obM').innerHTML = o ? words(`${o.st}測站 ${hm(o.time)}`, o.wx) : wait ? words('\u00a0') : OV.saved ? '連上網路才會顯示' : '目前沒有觀測資料';
+    if (o || wait) { drawPics(o); wantPressures(o); } else $('obF').innerHTML = '';
+    $('obF').hidden = !o && !wait;
+  };
+  if (!OV) return card(null, true);
   const C = OV.counties[st.c]; if (!C) return;
   alignStations();
   const P = C.periods, t = TD(), o = mainObs(), p36 = C.p36 || [];
@@ -2218,16 +2270,8 @@ function render(){
   $('offNote').textContent = OV.saved ? `連不上網路，這是 ${stamp(asOf())} 載入的預報。警特報和觀測連上網路才會顯示。` : `鄉鎮預報暫時抓不到，這是 ${stamp(asOf())} 載入的。`;
   $('goObs').disabled = $('nBox').hidden = !!OV.saved; $('pObs').classList.toggle('gone', !!OV.saved);
 
-  /* Entry cards */
-  const words = (...parts) => `<div>${parts.filter(Boolean).map((x, i) => `<span>${i ? '<i> · </i>' : ''}${esc(x)}</span>`).join('')}</div>`;
-  drawCells();
-  if (o) {
-    $('obIcon').innerHTML = icon(o.wx, isNight(o.time||nowIso()));
-    $('obT').textContent = `${fx(o.t)}°C`;
-    $('obM').innerHTML = words(`${o.st}測站 ${hm(o.time)}`, o.wx);
-    drawPics(o); wantPressures(o);
-  } else { $('obIcon').innerHTML = ''; $('obT').textContent = '—'; $('obM').textContent = OV.saved ? '連上網路才會顯示' : '目前沒有觀測資料'; $('obF').innerHTML = ''; }
-  $('obF').hidden = !o;
+  const wait = !o && !OV.saved && townWait();      // the township's station is on its way
+  card(o, wait);
 
   /* Tabs */
   $('tabFc').classList.toggle('on', st.tab==='fc'); $('tabObs').classList.toggle('on', st.tab==='obs');
@@ -2235,26 +2279,26 @@ function render(){
   $('pFc').hidden = st.tab !== 'fc'; $('pObs').hidden = st.tab !== 'obs';
 
   /* Forecast page header: observations from the nearest station only, "-" where the station has none; never mix stations */
-  $('nKv').innerHTML = obsPics(o, 'n');
-  drawWx('n', o); drawTemp('n', o);
-  if (o) {
-    $('nM').textContent = `${hm(o.time)} 於（${o.county && o.county !== st.c ? o.county : ''}${o.tw || st.c}）${o.st}測站`;
-  } else {
-    $('nM').textContent = '附近目前沒有測站觀測資料';
+  $('nBox').classList.toggle('wait', wait);      // what was there keeps the room, out of sight
+  if (!wait || !$('nT').textContent) {
+    $('nKv').innerHTML = obsPics(o, 'n');
+    drawWx('n', o); drawTemp('n', o);
+    $('nM').textContent = o ? `${hm(o.time)} 於（${o.county && o.county !== st.c ? o.county : ''}${o.tw || st.c}）${o.st}測站` : '附近目前沒有測站觀測資料';
   }
   setFold(false);
 
-  $('threeH').hidden = !t; $('noThree').hidden = !!t;
-  $('noThree').textContent = st.town && !t ? '鄉鎮預報載入中…' : '選一個鄉鎮市區就能看每三小時預報。這裡顯示縣市預報。';
-  if (t && st.tab==='fc' && st.view!=='home') {
-    const stale = t.town !== st.town;
-    $('thPlace').textContent = stale ? `${st.town} 載入中…` : t.town;
-    $('threeH').classList.toggle('stale', stale);
-    drawGrid(t); chartProg = st.gOpen ? 1 : 0; drawChart(t, chartProg);
-    $('sumTxt').textContent = summary(t);
+  const coming = townWait();      // the three-hourly block keeps its room, out of sight, while the township's forecast is on its way
+  $('threeH').hidden = !t && !coming; $('noThree').hidden = !!t || coming;
+  $('threeH').classList.toggle('wait', coming);
+  $('noThree').textContent = st.town ? '每三小時預報暫時抓不到，請按右上的 ↻ 再試。' : '選一個鄉鎮市區就能看每三小時預報。這裡顯示縣市預報。';
+  if ((t || coming) && st.tab==='fc' && st.view!=='home') {
+    $('thPlace').textContent = t ? t.town : `${st.town} 載入中…`;
+    if (t) { drawGrid(t); chartProg = st.gOpen ? 1 : 0; drawChart(t, chartProg); $('sumTxt').textContent = summary(t); }
+    else if (!$('grid3').firstChild) { drawGrid({ town: st.town, slots: [0, 1, 2, 3].map(d => ({ s: new Date(Date.parse(dkey(nowIso()) + 'T00:00:00+08:00') + d*864e5).toISOString() })) }); $('sumTxt').textContent = '\u00a0'; }
   }
+  if (townErr()) showErr(`${st.town}的鄉鎮預報暫時抓不到：${townErr()}。`);
 
-  if (st.tab === 'fc' && st.view !== 'home') { const R = RAIN.get(st.c), full = asField(); if (!R || (full && !R.full)) loadRain(st.c, full); drawRain(); }
+  if (st.tab === 'fc' && st.view !== 'home') drawRain();
 
   /* Summary */
   $('ovTitle').textContent = `${st.c}天氣概況`;
@@ -2272,7 +2316,6 @@ function render(){
   /* Township map */
   if (st.tab === 'fc' && st.view !== 'home') {
     const m = MAP.get(st.c);
-    if (!m) loadMap(st.c).then(() => render());
     const rain = isRain(), one = st.mvar === 'rain1', L = mapList();
     if (!L.some(p => pid(p) === mapPid())) { const p = L.find(p => p.k !== 'radar') || L[0]; setPid(p ? pid(p) : null); }   // rain: the first long period, as the next hour is often dry
     const k = L.findIndex(p => pid(p) === mapPid()), cur = L[k];
@@ -2289,21 +2332,21 @@ function render(){
     $('mCap').innerHTML = cur && rain ? `累積 <b>${md(cur.s)}(${wk(cur.s)}) ${periodTime(cur)}</b> <span>· ${cur.k === 'radar' ? '雷達外延' : `${hm(cur.issued)} 發布`}</span>` : cur ? `預測：<b>${md(cur.s)}(${wk(cur.s)}) ${dayPart(cur.s)}</b>` : '';
     if (old) $('mCap').innerHTML += `<br>${old}`;
     drawMap();
-    const f = m && m.fc && st.town && !rain ? mapTown(m, st.town) : null, v = f && cur ? f.periods.find(p => p.s === cur.s) : null;
-    const r = rain && cur && st.town ? cur.v[st.town] : null;
+    const n = marked(), f = m && m.fc && n && !rain ? mapTown(m, n) : null, v = f && cur ? f.periods.find(p => p.s === cur.s) : null;
+    const r = rain && cur && n ? cur.v[n] : null;
     $('mPick').innerHTML = r
-      ? `<b>${esc(st.town)}</b><span>${md(cur.s)}(${wk(cur.s)}) ${periodTime(cur)} 最大 <b style="color:var(--rain);margin:0">${esc(rainTxt(r))} mm</b>${isWet(r) ? ` · 平均 ${esc(avgTxt(r))} mm` : ''}</span>`
+      ? `<b>${esc(n)}</b><span>${md(cur.s)}(${wk(cur.s)}) ${periodTime(cur)} 最大 <b style="color:var(--rain);margin:0">${esc(rainTxt(r))} mm</b>${isWet(r) ? ` · 平均 ${esc(avgTxt(r))} mm` : ''}</span>`
       : v
-      ? `<b>${esc(st.town)}</b><svg viewBox="0 0 64 64" aria-hidden="true">${icon(v.wx, isNight(cur.s))}</svg><span>${md(cur.s)}(${wk(cur.s)}) ${dayPart(cur.s)} ${esc(v.wx || '')} ${nv(v.lo)}～${nv(v.hi)}°C · 降雨 <b style="color:var(--rain);margin:0">${nv(v.pop,'%')}</b>${v.ws === undefined ? '' : `<br>${esc(windTxt(v))}`}</span>`
+      ? `<b>${esc(n)}</b><svg viewBox="0 0 64 64" aria-hidden="true">${icon(v.wx, isNight(cur.s))}</svg><span>${md(cur.s)}(${wk(cur.s)}) ${dayPart(cur.s)} ${esc(v.wx || '')} ${nv(v.lo)}～${nv(v.hi)}°C · 降雨 <b style="color:var(--rain);margin:0">${nv(v.pop,'%')}</b>${v.ws === undefined ? '' : `<br>${esc(windTxt(v))}`}</span>`
       : (m && m.fc && cur ? '<span class="cap" style="margin:0">點地圖上的鄉鎮看它的預報。</span>' : '');
   }
 
   /* Observations */
   if (st.tab === 'obs' && st.view !== 'home' && !OV.saved) drawObs();
-  const sun = STN.get(st.c)?.d?.sun || (t && t.sun);
-  let ob = sun ? `<p class="cap">${esc(st.c)}今天日出 ${esc(sun.rise || '—')}、日沒 ${esc(sun.set || '—')}。</p>` : '';
+  const S = STN.get(st.c), sun = S?.d?.sun || (t && t.sun);
+  let ob = sun ? `<p class="cap">${esc(st.c)}今天日出 ${esc(sun.rise || '—')}、日沒 ${esc(sun.set || '—')}。</p>` : S && !S.done ? '<p class="cap">&nbsp;</p>' : '';
   ob += `<h2>全台各縣市測站 <small>點縣市切換</small></h2><p class="cap">每個縣市取離預報點最近的氣象署測站。</p><div class="tiles">` +
-    ORDER.filter(n => OV.counties[n]).map(n => { const x = OV.counties[n].obs; return `<button class="tile${n===st.c?' on':''}" type="button" data-c="${n}"><b>${n}</b>${x ? `<svg viewBox="0 0 64 64" aria-hidden="true">${icon(x.wx,isNight(x.time||nowIso()))}</svg><span>${fx(x.t)}°</span>` : '<span>—</span>'}</button>`; }).join('') + `</div>`;
+    ORDER.filter(n => OV.counties[n]).map(n => { const x = OV.counties[n].obs; return `<button class="tile${n===aim().c?' on':''}" type="button" data-c="${n}"><b>${n}</b>${x ? `<svg viewBox="0 0 64 64" aria-hidden="true">${icon(x.wx,isNight(x.time||nowIso()))}</svg><span>${fx(x.t)}°</span>` : '<span>—</span>'}</button>`; }).join('') + `</div>`;
   $('obsBody').innerHTML = ob;
 }
 
@@ -2993,7 +3036,7 @@ let echoNew = null;          // the latest /api/radar, as sent
 let echoErr = '', echoAt = 0, echoBusy = false;      // echoAt: when the latest was asked for
 let echoGoal = 0, echoStep = 0, echoLost = 0;      // times in ms: the one asked for with the arrows (0: the latest), the one being loaded, the last one that failed
 const FRAMES = new Map();    // time in ms -> /api/radar of a past time, as sent
-let echoView = 'me';         // what the map shows: me, all, or a picked township as "county|name"; not remembered
+let echoView = 'all';        // what the map shows: all, me, or a picked township as "county|name"; not remembered
 let echoMe = null, echoNote = '';      // my position; why the map does not show it
 let echoGeoErr = false;
 const SHAPES = new Map();    // county -> its outlines, ready to draw: [{ p, towns, land, border }], one for each position and scale used in its file
@@ -3073,7 +3116,7 @@ const frameAhead = () => { if (FRAMES.has(echoGoal)) loadFrame(echoGoal - ECHO_S
 const stepEcho = d => { echoGoal = (echoGoal || echoMs(echoNew)) + d * ECHO_STEP; echoLost = 0; seekEcho(); frameAhead(); };
 $('echoPrev').addEventListener('click', () => stepEcho(-1));
 $('echoNext').addEventListener('click', () => stepEcho(1));
-/* The first look at my position is asked for when the page opens, as the map starts there */
+/* My position is asked for when the page opens, for the pin on both maps; 所在地 then needs no wait */
 let echoOpened = false;
 function openEcho(){
   if (!echoOpened) { echoOpened = true; echoMe = me && me.at || null; if (!echoMe) findMe(); }
@@ -3135,7 +3178,7 @@ const ownArea = view => { const [c, n] = view.split('|'); return view === 'me' ?
 /* What a caption calls it */
 const areaName = (view, { r }) => `${view === 'me' ? '所在地周圍' : view.split('|')[1]} ${Math.round(2 * r)}×${Math.round(2 * r)} 公里`;
 function drawEcho(){
-  if (echoView.includes('|') && !labList.some(x => x.join('|') === echoView)) { echoView = echoMe ? 'me' : 'all'; echoNote = ''; }      // its township was taken off the list
+  if (echoView.includes('|') && !labList.some(x => x.join('|') === echoView)) { echoView = 'all'; echoNote = ''; }      // its township was taken off the list
   const last = !!echo && !!echoNew && echo.time === echoNew.time;
   if (last && echoView === 'me' && echoMe && !echoIn({ at: echoMe, r: NEAR_KM }).some) offMe('你的位置附近沒有雷達資料，先顯示全臺。');
   for (const b of $('echoPick').querySelectorAll('button')) { const on = b.dataset.v === echoView; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
@@ -3243,8 +3286,8 @@ function paintPlaces({ c, u, S, X, Y, plain, inFile, line, write, font, ruler, n
 }
 
 /* ---------- Cloud picture on the research page (/api/clouds) ----------
-   Himawari-9's channel 13 as brightness temperatures, which are not those of the air; see src/clouds.js. The third look is the true colour picture, which is infrared
-   where it is night, with possible low cloud in red; see src/truecolour.js. Only a tap changes the look. There are two files, East Asia and Taiwan. The views
+   Himawari-9's channel 13 as brightness temperatures, which are not those of the air; see src/clouds.js. The third look, which the map starts with, is the true colour
+   picture, which is infrared where it is night, with possible low cloud in red; see src/truecolour.js. Only a tap changes the look. There are two files, East Asia and Taiwan. The views
    other than East Asia have the same areas as on the radar map; they are cut out of the second file on this device, so my position is not sent. A file is loaded when
    it is needed for the first time, and nothing before the section is within a screen of the view. The time written is always that of the picture. The arrows move through time as on
    the radar map, but each map has its own time. */
@@ -3270,7 +3313,7 @@ const CLOUD_PAST = new Map();      // "kind|time in ms", see cloudKind() -> a pa
 const CLOUD_KEEP = 24e6;     // one infrared picture takes up to 0.6 MB, a true colour one up to 2 MB
 const cloudSteps = new Set();      // the kinds of which a picture is being loaded
 let cloudGoal = 0, cloudLost = 0;      // times in ms: the one asked for with the arrows (0: the latest) and the last one that failed
-let cloudView = 'asia', cloudLook = 'cwa';      // what the map shows: asia, all, me, or a picked township as "county|name"; how: cwa, cold or true, the true colour one; not remembered
+let cloudView = 'all', cloudLook = 'true';      // what the map shows: all, asia, me, or a picked township as "county|name"; how: cwa, cold or true, the true colour one; not remembered
 let cloudNote = '';          // why the map does not show my position
 let cloudNear = false, cloudEye = null;      // the section is in view or at most a screen below; what waits for that
 let cloudPic = { key: '' };  // the last picture drawn, see cloudPixels(), and what it is of
@@ -3303,8 +3346,16 @@ const cloudFile = () => cloudView === 'asia' ? 'asia' : 'taiwan';
 const cloudKind = () => (cloudLook === 'true' ? 'true ' : '') + cloudFile();
 const cloudMs = d => Date.parse(d.time);
 const cloudNewest = () => Math.max(0, ...[...CLOUD.values()].map(r => r.d ? cloudMs(r.d) : 0));
-/* The time of the latest picture of a file in this look, 0 while it is not known. The latest true colour picture is that of the latest infrared one, of the other file while this one's is still on its way. */
-const cloudLast = r => r && r.d ? cloudMs(r.d) : cloudLook === 'true' ? cloudNewest() : 0;
+const cloudGone = new Set();       // "kind|time in ms" of the true colour pictures that could not be read while there was no other one to show
+const cloudNone = t => { const k = `${cloudKind()}|${t}`, d = CLOUD_PAST.get(k); return cloudGone.has(k) || (!!d && !d.v); };
+/* The time of the latest picture of a file in this look, 0 while it is not known. The latest true colour picture is that of the latest infrared one, of the other file while this one's is still on its way.
+   NOAA can have the infrared one sooner, so where there is none yet, it is the one before, up to an hour back. */
+function cloudLast(r){
+  const t = r && r.d ? cloudMs(r.d) : cloudLook === 'true' ? cloudNewest() : 0;
+  if (!t || cloudLook !== 'true') return t;
+  for (let i = 0; i <= 6; i++) if (!cloudNone(t - i * ECHO_STEP)) return t - i * ECHO_STEP;
+  return t;
+}
 function keepCloud(kind, d){
   CLOUD_PAST.set(`${kind}|${cloudMs(d)}`, d);
   const size = x => x.v ? x.v.length : 0; let all = 0;
@@ -3321,11 +3372,12 @@ function loadClouds(again = false){
       .then(g => { coast = { p: g.p, asia: new Path2D(g.asia), taiwan: new Path2D(g.taiwan) }; }).catch(() => { coastErr = true; })
       .then(() => { coastBusy = false; drawClouds(); });
   }
-  if (again) { cloudGoal = cloudLost = 0; for (const r of CLOUD.values()) r.at = 0; for (const [k, d] of CLOUD_PAST) if (!d.v) CLOUD_PAST.delete(k); }      // a missing time may have come since
+  if (again) { cloudGoal = cloudLost = 0; for (const r of CLOUD.values()) r.at = 0; }
   const file = cloudFile(), r = CLOUD.get(file) || { d: null, shown: null, colour: null, at: 0, got: 0, busy: false, err: '' };
   CLOUD.set(file, r);
   if (!r.busy && (Date.now() - r.at > 5*60e3 || (r.d && cloudMs(r.d) < cloudNewest()))) {
     r.busy = true; r.at = Date.now();
+    cloudGone.clear(); for (const [k, d] of CLOUD_PAST) if (!d.v) CLOUD_PAST.delete(k);      // a missing time may have come since
     api(`/api/clouds?area=${file}`, true).then(b => {
       const d = readCloud(b);
       if (r.d && d.time > r.d.time) keepCloud(file, r.d);
@@ -3340,9 +3392,10 @@ function loadClouds(again = false){
 function seekClouds(){
   const file = cloudFile(), kind = cloudKind(), r = CLOUD.get(file);
   if (r && cloudLast(r)) {
-    if (cloudGoal >= cloudNewest() || cloudGoal < Date.now() - ECHO_BACK) cloudGoal = 0;
-    const t = cloudGoal || cloudLast(r), d = kind === file && t === cloudMs(r.d) ? r.d : CLOUD_PAST.get(`${kind}|${t}`);
-    if (d) r[kind === file ? 'shown' : 'colour'] = d; else if (t !== cloudLost) loadCloudAt(kind, t);
+    const end = cloudLast(r), passed = r.d && end < cloudMs(r.d);      // passed: the latest true colour picture is not of the latest scan
+    if (cloudGoal >= cloudNewest() || (passed && cloudGoal >= end) || cloudGoal < Date.now() - ECHO_BACK) cloudGoal = 0;
+    const t = cloudGoal || end, d = kind === file && t === cloudMs(r.d) ? r.d : CLOUD_PAST.get(`${kind}|${t}`);
+    if (d) r[kind === file ? 'shown' : 'colour'] = d; else if (t !== cloudLost && !cloudNone(t)) loadCloudAt(kind, t);
   }
   drawClouds();
 }
@@ -3354,7 +3407,8 @@ function loadCloudAt(kind, t){
   api(`/api/clouds?area=${file}${colour ? '&look=colour' : ''}&time=${twTime(t)}`, true).then(b => { keepCloud(kind, readCloud(b)); return true; })
     .catch(() => {
       const r = CLOUD.get(file), d = colour ? r.colour : r.shown;
-      if (kind === cloudKind() && t === (cloudGoal || cloudLast(r))) { cloudLost = t; if (d) cloudGoal = cloudMs(d); }
+      if (kind !== cloudKind() || t !== (cloudGoal || cloudLast(r))) return;
+      if (colour && !cloudGoal && !d) cloudGone.add(`${kind}|${t}`); else { cloudLost = t; if (d) cloudGoal = cloudMs(d); }
     })
     .then(ok => { cloudSteps.delete(kind); seekClouds(); if (ok) cloudAhead(); });
 }
@@ -3425,7 +3479,7 @@ function drawClouds(){
     if (cloudPic.key !== key) cloudPic = { key, ...cloudPixels(d, cloudLook, map, area) };
     if (own && cloudView === 'me' && (colour || d.min != null) && !cloudPic.low) return offMeClouds('asia', '你的位置不在臺灣附近，先顯示東亞。');
   }
-  const newest = cloudLast(r), last = d && cloudMs(d) === newest, goal = cloudGoal || newest, lost = cloudLost === goal;
+  const newest = cloudLast(r), last = d && cloudMs(d) === newest, goal = cloudGoal || newest, lost = cloudLost === goal || cloudGone.has(`${cloudKind()}|${goal}`);
   /* Without a true colour picture, the map says why */
   const some = !!d && !!d.v, words = !colour || some || !newest || !area ? '' : d ? 'NOAA 沒有這個時間的資料' : lost ? '真實色雲圖暫時抓不到' : '載入中…';
   if (d || words) paintClouds(map, own, file, some, words);
@@ -3543,20 +3597,19 @@ $('instAgain').insertAdjacentHTML('afterbegin', `<img src="${ROOT}icons/icon.svg
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register(`${ROOT}sw.js`, { scope: ROOT, updateViaCache: 'none' }).catch(() => {}));
 /* The entry, forecast and observation pages; opening /lab leaves this until one of them is shown */
 function start(){
-render();
+/* All of the place is asked for at once, and drawn in one step */
+const id = gather = ++gathers, seq = pickSeq, shown = () => { if (gather === id) gather = 0; arrived(); };
 ovReady = loadOverview();
 /* After an auto-reload, the station that locating had found is kept too */
 const kept = resume && saved && resume.sta && ORDER.includes(resume.sta.c) ? { c: resume.sta.c, id: resume.sta.id } : null;
 const keptSta = kept && stationFor(kept);
+load(st); render();
 ovReady.then(async () => {
-  showErr('');
-  render();
-  const seq = pickSeq, sta = keptSta && await soon(keptSta);
-  if (seq !== pickSeq) return;
-  // A saved county-only pick stays county-only; choose() still loads the township list
-  return choose(st.c, saved && saved.town === '' ? '' : (st.town || undefined), undefined, null, kept && { me: kept, sta });
+  const [sta] = await Promise.all([keptSta && soon(keptSta), whole(st, PATIENT)]);
+  if (seq === pickSeq && kept) { me = kept; mySta = sta; }
+  showErr(''); shown();
 }).then(() => { if (resume && resume.y) requestAnimationFrame(() => window.scrollTo(0, resume.y)); })
-  .catch(e => { showErr(`資料載入失敗：${e.message}。請稍後按右上的 ↻ 再試一次。`); $('place').textContent = placeName(); });
+  .catch(e => { showErr(`資料載入失敗：${e.message}。請稍後按右上的 ↻ 再試一次。`); shown(); });
 if (resume && saved) say('已更新到新版 · 沿用你選的地點');
 else if (navigator.onLine === false) say(LAST);
 else locate();
