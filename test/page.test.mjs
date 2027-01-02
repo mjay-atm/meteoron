@@ -243,19 +243,17 @@ test("another place: one picked by hand stays, whether the position comes late o
 });
 
 test("opening: the cards have their full height before any data, everything is asked for at once and drawn in one step", async () => {
-  const g = gate(), go = g.hold((u) => u.pathname.startsWith("/api/")), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: g.answer });
+  const g = gate(), go = g.hold((u) => u.pathname.startsWith("/api/")), clock = () => clockOf("14:00"), data = newest(clock), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, now: clock, answer: async (u) => { await g.answer(u); return data(u); } });
   const shape = () => [p.$("fcF").children.length, [...p.$("fcF").querySelectorAll("small:first-child")].map((x) => x.textContent).join(), p.$("obF").hidden, p.$("obF").children.length], before = shape();
   assert.deepEqual([before[0], before[3], before[2]], [8, 4, false]);
-  assert.match(before[1], /^(今早|下午|今晚)/);
+  assert.match(before[1], /^下午,今晚,明早,明晚,後天,/);
   await p.settle();
   assert.deepEqual(["overview", "town?", "towns?", "pressure?"].filter((x) => p.requests.some((r) => r.includes(`/api/${x}`))), ["overview", "town?", "towns?", "pressure?"]);
   const seen = states(p, () => entry(p));
   go();
   await p.until(() => loaded(p)); await p.settle();
   assert.equal(seen().length, 2, "never the county's station first");
-  const after = shape();
-  assert.ok(before[1].startsWith(after[1]) && after[1].split(",").length === 5, "the mocked week has five of the cells");
-  assert.deepEqual(after.slice(2), before.slice(2));
+  assert.deepEqual(shape(), before);
   assert.deepEqual(p.errors, []);
   p.close();
   // The first visit: the whole county, not one of its townships
@@ -266,13 +264,7 @@ test("opening: the cards have their full height before any data, everything is a
 });
 
 test("loading: names, scales, dials and base maps stand there from the start, and nothing reads as a value", async () => {
-  // The mocked forecast, made longer, so that the three-hourly block can be unfolded
-  const longer = async (u) => {
-    const d = await (await worker.fetch(new Request(u, { headers: { "Sec-Fetch-Site": "same-origin" } }), env, { waitUntil() {} })).json(), on = (iso) => new Date(Date.parse(iso) + 3 * H + 8 * H).toISOString().slice(0, 19) + "+08:00";
-    for (let x = d.slots.at(-1); d.slots.length < 26; d.slots.push(x)) { x = { ...x, s: on(x.s), e: on(x.e) }; d.temps.push([x.s, 15]); }
-    return Response.json(d);
-  };
-  const g = gate(), go = g.hold((u) => u.pathname.startsWith("/api/")), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: async (u) => { await g.answer(u); return u.searchParams.get("town") ? longer(u) : undefined; } });
+  const g = gate(), go = g.hold((u) => u.pathname.startsWith("/api/")), clock = () => clockOf("14:00"), data = newest(clock), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, now: clock, answer: async (u) => { await g.answer(u); return data(u); } });
   const text = (...ids) => ids.map((id) => p.$(id).textContent.replace(/\s+/g, " ").trim()).join(" "), parts = (id) => [...p.$(id).querySelectorAll("svg")].map((x) => x.innerHTML);
   // Entry page: the four pictures without needle, filling, water or curve
   assert.equal(text("obT", "obM", "obF").trim(), "溼度風今日雨量氣壓");
@@ -288,7 +280,7 @@ test("loading: names, scales, dials and base maps stand there from the start, an
   assert.deepEqual([...p.$("chart").querySelectorAll("text")].map((x) => x.textContent), ["100%", "50%", "0%", "風勢"], "the scale; no day or hour, as it is not known yet with which the forecast begins");
   assert.match(text("grid3"), /上 ?午.*00-03.*21-24.*今天.*明天/);
   assert.equal(p.$("grid3").querySelectorAll("td.cur").length, 1, "the present hours are marked");
-  assert.match(text("ovList"), /^(今天|今晚|明天|凌晨)/); assert.doesNotMatch(text("ovList"), /°|%|降雨/);
+  assert.match(text("ovList"), /^今天白天/); assert.doesNotMatch(text("ovList"), /°|%|降雨/);
   await p.until(() => p.$("tmap").querySelectorAll("path[data-n]").length > 9);
   assert.match(text("tmap"), /中壢/); assert.doesNotMatch(text("tmap"), /\d/);
   assert.deepEqual([p.$("mMsg").textContent, p.$("mPick").textContent.trim()], ["", ""]);
@@ -324,6 +316,112 @@ test("loading: names, scales, dials and base maps stand there from the start, an
   assert.deepEqual([...["nTog", "gTog"].map((id) => p.$(id).getAttribute("aria-expanded")), hours()], ["true", "true", all]);
   assert.deepEqual(p.errors, []);
   p.close();
+});
+
+/** CWA's forecasts on 2027-01-02 as [when it came in, when it starts, the morning it ends], in hours or days from 00:00. Given one of these times as ms, the newest one: its week, and the next days by three hours. */
+const DAY0 = Date.parse("2027-01-02T00:00:00+08:00"), RUNS = [[-.9, 0, 7], [5.2, 6, 7], [11.16, 12, 7], [16.75, 18, 8], [23.1, 24, 8]];
+function newestAt(t, runs = RUNS) {
+  const iso = (h) => new Date(DAY0 + (h + 8) * H).toISOString().slice(0, 19) + "+08:00", [, start, last] = runs.findLast(([h]) => DAY0 + h * H <= t), week = [];
+  for (let h = start; h < last * 24 + 6;) { const e = h + 12 - (h + 6) % 12; week.push({ s: iso(h), e: iso(e), lo: 10, hi: 20, pop: 10, wx: "晴", ws: "3", bf: "2", wd: "偏北風" }); h = e; }
+  const slots = Array.from({ length: 32 }, (_, i) => ({ s: iso(start + 3 * i), e: iso(start + 3 * i + 3), wx: "晴", pop: 10, t: "15", rh: "70", wd: "偏北", ws: 3, bf: "2" }));
+  return { week, slots, issued: iso(start), temps: slots.map((x) => [x.s, 15]) };
+}
+const clockOf = (hm) => DAY0 + (+hm.slice(0, 2) * 60 + +hm.slice(3)) * 60e3;
+const newest = (clock, runs) => async (u) => {
+  const r = await loadedNow(clock)(u);
+  if (!r?.ok || !["/api/overview", "/api/town", "/api/towns"].includes(u.pathname)) return r;
+  const d = await r.json(), { week, slots, issued, temps } = newestAt(clock(), runs);
+  for (const x of Object.values(d.counties || d.towns || {})) { x.periods = week; if (x.p36) x.p36 = []; }
+  return Response.json(u.pathname === "/api/town" ? { ...d, slots, issued, temps } : { ...d, issued });
+};
+
+test("loading: before any forecast the cells and the rows of the week have the names they keep, whenever the page is opened", async () => {
+  const text = (L) => [...L].map((x) => (x.querySelector(".fr") || x.matches(".fr") ? "" : x.textContent));
+  const open = async (hm, runs) => {
+    const clock = () => clockOf(hm), g = gate(), go = g.hold((u) => u.pathname.startsWith("/api/")), data = newest(clock, runs);
+    const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, now: clock, answer: async (u) => { await g.answer(u); return data(u); } });
+    const names = () => [[...p.$("fcF").querySelectorAll("small:first-child")], [...p.$("ovList").querySelectorAll(".w > *")], [...p.$("mTime").options]].map(text);
+    p.$("goFc").click();
+    const before = names();
+    go();
+    await p.until(() => loaded(p) && !frames(p, "#ovList") && !p.$("mTime").disabled); await p.settle();
+    const after = names();
+    assert.deepEqual(p.errors, []);
+    p.close();
+    return { before, after };
+  };
+  const first = { "00:20": ["今早", "今天凌晨"], "05:20": ["今早", "今天白天"], "11:20": ["下午", "今天白天"], "16:10": ["下午", "今天白天"], "17:24": ["今晚", "今天晚上"], "17:59": ["今晚", "今天晚上"], "18:01": ["今晚", "今天晚上"], "22:30": ["今晚", "今天晚上"], "23:40": ["今晚", "明天凌晨"] };
+  for (const [hm, [cell, row]] of Object.entries(first)) {
+    const { before: [cells, rows, [menu]], after } = await open(hm);
+    assert.deepEqual([cells[0], rows[0], cells.length], [cell, row, 8], hm);
+    assert.deepEqual([cells, rows, menu], [after[0], after[1], after[2][0]], `${hm}: nothing changes its name when the data come`);
+  }
+  // About when a new one comes in it can be there or not: names that depend on it are left out, and none is wrong either way
+  for (const [hm, known] of [["05:05", 8], ["11:05", 7], ["16:50", 0], ["23:03", 8]]) for (const late of [0, 1]) {
+    const runs = RUNS.map(([, s, e]) => [s - (late ? .75 : 1.25), s, e]), { before, after } = await open(hm, runs);
+    assert.equal(before[0].filter(Boolean).length, known, hm);
+    for (const i of [0, 1]) assert.ok(before[i].every((x, k) => !x || x === after[i][k]), `${hm}: ${before[i]} / ${after[i]}`);
+  }
+});
+
+test("loading: the hours of the chart are those of the newest forecast, also when the one drawn last is older", async () => {
+  // Drawn at one time of day, and another township picked later
+  const hoursAt = async (before, later) => {
+    let hm = before; const clock = () => clockOf(hm), g = gate(), data = newest(clock);
+    const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, now: clock, answer: async (u) => { await g.answer(u); return data(u); } });
+    Object.defineProperty(p.$("chart"), "clientWidth", { value: 427 });
+    const hours = () => [...p.$("chart").querySelectorAll("text")].map((x) => x.textContent).filter((x) => /時$|天$/.test(x)).join();
+    await p.until(() => loaded(p)); p.$("goFc").click(); await p.settle();
+    const first = hours(), back = g.hold((u) => u.pathname === "/api/town");
+    hm = later; pickIn(p, "town", "大溪區");
+    await p.until(() => p.$("thPlace").textContent === "大溪區" && frames(p, "#sumTxt"));
+    const waiting = hours(); back();
+    await p.until(() => !frames(p, "#sumTxt")); await p.settle();
+    const last = hours(); assert.deepEqual(p.errors, []); p.close();
+    return [first, waiting, last];
+  };
+  for (const [before, later, starts] of [["16:10", "16:20", /^今天,明天,15時,18時/], ["16:20", "17:24", /^今天,明天,18時/], ["17:24", "18:30", /^今天,明天,18時/], ["22:30", "23:40", /^明天,後天,00時/]]) {
+    const [, waiting, last] = await hoursAt(before, later);
+    assert.match(waiting, starts); assert.equal(waiting, last, later);
+  }
+  const [first, waiting] = await hoursAt("16:20", "16:50");
+  assert.ok(first && !waiting, "left out while a newer one may be in");
+});
+
+test("loading: the periods of the rain are those drawn last only for ten minutes, and the next hour has no times until it is here", async () => {
+  const rain = (clock) => { const at = (h) => later(DAY0 + h * H), x = clock() < clockOf("17:20") ? 8 : 20; return { fetched: later(clock()), periods: [{ k: "radar", issued: later(clock()), s: later(clock()), e: later(clock() + H), v: {} }, ...[0, 1, 2, 3].map((i) => ({ k: "map", issued: at(x - 3), s: at(x + 12 * i), e: at(x + 12 * i + 12), v: {} }))] }; };
+  const names = async (hm1, hm2) => {
+    let hm = hm1; const clock = () => clockOf(hm), g = gate(), data = newest(clock), p = openPage({ local: { wxPick: { c: "桃園市", town: "" } }, now: clock, answer: async (u) => { await g.answer(u); return u.pathname === "/api/rain" ? Response.json({ county: u.searchParams.get("county"), ...rain(clock) }) : data(u); } });
+    const rows = () => [...p.$("rList").querySelectorAll(".w")].map((x) => x.textContent);
+    await p.until(() => loaded(p)); p.$("goFc").click(); await p.until(() => rows().length === 5 && rows()[0].startsWith("未來 1 小時1")); await p.settle();
+    const back = g.hold((u) => u.pathname === "/api/rain"); hm = hm2; pickIn(p, "cty", "屏東縣");
+    await p.until(() => p.$("rPlace").textContent === "全縣最大" && frames(p, "#rList"));
+    const waiting = rows(); back();
+    await p.until(() => !frames(p, "#rList")); const last = rows();
+    assert.deepEqual(p.errors, []); p.close();
+    return [waiting, last];
+  };
+  const [near, now] = await names("16:20", "16:28");
+  assert.deepEqual([near[0], near.slice(1)], ["未來 1 小時", now.slice(1)]);
+  const [long, then] = await names("16:20", "17:24");
+  assert.deepEqual([long, then[1]], [["", "", "", "", ""], "今天晚上20:00–08:00"]);
+});
+
+test("loading: the research page has as many columns before any forecast as after it, whenever it is opened", async () => {
+  for (const hm of ["00:20", "05:20", "11:20", "17:24", "23:40"]) {
+    const clock = () => clockOf(hm), g = gate(), go = g.hold((u) => u.pathname.startsWith("/api/")), data = newest(clock), full = labAnswer(both);
+    const p = openPage({ path: "lab", local: { wxLab: [["桃園市", "中壢區"]] }, now: clock, answer: async (u) => {
+      await g.answer(u);
+      if (u.pathname !== "/api/towns") return full(u);
+      const { week } = newestAt(clock()); return Response.json({ fetched: new Date(clock()).toISOString(), towns: { 中壢區: { periods: week } } });
+    } });
+    const days = () => [...p.$("labBox").querySelector(".days").querySelectorAll("text")].map((x) => `${x.textContent} ${(+x.getAttribute("x")).toFixed()}`), before = days();
+    go();
+    await p.until(() => !turns(p, "labLogo")[0] && p.$("labBox").querySelector(".wet, .dry, .none")); await p.settle();
+    assert.deepEqual(before, days(), hm);
+    assert.deepEqual(p.errors, []);
+    p.close();
+  }
 });
 
 test("loading: the research page has its days, rows, scales and maps before any forecast, without a hatched part", async () => {
