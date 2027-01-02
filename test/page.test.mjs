@@ -69,7 +69,7 @@ function openPage({ path = "", local = {}, session = {}, pos = null, version = n
       for (const [k, value] of Object.entries({ geolocation: geo, ...browser })) Object.defineProperty(w.navigator, k, { value, configurable: true });
       if (prompts) w.onbeforeinstallprompt = null;
       w.ResizeObserver = class { observe() {} };
-      w.IntersectionObserver = class { constructor(f, o) { eyes.push(Object.assign(f, o)); } observe() {} disconnect() {} };
+      w.IntersectionObserver = class { constructor(f, o) { if (o) eyes.push(Object.assign(f, o)); } observe() {} disconnect() {} };
       w.scrollTo = () => {};
       // jsdom has no canvas: note down what is drawn since the whole of it was last filled
       w.Path2D = class { constructor(d) { this.d = d; } };
@@ -105,6 +105,10 @@ function gate() {
   let test = () => false, go = () => {}, wait = null;
   return { answer: async (u) => { if (test(u)) await wait; }, hold(t) { test = t; wait = new Promise((r) => { go = r; }); return () => { test = () => false; go(); }; } };
 }
+/** The mark that turns for a block, or for the page with "busy" */
+const turns = (p, ...ids) => ids.map((id) => p.$(id).classList.contains("on"));
+/** What is still a frame, a dial without its value or an empty cell */
+const frames = (p, within = "body") => [...p.w.document.querySelector(within).querySelectorAll(".fr, .blank, .wait")].filter((x) => !x.closest("[hidden]")).length;
 const entry = (p) => [p.$("place").textContent, p.$("obM").textContent, p.$("obT").textContent, [...p.$("fcF").querySelectorAll("b")].map((b) => b.textContent).join(" "), warnings(p).map((w) => w[1]).join()];
 const storedPick = (p) => JSON.parse(p.w.localStorage.getItem("wxPick"));
 
@@ -144,7 +148,7 @@ test("another place: a township's page comes in one step, and until then the pla
   pickIn(p, "town", "大溪區");
   await p.settle();
   assert.deepEqual([p.$("place").textContent, p.$("town").value, storedPick(p).town], ["桃園市中壢區", "大溪區", "中壢區"], "only the menu shows what was picked");
-  await p.until(() => p.$("stat").textContent === "正在載入桃園市大溪區…");
+  await p.until(() => p.$("busyTxt").textContent === "正在載入桃園市大溪區" && turns(p, "busy")[0]);
   go();
   await p.until(() => p.$("place").textContent === "桃園市大溪區"); await p.settle();
   assert.equal(seen().length, 2);
@@ -174,14 +178,17 @@ test("another place: with a slow connection its name comes after 1.5 seconds wit
   assert.deepEqual([...p.$("obF").querySelectorAll("small")].map((x) => x.textContent), names, "the same four boxes");
   assert.equal(storedPick(p).town, "中壢區", "not before its forecast is here");
   p.$("goFc").click();
-  assert.deepEqual([p.$("nBox").className, p.$("threeH").hidden, p.$("threeH").className, p.$("thPlace").textContent], ["pane wait", false, "wait", "大溪區 載入中…"]);
+  assert.deepEqual([p.$("threeH").hidden, p.$("thPlace").textContent, p.$("nTog").disabled, p.$("gTog").disabled], [false, "大溪區", true, true], "nothing to unfold yet");
+  assert.doesNotMatch(["nBox", "sumTxt"].map((id) => p.$(id).textContent).join(), /\d|—/, "names, but no figure");
+  assert.ok(frames(p, "#nBox") > 10 && frames(p, "#threeH") > 1);
   pickIn(p, "cty", "臺北市");
   await p.until(() => p.$("mTitle").textContent === "臺北市各行政區");
-  assert.deepEqual([p.$("tmap").parentElement.className, p.$("mMsg").className, p.$("mMsg").textContent], ["mapbox wait", "cap over", "地圖載入中…"]);
+  await p.until(() => p.$("tmap").querySelector('path[data-n="士林區"]'));
+  assert.deepEqual([p.$("tmap").parentElement.className, p.$("mMsg").textContent, ...turns(p, "mLogo", "rLogo", "busy")], ["mapbox", "", true, true, false], "the outlines do not wait for the forecast; the blocks have the mark, not the page");
+  assert.match(p.$("tmap").textContent, /士林/); assert.doesNotMatch(p.$("tmap").textContent, /\d/);
   go();
-  await p.until(() => p.$("tmap").querySelector("path[data-n]") && p.$("tmap").parentElement.className === "mapbox");
-  assert.deepEqual([p.$("mMsg").className, p.$("nBox").className, p.$("rBox").className], ["cap", "pane", ""]);
-  assert.match(html, /\.wait>:not\([^)]*\)[^{]*\{visibility:hidden\}/, "what is out of sight keeps its room");
+  await p.until(() => !turns(p, "mLogo", "rLogo", "cLogo").includes(true) && !frames(p));
+  assert.deepEqual([p.$("nTog").disabled, p.$("noThree").hidden], [false, false]);
   assert.deepEqual(p.errors, []);
   p.close();
 });
@@ -258,22 +265,134 @@ test("opening: the cards have their full height before any data, everything is a
   q.close();
 });
 
+test("loading: names, scales, dials and base maps stand there from the start, and nothing reads as a value", async () => {
+  // The mocked forecast, made longer, so that the three-hourly block can be unfolded
+  const longer = async (u) => {
+    const d = await (await worker.fetch(new Request(u, { headers: { "Sec-Fetch-Site": "same-origin" } }), env, { waitUntil() {} })).json(), on = (iso) => new Date(Date.parse(iso) + 3 * H + 8 * H).toISOString().slice(0, 19) + "+08:00";
+    for (let x = d.slots.at(-1); d.slots.length < 26; d.slots.push(x)) { x = { ...x, s: on(x.s), e: on(x.e) }; d.temps.push([x.s, 15]); }
+    return Response.json(d);
+  };
+  const g = gate(), go = g.hold((u) => u.pathname.startsWith("/api/")), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: async (u) => { await g.answer(u); return u.searchParams.get("town") ? longer(u) : undefined; } });
+  const text = (...ids) => ids.map((id) => p.$(id).textContent.replace(/\s+/g, " ").trim()).join(" "), parts = (id) => [...p.$(id).querySelectorAll("svg")].map((x) => x.innerHTML);
+  // Entry page: the four pictures without needle, filling, water or curve
+  assert.equal(text("obT", "obM", "obF").trim(), "溼度風今日雨量氣壓");
+  const [ring, dial, drop, air] = parts("obF");
+  assert.deepEqual([ring.match(/<circle/g).length, /<circle/.test(dial), /--ink/.test(dial), /clip/.test(drop), /<path/.test(air)], [1, true, false, false, false]);
+  assert.match(drop + air, /<path[^>]*stroke[^]*<rect[^>]*stroke/);
+  assert.deepEqual([[...p.$("fcF").children].length, p.$("fcF").textContent.match(/\d|[°%—-]/), p.$("fcF").querySelectorAll("linearGradient, clipPath").length], [8, null, 0]);
+  // Forecast page: also when it is opened before anything is here
+  Object.defineProperty(p.$("chart"), "clientWidth", { value: 427 });
+  p.$("goFc").click();
+  assert.doesNotMatch(text("nT", "nHl", "nKv", "nWx", "nM", "sumTxt", "rList", "rPlace"), /\d|—|-/);
+  assert.deepEqual([text("nHl"), p.$("nTog").disabled, p.$("gTog").disabled], ["最高最低", true, true]);
+  assert.deepEqual([...p.$("chart").querySelectorAll("text")].map((x) => x.textContent), ["100%", "50%", "0%", "風勢"], "the scale; no day or hour, as it is not known yet with which the forecast begins");
+  assert.match(text("grid3"), /上 ?午.*00-03.*21-24.*今天.*明天/);
+  assert.equal(p.$("grid3").querySelectorAll("td.cur").length, 1, "the present hours are marked");
+  assert.match(text("ovList"), /^(今天|今晚|明天|凌晨)/); assert.doesNotMatch(text("ovList"), /°|%|降雨/);
+  await p.until(() => p.$("tmap").querySelectorAll("path[data-n]").length > 9);
+  assert.match(text("tmap"), /中壢/); assert.doesNotMatch(text("tmap"), /\d/);
+  assert.deepEqual([p.$("mMsg").textContent, p.$("mPick").textContent.trim()], ["", ""]);
+  // Observation page: the base map and the scale before the stations
+  p.$("tabObs").click();
+  await p.until(() => p.$("omap").querySelector("path"));
+  assert.deepEqual([p.$("omap").querySelectorAll("circle, text").length, /\d/.test(text("oLeg")), [...p.$("obsBody").querySelectorAll(".tile")].every((x) => x.disabled && !/\d|—/.test(x.textContent))], [0, true, true]);
+  assert.doesNotMatch(text("oT", "oHl", "oKv", "hStat"), /\d|—/);
+  go();
+  await p.until(() => p.$("omap").querySelector("circle") && !frames(p));
+  p.$("tabFc").click();
+  await p.until(() => !frames(p) && !p.$("gTog").disabled && !p.$("nTog").disabled);
+  assert.match(text("nT"), /\d/);
+  // Another township: its days and hours are those of the forecast drawn last
+  const hours = () => [...p.$("chart").querySelectorAll("text")].map((x) => x.textContent).filter((x) => /時$|天$/.test(x)), known = hours(), back = g.hold((u) => u.pathname === "/api/town");
+  pickIn(p, "town", "大溪區");
+  await p.until(() => p.$("thPlace").textContent === "大溪區");
+  assert.ok(frames(p, "#sumTxt") && known.length > 2);
+  assert.deepEqual(hours(), known);
+  back();
+  await p.until(() => !frames(p));
+  // The same while both blocks are unfolded: they stay so
+  p.$("nTog").click(); p.$("gTog").click();
+  await p.until(() => p.$("gTog").getAttribute("aria-expanded") === "true" && hours().length !== known.length);
+  await new Promise((r) => setTimeout(r, 900));      // the animation
+  const all = hours(), again = g.hold((u) => u.pathname === "/api/town");
+  pickIn(p, "town", "桃園區");
+  await p.until(() => p.$("thPlace").textContent === "桃園區");
+  assert.deepEqual(hours(), all);
+  p.$("nTog").click(); p.$("gTog").click();      // not yet
+  again();
+  await p.until(() => !frames(p));
+  assert.deepEqual([...["nTog", "gTog"].map((id) => p.$(id).getAttribute("aria-expanded")), hours()], ["true", "true", all]);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("loading: the research page has its days, rows, scales and maps before any forecast, without a hatched part", async () => {
+  const g = gate(), go = g.hold((u) => /towns|rain|radar|clouds/.test(u.pathname)), full = labAnswer(both);
+  const p = openPage({ path: "lab", local: { wxLab: [["桃園市", "中壢區"], ["宜蘭縣", "蘇澳鎮"]] }, now: () => LAB_NOW, answer: async (u) => { await g.answer(u); return full(u); } });
+  const rows = (i) => [...p.$("labBox").querySelectorAll(`.lr[data-c="${i}"]`)];
+  assert.deepEqual([0, 1, 2].map((i) => rows(i).map((x) => x.querySelector("b").textContent)), Array(3).fill(["中壢", "蘇澳"]));
+  assert.deepEqual([...p.$("labBox").querySelector(".days").querySelectorAll("text.d")].map((x) => x.textContent).slice(0, 3), ["今天", "明天", "後天"]);
+  assert.deepEqual([0, 1].map((i) => [...rows(i)[0].querySelectorAll("text")].map((x) => x.textContent).join()), ["0,5,10", "10,0"]);
+  assert.deepEqual([p.$("labBox").querySelectorAll(".none, .wet, .dry").length, /沒有|抓不到|—/.test(p.$("labBox").textContent), p.$("labPrev").disabled, p.$("labNext").disabled], [0, false, true, true]);
+  assert.deepEqual([...turns(p, "labLogo", "eLogo", "sLogo"), p.$("labStat").textContent, p.$("labStat").className], [true, true, true, "正在載入資料", "sr"]);
+  assert.match(p.$("labBox").querySelector("[data-tip=rain]").outerHTML, /aria-label="降雨圖的說明"/, "what does not depend on the amounts can be read already");
+  go();
+  await p.until(() => !turns(p, "labLogo", "eLogo").includes(true) && !p.$("labStat").textContent && p.$("labBox").querySelector(".wet, .dry, .none"));
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("loading: the mark turns only while something takes long, one at the top or one in the block, with words for screen readers only", async () => {
+  const g = gate(), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: g.answer });
+  await p.until(() => loaded(p) && !turns(p, "busy")[0] && !p.$("busyTxt").textContent);
+  // A quick answer does not make it blink
+  const seen = states(p, () => [turns(p, "busy")[0], p.$("busyTxt").textContent]), from = Date.now();
+  pickIn(p, "town", "大溪區");
+  await p.until(() => p.$("place").textContent === "桃園市大溪區");
+  const quick = Date.now() - from < 380;      // not so on a machine that is busy
+  await p.settle();
+  if (quick) assert.deepEqual(seen(), [[false, ""]]);
+  await p.until(() => !turns(p, "busy")[0]);
+  // A slow one: it comes after 0.4 seconds and stays for 0.9 at least
+  const go = g.hold((u) => u.pathname === "/api/town"), at = [Date.now()];
+  new p.w.MutationObserver(() => at.push(Date.now())).observe(p.$("busy"), { attributeFilter: ["class"] });
+  pickIn(p, "town", "桃園區");
+  await p.until(() => turns(p, "busy")[0]);
+  assert.ok(at[1] - at[0] >= 390, `${at[1] - at[0]} ms`);
+  await p.until(() => p.$("busyTxt").textContent === "正在載入桃園市桃園區");
+  assert.match(p.$("busyTxt").outerHTML, /class="sr"[^>]*role="status"/);
+  go();
+  await p.until(() => p.$("place").textContent === "桃園市桃園區");
+  assert.deepEqual([p.$("busyTxt").textContent, turns(p, "busy")[0]], ["", Date.now() - at[1] < 850 || at.length === 2]);
+  await p.until(() => !turns(p, "busy")[0]);
+  assert.ok(at.length === 3 && at[2] - at[1] >= 890, `${at[2] - at[1]} ms`);
+  // It is drawn twice, faint and turning, takes no room, and stands still when it is out of sight or the device asks for less motion
+  assert.equal(p.$("busy").querySelectorAll("path").length, 2);
+  assert.match(html, /\n\.logo\{position:absolute;[^}]*pointer-events:none/);
+  assert.match(html, /\n\.logo\.on:not\(\.far\) path\+path\{animation:/);
+  assert.match(html, /@media\(prefers-reduced-motion:reduce\)\{[^}]*\.logo[^{]*\{animation:none\}/);
+  // No text stands for it on any page
+  assert.doesNotMatch(html.replace(/\/\*[^]*?\*\//g, "").replace(/(?:busy|turning)\((?:[^()]|\([^()]*\))*\)/g, ""), /載入中…|正在[^，。'`]*…/);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
 test("refresh: what is on the page stays until the new data are in, on all three pages", async () => {
   const g = gate(), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: g.answer });
   await p.until(() => loaded(p));
   const again = async (read) => {
-    const go = g.hold((u) => u.pathname.startsWith("/api/")), seen = states(p, read);
+    const go = g.hold((u) => u.pathname.startsWith("/api/")), seen = states(p, read), line = p.$("stat").textContent;
     p.$("again").click();
-    await p.settle();
-    assert.equal(p.$("stat").textContent, "正在更新資料…");
+    await p.until(() => p.$("busyTxt").textContent === "正在更新資料" && turns(p, "busy")[0]);
+    assert.equal(p.$("stat").textContent, line, "the line above the place stays too");
     go();
-    await p.until(() => /更新/.test(p.$("stat").textContent) && !/正在/.test(p.$("stat").textContent)); await p.settle();
+    await p.until(() => /更新/.test(p.$("stat").textContent) && !turns(p, "busy")[0]); await p.settle();
     assert.equal(seen().length, 1, JSON.stringify(seen()));
   };
-  const blank = () => [...p.w.document.querySelectorAll(".wait")].length;
+  const blank = () => frames(p);
   await again(() => [entry(p), p.$("obF").textContent, blank()]);
   p.$("goFc").click();
-  await p.until(() => p.$("tmap").querySelector("path[data-n]") && !/載入中/.test(p.$("rList").textContent));
+  await p.until(() => p.$("tmap").querySelector("path[data-n]") && !blank() && !turns(p, "mLogo")[0]);
   pickIn(p, "mVar", "t");
   await again(() => [p.$("nT").textContent, p.$("grid3").textContent, p.$("rList").textContent, p.$("tmap").querySelectorAll("path").length, p.$("mLeg").hidden, p.$("mPick").textContent, p.$("mMsg").hidden, blank()]);
   p.$("tabObs").click();
@@ -292,11 +411,16 @@ test("observation page: while another county's stations load, the lines around t
   const go = g.hold((u) => u.pathname === "/api/stations");
   pickIn(p, "cty", "臺北市");
   await p.until(() => p.$("oTitle").textContent === "臺北市測站觀測");
-  assert.deepEqual([p.$("oMsg").textContent, p.$("oMsg").className, p.$("omap").parentElement.className, p.$("oCard").className, p.$("oCard").hidden, p.$("oCap").className], ["測站載入中…", "cap over", "mapbox wait", "card wait", false, "cap wait"]);
-  assert.deepEqual([sun(), p.$("obsBody").querySelector("p").textContent.trim(), p.$("oSta").options.length], [line, "", 0], "an empty line where sunrise and sunset stand");
+  assert.deepEqual([p.$("oMsg").textContent, p.$("omap").parentElement.className, p.$("oCard").hidden, ...turns(p, "oLogo", "hLogo")], ["", "mapbox", false, true, false], "one mark, on the map");
+  assert.equal(p.$("omap").querySelector("circle"), null);
+  assert.ok(p.$("omap").querySelectorAll("path").length > 9, "the new county's outlines");
+  assert.ok(p.$("oLeg").textContent && !p.$("oLeg").hidden, "with the scale");
+  assert.ok(frames(p, "#oCard") > 10 && frames(p, "#oCap"));
+  assert.doesNotMatch(["oName", "oTime", "oSub", "oT", "oHl", "oKv", "hStat"].map((id) => p.$(id).textContent).join(), /\d|—/, "no figure");
+  assert.deepEqual([sun(), p.$("obsBody").querySelector("p").textContent.trim(), p.$("oSta").textContent, p.$("oSta").disabled], [line, "", "測站", true], "an empty line where sunrise and sunset stand");
   go();
-  await p.until(() => p.$("oCard").className === "card");
-  assert.deepEqual([p.$("oMsg").hidden, p.$("omap").parentElement.className], [true, "mapbox"]);
+  await p.until(() => p.$("omap").querySelector("circle") && !turns(p, "oLogo")[0] && !frames(p, "#oCard"));
+  assert.deepEqual([p.$("oMsg").hidden, p.$("oSta").disabled], [true, false]);
   assert.match(p.$("oSub").textContent, /^臺北市/);
   assert.deepEqual(p.errors, []);
   p.close();
@@ -385,7 +509,7 @@ test("control bar: one row of five controls; the tabs show only on the detail pa
   assert.equal(p.$("seg").hidden, true);
   p.$("goFc").click();
   assert.equal(p.$("seg").hidden, false);
-  assert.equal(p.$("seg").nextElementSibling, p.$("stat"));
+  assert.ok(p.$("seg").nextElementSibling.contains(p.$("stat")));
   p.$("tabObs").click();
   assert.equal(p.$("seg").hidden, false);
   p.$("toHome").click();
@@ -729,8 +853,7 @@ test("entry page: the forecast card has today and tomorrow by half-days and then
   assert.equal(failed.$("fcF").textContent, "這一區未來幾天的預報暫時抓不到");
   failed.close();
   const slow = await open("2027-01-01T09:00", { answer: (u) => (u.pathname === "/api/towns" ? new Promise(() => {}) : undefined) });
-  assert.deepEqual([slow.$("fcF").className, cellsOf(slow).length > 0 && cellsOf(slow).every(([name]) => name), slow.$("fcF").querySelectorAll("linearGradient").length, [...slow.$("fcF").querySelectorAll("b")].every((b) => b.textContent === "00°")], ["cells blank", true, 0, true], "only the names while it loads");
-  assert.match(html, /[,}]\.cells\.blank b\{visibility:hidden\}/, "the figures are out of sight and keep the room");
+  assert.deepEqual([slow.$("fcF").className, cellsOf(slow).length > 0 && cellsOf(slow).every(([name]) => name), slow.$("fcF").querySelectorAll("linearGradient").length, [...slow.$("fcF").querySelectorAll("b")].every((b) => !b.textContent && b.querySelector(".fr"))], ["cells blank", true, 0, true], "only the names while it loads");
   slow.close();
 });
 
@@ -907,8 +1030,9 @@ test("location: a place picked by hand while the station is being looked up is k
   let release;
   const held = new Promise((r) => { release = r; });
   const p = openPage({ pos: BETWEEN, answer: async (u) => { if (u.pathname === "/api/points") await held; } });
-  await p.until(() => p.$("stat").textContent === "定位 · 正在找你在哪一區和最近的測站…" && p.towns().length);
+  await p.until(() => p.$("busyTxt").textContent === "正在取得你的位置" && p.towns().length);
   pickIn(p, "town", "大溪區");
+  await p.until(() => !p.$("busyTxt").textContent && !turns(p, "busy")[0]);      // the position does not matter any more
   release();
   await p.settle();
   assert.equal(p.$("town").value, "大溪區");
@@ -1037,7 +1161,7 @@ test("overview: the highest chance of rain stands on a light plate, from 50% on"
   const shown = async (...pops) => {
     const list = periodsOf([["2026-12-24T06:00", "2026-12-24T18:00", 16, 25], ["2026-12-24T18:00", "2026-12-25T06:00", 12, 18], ["2026-12-25T06:00", "2026-12-25T18:00", 12, 18], ["2026-12-25T18:00", "2026-12-26T06:00", 12, 18]]);
     const p = openPage({ local: { wxPick: { c: "桃園市", town: "" } }, periods: list.map((x, i) => ({ ...x, pop: pops[i] })) });
-    await p.until(() => p.$("ovList").querySelector(".ov"));
+    await p.until(() => p.$("ovList").querySelector(".ov .p b"));
     const out = [...p.$("ovList").querySelectorAll(".p b")].map((b) => b.textContent + (b.className === "key" ? "*" : ""));
     assert.deepEqual(p.errors, []); p.close();
     return out;
@@ -1723,7 +1847,7 @@ test("forecast map: rain switches between one amount per township and the distri
   assert.deepEqual(modeButtons(p).map((b) => [b.textContent, b.getAttribute("aria-pressed")]), [["各區最大雨量", "true"], ["雨量分布", "false"]]);
   assert.deepEqual(asked, [false], "the distribution is fetched only when it is asked for");
   modeButtons(p)[1].click();
-  assert.equal(p.$("mMsg").textContent, "雨量分布載入中…");
+  assert.deepEqual([p.$("mMsg").textContent, ...turns(p, "mLogo")], ["", true]);
   assert.equal(rainRows(p).length, 3, "the amounts stay meanwhile, on the map too");
   assert.match(p.$("tmap").textContent, /2–5復興/);
   await p.until(() => p.$("tmap").querySelector("clipPath"));
@@ -2796,7 +2920,7 @@ test("radar: no data is not shown as no echo; an old picture and a failure are n
   p.close();
   const none = await openLab({ pos: [24.965, 121.225], answer: (u) => answer(u) });
   await none.until(() => /^雷達回波暫時抓不到：測試。$/.test(caption(none)));
-  assert.deepEqual([taken(none), none.$("echoMap").className, none.$("echoPrev").disabled, none.$("echoNext").disabled], ["", "wait", true, true]);
+  assert.deepEqual([taken(none), ...turns(none, "eLogo"), none.$("echoPrev").disabled, none.$("echoNext").disabled], ["", false, true, true]);
   assert.ok(!none.drawn.some((c) => c[0] === "drawImage"));
   assert.deepEqual([...p.errors, ...none.errors], []);
   none.close();
@@ -2823,7 +2947,7 @@ test("radar: ‹ and › move 10 minutes in the same area, and the time is alway
   assert.deepEqual(pasts(p), [], "nothing is loaded before it is asked for");
   p.$("echoPrev").click();
   await p.until(() => open);
-  assert.deepEqual([taken(p), caption(p)], ["12:00 觀測 正在載入 11:50…", strongest(40)], "the last picture with its own time");
+  assert.deepEqual([taken(p), caption(p)], ["12:00 觀測 正在載入 11:50", strongest(40)], "the last picture with its own time");
   open();
   await p.until(() => taken(p) === "11:50 觀測 最新是 12:00");
   assert.deepEqual([caption(p), areas(p), p.$("echoNext").disabled], [strongest(39), ["所在地", "全臺", "中壢*", "蘇澳"], false]);
@@ -2874,7 +2998,7 @@ test("radar: quick taps go straight to the time asked for, and end 24 hours back
   const p = await openLab({ answer: labPast() });
   await p.until(() => /40 dBZ/.test(caption(p)));
   for (let i = 0; i < 80; i++) p.$("echoPrev").click();
-  assert.equal(taken(p), "12:00 觀測 正在載入 12/23 22:40…");
+  assert.equal(taken(p), "12:00 觀測 正在載入 12/23 22:40");
   await p.until(() => taken(p) === "12/23 22:40 觀測 最新是 12:00");
   assert.ok(pasts(p).length <= 3, "the times in between are not loaded");
   while (!p.$("echoPrev").disabled) p.$("echoPrev").click();
@@ -2960,7 +3084,7 @@ const cloudColour = (p, r) => { const { img, width: S } = p.clouds.find((c) => c
 
 test("clouds: loaded only once the section is within a screen of the view; the time is that of the picture and the temperature is named", async () => {
   const p = await openClouds(QUIET, { near: false });
-  assert.deepEqual([cloudAsked(p), cloudCap(p), p.$("cloudMap").className, p.requests.some((r) => r.includes("coast"))], [[], "載入中…", "wait", false]);
+  assert.deepEqual([cloudAsked(p), cloudCap(p), frames(p, "#cloudCap"), ...turns(p, "sLogo"), p.requests.some((r) => r.includes("coast"))], [[], " /  / 東亞", 2, true, false]);
   assert.deepEqual(p.eyes.map((e) => e.rootMargin), ["0px 0px 100%"], "a screen below counts too");
   p.near();
   await p.until(() => cloudWritten(p).includes("120°E") && p.requests.some((r) => r.endsWith("/geo/coast.json")));
@@ -2986,7 +3110,7 @@ test("clouds: the colours change without a request, and each file has a picture 
   assert.notEqual(scale(), first);
   assert.match(cloudCap(p), /^11:20/);
   cloudPress(p, "全臺");
-  assert.deepEqual([cloudCap(p), p.$("cloudMap").className], ["載入中…", "wait"], "never the other area's picture or time");
+  assert.deepEqual([cloudCap(p), ...turns(p, "sLogo")], [" /  / 全臺", true], "never the other area's picture or time");
   await p.until(() => cloudCap(p) === "11:30 觀測 約 40 分鐘前 / 全臺：最低亮溫 -10°C");
   await allCounties(p);
   assert.deepEqual([cloudWritten(p).sort(), cloudOn(p)], [["100 km", "中壢", "蘇澳"], ["全臺", "紅外光"]], "the picked townships, as on the radar map");
@@ -3071,7 +3195,7 @@ test("clouds: without a position it shows 全臺, far from Taiwan East Asia, and
 test("clouds: the source of the picture shown is named; an old one is called old, and an older one never replaces it", async () => {
   let reply = () => picture("asia", 10, { source: "cwa" }), now = LAB_NOW;
   const p = await openClouds(() => reply(), { now: () => now }), source = () => cloudSource(p), late = () => !!p.$("cloudCap").querySelector(".late");
-  assert.equal(source(), undefined, "not before there is one");
+  assert.equal(source(), "", "not before there is one");
   const again = async (next) => { reply = next; const n = cloudAsked(p).length; p.$("labAgain").click(); await p.until(() => cloudAsked(p).length > n); await p.settle(); };
   await p.until(() => /觀測/.test(cloudCap(p)));
   assert.deepEqual([source(), late()], ["來源：氣象署", false]);
@@ -3105,7 +3229,7 @@ test("clouds: ‹ and › move 10 minutes in the same area, apart from the radar
   assert.deepEqual([cloudCap(p), off(), cloudTimes(p)], ["11:20 觀測 約 50 分鐘前 / 東亞：最低亮溫 0°C", [false, true], []], "nothing is loaded before it is asked for");
   p.$("cloudPrev").click();
   await p.until(() => open);
-  assert.deepEqual([cloudCap(p), cloudSource(p)], ["11:20 觀測 正在載入 11:10… / 東亞：最低亮溫 0°C", "來源：NOAA、日本氣象廳"], "the last picture with its own time and source");
+  assert.deepEqual([cloudCap(p), cloudSource(p)], ["11:20 觀測 正在載入 11:10 / 東亞：最低亮溫 0°C", "來源：NOAA、日本氣象廳"], "the last picture with its own time and source");
   open();
   await p.until(() => cloudLines(p)[0] === "11:10 觀測 最新是 11:20");
   assert.deepEqual([cloudLines(p)[1], cloudSource(p), off()], ["東亞：最低亮溫 -1°C", "來源：氣象署", [false, false]]);
@@ -3162,7 +3286,7 @@ test("clouds: quick taps go straight to the time asked for, end 24 hours back, a
   const p = await openClouds(cloudPast());
   await p.until(() => /觀測/.test(cloudCap(p)));
   for (let i = 0; i < 80; i++) p.$("cloudPrev").click();
-  assert.equal(cloudLines(p)[0], "11:20 觀測 正在載入 12/23 22:00…");
+  assert.equal(cloudLines(p)[0], "11:20 觀測 正在載入 12/23 22:00");
   await p.until(() => cloudCap(p) === "12/23 22:00 觀測 最新是 11:20 / 東亞：最低亮溫 -80°C");
   assert.equal(p.$("cloudCap").querySelector(".late"), null);
   assert.ok(cloudTimes(p).length <= 3, "the times in between are not loaded");
@@ -3197,7 +3321,7 @@ test("clouds: missing points are hatched and named; a failure is named and keeps
   for (const [bad, why] of [[() => Response.json({ error: "測試" }, { status: 502 }), "測試"], [() => new Response('{"nx":5,"ny":5}\nabc'), "資料不完整"]]) {
     const q = await openClouds(bad);
     await q.until(() => /抓不到/.test(cloudCap(q)));
-    assert.deepEqual([cloudCap(q), q.$("cloudMap").className, q.errors], [`衛星雲圖暫時抓不到：${why}。`, "wait", []]);
+    assert.deepEqual([cloudCap(q), ...turns(q, "sLogo"), q.errors], [`衛星雲圖暫時抓不到：${why}。`, false, []]);
     q.close();
   }
 });
@@ -3247,7 +3371,7 @@ const colourAsked = (p) => cloudTimes(p).filter((x) => x.includes("look=colour")
 test("true colour: the map starts with it, for all of Taiwan, and only a tap changes that; its colours are those sent, without the scale and the temperature of the infrared ones", async () => {
   // Green land in the west, sea in the east, a red cell in the middle
   const p = await openClouds(inColour((clock, area, time) => (area === "taiwan" ? truePicture(area, time, (lat, lon) => (Math.hypot(lat - 24.1, lon - 120.35) < .15 ? [60, 40, 110] : lon < 120.35 ? [50, 60, 55] : [25, 80, 58])) : null)), { start: [] });
-  await p.until(() => /載入中/.test(cloudCap(p)) && cloudAsked(p).length);
+  await p.until(() => turns(p, "sLogo")[0] && cloudAsked(p).length);
   assert.deepEqual(cloudOn(p), ["全臺", "真實色"], "also before there is a picture");
   assert.deepEqual([...p.$("cloudLook").querySelectorAll("button")].map((b) => b.textContent), ["色調強化", "紅外光", "真實色"]);
   await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 全臺");
@@ -3299,7 +3423,7 @@ test("true colour: with the sun down in a part of the picture, only a view that 
   cloudPress(p, "真實色");
   await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 東亞。這次無法標出低雲或霧。");
   cloudPress(p, "蘇澳");
-  await p.until(() => /蘇澳鎮/.test(cloudCap(p)) && !/載入/.test(cloudCap(p)));
+  await p.until(() => /觀測.+蘇澳鎮/.test(cloudCap(p)));
   assert.match(cloudCap(p), /^11:20 觀測 約 50 分鐘前 \/ 蘇澳鎮 \d+×\d+ 公里。這次無法標出低雲或霧。$/);
   cloudPress(p, "中壢");
   assert.match(cloudCap(p), /^11:20 觀測 約 50 分鐘前 \/ 中壢區 \d+×\d+ 公里$/);
@@ -3375,8 +3499,8 @@ test("true colour: East Asia can take longer, which is said, and keeps no other 
   await p.until(() => /觀測/.test(cloudCap(p)));
   cloudPress(p, "真實色");
   await p.until(() => open);
-  assert.equal(cloudCap(p), "11:20 載入中… / 東亞。東亞的檔案比較大，請稍候。");
-  assert.ok(cloudWritten(p).includes("載入中…") && !p.clouds.some((c) => c[0] === "drawImage"), "never the infrared picture under this name");
+  assert.equal(cloudCap(p), "11:20 /  / 東亞。東亞的檔案比較大，請稍候。");
+  assert.ok(turns(p, "sLogo")[0] && !p.clouds.some((c) => c[0] === "drawImage"), "never the infrared picture under this name");
   cloudPress(p, "全臺");
   await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 全臺");
   p.$("cloudPrev").click();
@@ -3396,7 +3520,7 @@ test("true colour: another area's picture is asked for together with its latest 
   cloudPress(p, "真實色");
   await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 東亞");
   cloudPress(p, "全臺");
-  assert.equal(cloudCap(p), "11:20 載入中… / 全臺");
+  assert.equal(cloudCap(p), "11:20 /  / 全臺");
   await p.until(() => cloudCap(p) === "11:20 觀測 約 50 分鐘前 / 全臺");
   assert.deepEqual([colourAsked(p), !!give], [["asia 11:20", "taiwan 11:20"], true], "shown while the infrared one is still on its way");
   give();
@@ -3484,6 +3608,7 @@ test("offline: periods that are over are left out, and a forecast is not shown a
   const next = first.find((x) => Date.parse(x.e) > later);
   assert.ok(next && next !== first[0]);
   p.$("goFc").click();
+  await p.until(() => !frames(p, "#threeH"));
   assert.match(p.$("sumTxt").textContent, new RegExp(` ${next.s.slice(11, 13)}–`));
   p.close();
   const old = openPage({ local, now: () => at + 8 * 24 * H, browser: { onLine: false }, answer: noNet });
