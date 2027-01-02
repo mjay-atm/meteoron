@@ -17,10 +17,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--bg:#0a1522;--card:#152433;--ink:#eef4f9;--soft:#bccddb;--acc:#5aaee8;--link:#9ad2f8;--sun:#f2b33d;--rain:#9ad2f8;--warm:#f0a35a;--gust:#a4e0a0;--air:#c4b8f5;--cool:#6fb7ef;
-/* Panes and heading bands let the light behind the page through; --well: tracks of bars; --ctl: buttons and menus; --on: the chosen one; --frost: what content scrolls under.
+/* Panes and heading bands let the light behind the page through; --well: tracks of bars; --ctl: buttons and menus; --on: the chosen one; --fill: how the place was picked; --frost: what content scrolls under.
    --card: ground of the lists that menus open. Small letters are at least 4.5:1 where the light is brightest, so accents used as text have a lighter shade (--link). */
 --glass:linear-gradient(180deg,rgba(200,226,255,.15),rgba(180,212,246,.07) 26%,rgba(180,212,246,.06) 78%,rgba(200,226,255,.1));--band:linear-gradient(180deg,rgba(158,200,244,.27),rgba(120,168,220,.13));
---edge:rgba(200,225,250,.13);--shine:rgba(222,238,255,.4);--line:rgba(200,225,250,.2);--grid:rgba(157,192,224,.3);--well:rgba(4,12,23,.4);--ctl:rgba(200,226,255,.08);--ctl-line:rgba(200,225,250,.34);--on:rgba(90,174,232,.32);--frost:rgba(13,29,47,.78)}
+--edge:rgba(200,225,250,.13);--shine:rgba(222,238,255,.4);--line:rgba(200,225,250,.2);--grid:rgba(157,192,224,.3);--well:rgba(4,12,23,.4);--ctl:rgba(200,226,255,.08);--ctl-line:rgba(200,225,250,.34);--on:rgba(90,174,232,.32);--fill:#0b72d0;--frost:rgba(13,29,47,.78)}
 *{box-sizing:border-box;min-width:0}
 html{background:var(--bg)}
 body{margin:0;color:var(--ink);font:16px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip}
@@ -43,6 +43,10 @@ select option{color:var(--ink);background:var(--card)}
 /* appearance:none because iOS Safari sets its own min-height and padding on natively drawn selects. Below 16px text it would zoom in on focus. */
 .bar select,#labMore select,.areas select{-webkit-appearance:none;appearance:none;max-width:200px;padding:0 var(--pr) 0 var(--pl);background:var(--ctl) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 14' fill='none' stroke='%23bccddb' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.2 4.8 4.5 1.5l3.3 3.3M1.2 9.2l3.3 3.3 3.3-3.3'/%3E%3C/svg%3E") no-repeat right 9px center/9px 14px}
 /* Room for the longest names: 3 characters for a county, 4 for a township */
+/* How the place shown was picked: by hand, both menus are filled, by position, its button. Neither while it is not known yet. A menu's letters are bold, which takes no more room as Chinese characters are 1em wide either way. */
+.bar select{font-weight:700}
+.bar select option{font-weight:400}
+.bar[data-by=hand] select,.bar[data-by=me] #here{border-color:var(--fill);background-color:var(--fill);color:#fff;font-weight:700}
 #cty{flex:1 1 calc(3em + var(--pl) + var(--pr) + 2px)}
 #town{flex:1 1 calc(4em + var(--pl) + var(--pr) + 2px)}
 .btn{cursor:pointer}
@@ -58,6 +62,10 @@ select option{color:var(--ink);background:var(--card)}
 .note{border-radius:12px;padding:10px 12px;font-size:13px;color:var(--soft);margin:0 0 10px}
 h1{font-size:26px;font-weight:900;margin:0 0 2px;line-height:1.2}
 .sub{color:var(--soft);font-size:14px;margin:0 0 16px}
+/* On the entry page the line on the position and that of the times stand together under the top row */
+.line .status{margin-bottom:1px}
+#seg:not([hidden])+.line .status{margin-bottom:12px}
+#homeSub{margin-bottom:12px;padding-right:32px;font-size:13px}
 #homeSub span{white-space:nowrap}
 .card{padding:13px 14px}
 button.card,a.card{display:block;width:calc(100% + 16px);text-align:left;cursor:pointer;color:inherit;text-decoration:none}
@@ -270,21 +278,22 @@ h2 small{font-size:13px;color:#d0dde9;font-weight:500}
 .pics.blank svg{opacity:.55}
 .cells.blank .fr{height:.7em}
 .mapbox.wait>:is(#tmap,#omap,#mZoom){visibility:hidden}
-/* One thing at a time turns: the site's own mark, written in one stroke and wiped the same way. It lies over what it stands for, so it takes no room, and it comes late and softly, so that a quick answer does not make it blink. */
-.logo{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;fill:none;stroke:url(#tail);stroke-width:58;stroke-linecap:round;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s}
+/* One thing at a time moves: the site's own mark, with a shorter tail and closer to level than on the icon, and a light that runs along its stroke. A dark plate keeps it apart from the lines of charts and maps. It lies over what it stands for, so it takes no room, and it comes late and softly, so that a quick answer does not make it blink. */
+.logo{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;padding:9px;border-radius:50%;border:1px solid var(--line);background:rgba(9,22,37,.82);fill:none;stroke:url(#tail);stroke-width:58;stroke-linecap:round;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s}
 .logo.on{opacity:1;visibility:visible;transition:opacity .3s .4s,visibility 0s .4s}
-.logo path{opacity:.2}
-.logo path+path{opacity:1;stroke-dasharray:1534 1566;stroke-dashoffset:3100}
-.logo.on:not(.far) path+path{animation:stroke 2.2s infinite}
-@keyframes stroke{0%{stroke-dashoffset:4650;animation-timing-function:cubic-bezier(.5,.1,.4,1)}50%{stroke-dashoffset:3100;animation-timing-function:cubic-bezier(.6,0,.5,.9)}100%{stroke-dashoffset:1550}}
-#busy{left:auto;right:0;top:12px;width:52px;height:52px;margin:0;transition:opacity .3s .4s,visibility 0s .7s}      /* goes as the one in a block comes */
+.logo path{opacity:.36}
+.logo path+path{opacity:1;stroke-dasharray:460 1310;stroke-dashoffset:470}      /* the light: 460 of the stroke's 1290, out of sight before its start and past its end */
+.logo.on:not(.far) path+path{animation:stroke 1.6s infinite}
+@keyframes stroke{0%{stroke-dashoffset:2240;animation-timing-function:cubic-bezier(.45,.1,.45,.9)}92%,100%{stroke-dashoffset:470}}
+.line{padding-right:32px}
+#busy{left:auto;right:0;top:8px;width:26px;height:26px;margin:0;transition:opacity .3s .4s,visibility 0s .7s}      /* goes as the one in a block comes */
 #busy.on{transition:opacity .3s,visibility 0s}
-#seg:not([hidden])+.line{padding-right:36px}
-#seg:not([hidden])+.line #busy{top:-5px;width:30px;height:30px}
+#seg:not([hidden])+.line #busy{top:-3px}
+#busy,.logo.in{padding:0;border:0;background:none}
 /* Beside words: a small one in the line */
-.logo.in{position:static;display:inline-block;width:20px;height:20px;margin:-3px 3px -3px 0;vertical-align:middle;opacity:1;visibility:visible;animation:come .3s .4s backwards}
+.logo.in{position:static;display:inline-block;width:17px;height:17px;margin:-3px 4px -3px 0;vertical-align:middle;opacity:1;visibility:visible;animation:come .3s .4s backwards}
 @keyframes come{from{opacity:0}}
-@media(prefers-reduced-motion:reduce){.logo.on:not(.far) path+path,.logo.in{animation:none}}
+@media(prefers-reduced-motion:reduce){.logo path{opacity:1}.logo.on:not(.far) path+path,.logo.in{animation:none}}
 .sr{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* Maps stand on an opaque ground, so that the light changes none of their colours */
 .mapbox{padding:8px;position:relative}
@@ -549,11 +558,11 @@ body::before{display:none}
     <button id="tabFc" type="button" role="tab">預報</button>
     <button id="tabObs" type="button" role="tab">觀測</button>
   </div>
-  <div class="line"><div class="status" id="stat" role="status">&nbsp;</div><svg class="logo" id="busy" viewBox="175 136 700 700" aria-hidden="true"></svg></div>
+  <div class="line"><div class="status" id="stat" role="status">&nbsp;</div><svg class="logo" id="busy" aria-hidden="true"></svg></div>
   <p class="sr" id="busyTxt" role="status"></p>
 
   <div id="vHome">
-    <h1 id="place">&nbsp;</h1>
+    <h1 class="sr" id="place">&nbsp;</h1>
     <p class="sub" id="homeSub">&nbsp;</p>
     <div id="warnHome"></div>
     <div class="card inst" id="inst" hidden></div>
@@ -583,7 +592,7 @@ body::before{display:none}
 
       <div id="threeH">
         <h2>未來每三小時 <small id="thPlace"></small></h2>
-        <div class="pane"><svg id="chart" role="img" aria-label="未來三天的溫度曲線、每三小時降雨機率與風勢"></svg><svg class="logo" id="cLogo" style="top:112px" viewBox="175 136 700 700" aria-hidden="true"></svg>
+        <div class="pane"><svg id="chart" role="img" aria-label="未來三天的溫度曲線、每三小時降雨機率與風勢"></svg><svg class="logo" id="cLogo" style="top:112px" aria-hidden="true"></svg>
         <div class="legend marks" id="wLeg"></div>
         <div class="tbl"><table id="grid3"></table></div>
         <div class="toggle wide"><button type="button" id="gTog" aria-expanded="false"><span>展開</span><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4 6 8l4-4"/></svg></button></div></div>
@@ -592,7 +601,7 @@ body::before{display:none}
       <p class="cap" id="noThree" hidden>選一個鄉鎮市區就能看每三小時預報。這裡顯示縣市預報。</p>
 
       <h2>預報雨量 <small id="rPlace"></small></h2>
-      <div id="rBox"><div class="card" id="rList"></div><p class="cap" id="rCap"></p><svg class="logo" id="rLogo" viewBox="175 136 700 700" aria-hidden="true"></svg></div>
+      <div id="rBox"><div class="card" id="rList"></div><p class="cap" id="rCap"></p><svg class="logo" id="rLogo" aria-hidden="true"></svg></div>
 
       <h2 id="ovTitle">天氣概況</h2>
       <div class="card" id="ovList"></div>
@@ -606,7 +615,7 @@ body::before{display:none}
       <div class="mhd"><p class="cap" id="mCap"></p>
         <button class="btn" id="mPrev" type="button" aria-label="上一個時段">‹</button>
         <button class="btn" id="mNext" type="button" aria-label="下一個時段">›</button></div>
-      <div class="mapbox"><div id="mZoom"></div><svg id="tmap" role="img" aria-label="鄉鎮市區預報地圖"></svg><svg class="logo" id="mLogo" viewBox="175 136 700 700" aria-hidden="true"></svg><p class="cap" id="mMsg"></p><div class="legend" id="mLeg" hidden></div></div>
+      <div class="mapbox"><div id="mZoom"></div><svg id="tmap" role="img" aria-label="鄉鎮市區預報地圖"></svg><svg class="logo" id="mLogo" aria-hidden="true"></svg><p class="cap" id="mMsg"></p><div class="legend" id="mLeg" hidden></div></div>
       <p class="pick" id="mPick"></p>
     </div>
 
@@ -617,7 +626,7 @@ body::before{display:none}
         <select id="oVar" aria-label="地圖顯示項目"><option value="t">溫度</option><option value="rh">相對溼度</option><option value="ws">風（m/s）</option><option value="rain">今日雨量（mm）</option></select>
       </div>
       <p class="cap" id="oCap">&nbsp;</p>
-      <div class="mapbox"><svg id="omap" role="img" aria-label="測站地圖"></svg><svg class="logo" id="oLogo" viewBox="175 136 700 700" aria-hidden="true"></svg><p class="cap" id="oMsg"></p><div class="legend" id="oLeg"></div></div>
+      <div class="mapbox"><svg id="omap" role="img" aria-label="測站地圖"></svg><svg class="logo" id="oLogo" aria-hidden="true"></svg><p class="cap" id="oMsg"></p><div class="legend" id="oLeg"></div></div>
       <p class="off" id="oOff" hidden></p>
       <div class="card" id="oCard">
         <div class="hd"><b id="oName" style="font-size:18px">—</b><span id="oTime" style="font-size:13px"></span></div>
@@ -633,7 +642,7 @@ body::before{display:none}
           <p class="hread" id="hRead" aria-live="polite">&nbsp;</p>
           <div id="hGust" hidden><p class="hread" aria-live="polite"></p><button class="tip" id="gustTip" type="button" aria-label="陣風的說明" aria-expanded="false" aria-controls="gustNote"></button></div>
           <p class="tipX" id="gustNote" hidden></p>
-          <svg id="hist" role="img" tabindex="0" aria-label="歷史觀測圖"></svg><svg class="logo" id="hLogo" style="top:auto;bottom:90px" viewBox="175 136 700 700" aria-hidden="true"></svg>
+          <svg id="hist" role="img" tabindex="0" aria-label="歷史觀測圖"></svg><svg class="logo" id="hLogo" style="top:auto;bottom:90px" aria-hidden="true"></svg>
         </div>
         <p class="cap" id="hNote"></p>
       </div>
@@ -660,7 +669,7 @@ body::before{display:none}
       <div class="mhd"><p class="cap" id="echoCap" role="status"></p>
         <button class="btn" id="echoPrev" type="button" aria-label="雷達回波往前 10 分鐘">‹</button>
         <button class="btn" id="echoNext" type="button" aria-label="雷達回波往後 10 分鐘">›</button></div>
-      <div class="mapw"><canvas id="echoMap" role="img" aria-label="雷達回波圖"></canvas><svg class="logo" id="eLogo" viewBox="175 136 700 700" aria-hidden="true"></svg></div>
+      <div class="mapw"><canvas id="echoMap" role="img" aria-label="雷達回波圖"></canvas><svg class="logo" id="eLogo" aria-hidden="true"></svg></div>
       <div class="legend" id="echoLeg" aria-hidden="true"></div>
     </section>
     <section id="labCloud">
@@ -680,7 +689,7 @@ body::before{display:none}
       <div class="mhd"><p class="cap" id="cloudCap" role="status"></p>
         <button class="btn" id="cloudPrev" type="button" aria-label="衛星雲圖往前 10 分鐘">‹</button>
         <button class="btn" id="cloudNext" type="button" aria-label="衛星雲圖往後 10 分鐘">›</button></div>
-      <div class="mapw"><canvas id="cloudMap" role="img" aria-label="衛星雲圖"></canvas><svg class="logo" id="sLogo" viewBox="175 136 700 700" aria-hidden="true"></svg></div>
+      <div class="mapw"><canvas id="cloudMap" role="img" aria-label="衛星雲圖"></canvas><svg class="logo" id="sLogo" aria-hidden="true"></svg></div>
       <div class="legend" id="cloudLeg"></div>
     </section>
     <p class="sr" id="labStat" role="status"></p>
@@ -690,7 +699,7 @@ body::before{display:none}
         <button class="btn" id="labNext" type="button" aria-label="下一個時段">›</button></div></div>
       <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#16222e"/><path d="M0 0V6" stroke="#33485b" stroke-width="2"/></pattern></defs></svg>
       <div id="labBox"></div>
-      <svg class="logo" id="labLogo" style="width:38px;height:38px;margin:-19px 0 0 -19px" viewBox="175 136 700 700" aria-hidden="true"></svg>
+      <svg class="logo" id="labLogo" style="width:38px;height:38px;margin:-19px 0 0 -19px;padding:7px" aria-hidden="true"></svg>
     </div>
   </div>
 
@@ -765,13 +774,13 @@ body::before{display:none}
       </ul></div>
     <h2>存在你裝置上的內容</h2>
     <div class="card"><ul>
-        <li data-key="wxPick"><b>上次選的縣市和鄉鎮</b><p>下次打開時沿用。</p></li>
+        <li data-key="wxPick"><b>上次選的縣市和鄉鎮</b><p>下次打開時沿用。也記下是手動選的還是定位的。</p></li>
         <li data-key="wxLab"><b>研究頁選的行政區</b><p>下次打開時沿用。</p></li>
         <li data-key="wxHist"><b>看過的鄉鎮預報</b><p>天氣和降雨機率，用來顯示今天已經過去的時段。</p></li>
         <li data-key="wxKept"><b>離線用的預報</b><p>看過的縣市和鄉鎮最後一次載入的預報，最多留 7 天，連不上網路時顯示。不含警特報和觀測。</p></li>
         <li><b>離線用的網頁</b><p>網頁、圖示和各縣市的界線，連不上網路時用來打開頁面。</p></li>
         <li data-key="wxInstall"><b>安裝說明是否看過</b><p>關閉說明或安裝後記下，之後不再自動顯示。</p></li>
-        <li data-key="wxResume wxReloadTo"><b>更新到新版時的暫存</b><p>當時的頁面、捲動位置和測站，關閉分頁後清除。</p></li>
+        <li data-key="wxResume wxReloadTo"><b>更新到新版時的暫存</b><p>當時的頁面、捲動位置、測站，以及地點是手動選的還是定位的，關閉分頁後清除。</p></li>
       </ul><p>要清除的話，在瀏覽器的設定裡刪除本站的網站資料。</p></div>
     <h2>會連線的其他服務</h2>
     <div class="card"><p>打開頁面時，瀏覽器會連到這些服務。對方會收到你的 IP 位址等連線資訊，並依自己的政策處理：</p><ul>
@@ -781,12 +790,12 @@ body::before{display:none}
       </ul><p>氣象署和 NOAA 的資料由資料服務讀取，瀏覽器不會直接連到它們。</p></div>
     <h2>聯絡方式</h2>
     <div class="card"><p>對這份政策有疑問，或要回報問題，請到<a href="https://github.com/mjay-atm/meteoron/issues" target="_blank" rel="noopener">本站的 GitHub Issues 頁</a>留言。</p><p>留言需要 GitHub 帳號，而且任何人都看得到，請不要寫個人資料。留言存在 GitHub，由 GitHub 依自己的政策處理。</p></div>
-    <p class="cap">最後更新：2026 年 12 月 31 日</p>
+    <p class="cap">最後更新：2027 年 1 月 2 日</p>
   </div>
 
   <footer><a href="sources" data-go="sources">資料來源</a><a href="privacy" data-go="privacy">隱私政策</a><a href="https://github.com/mjay-atm/meteoron/issues" target="_blank" rel="noopener">問題回報</a></footer>
 </div>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="tail" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="-700" y2="-330"><stop offset="0" stop-color="#f4faff" stop-opacity=".1"/><stop offset="1" stop-color="#f4faff"/></linearGradient></defs></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="tail" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="-440" y2="-250"><stop offset="0" stop-color="#f4faff" stop-opacity=".1"/><stop offset="1" stop-color="#f4faff"/></linearGradient></defs></svg>
 <script>
 {
 /* Data API base URL. Empty when the page and Worker share an origin; when the page is hosted elsewhere
@@ -845,7 +854,7 @@ const nv = (v, unit='') => v == null ? '—' : `${v}${unit}`;
 function dist(a,b){ const R=6371, r=x=>x*Math.PI/180, dLa=r(b[0]-a[0]), dLo=r(b[1]-a[1]); const h=Math.sin(dLa/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(h)); }
 
 /* ---------- State ---------- */
-const st = { c:'桃園市', town:'', view:'home', tab:'fc', nOpen:false, gOpen:false, slotS:null, rainS:null, hourS:null, mvar:'wx', rmode:'town', part:'', sel:null, sta:null, ovar:'t', hr:0, hel:'t', hs:null };
+const st = { c:'桃園市', town:'', view:'home', tab:'fc', nOpen:false, gOpen:false, slotS:null, rainS:null, hourS:null, mvar:'wx', rmode:'town', part:'', sel:null, sta:null, ovar:'t', hr:0, hel:'t', hs:null, by:'' };
 let OV = null;               // /api/overview
 const TOWNS = new Map();     // county -> [{n,lat,lon}]
 let loadedAt = 0;
@@ -956,7 +965,7 @@ function saveHist(c, d){
 /* ---------- Location picker ---------- */
 /* When what is shown was loaded: the time of its oldest part */
 const asOf = () => [OV, TD()].filter(Boolean).map(d => d.fetched).sort()[0];
-/* The status line above the place. A function gives its text for the page in view: the entry page has the time of the data under the place, the forecast and observation pages only here. */
+/* The status line under the top row. A function gives its text for the page in view: the entry page has the time of the data in a line of its own below, the forecast and observation pages only here. */
 let says = null;
 function say(how){
   says = how;
@@ -965,13 +974,13 @@ function say(how){
 }
 
 /* ---------- While data are on their way: the mark that turns, and frames for what is not here yet ---------- */
-/* The mark of public/icons/icon.svg: its stroke, faint, and over it the one that is written anew */
-const STROKE = '<path transform="translate(414 634) rotate(40) scale(.93)" d="M0 -650C0 -340 -180 -205 -180 0A180 180 0 0 0 180 0C180 -100 128 -186 78 -262"/>', MARK = STROKE + STROKE;
+/* The mark of public/icons/icon.svg, whose tail begins at 0 -650 and which is turned by 40 degrees: its stroke, faint, and over it the light. With another shape, the lengths in the style of .logo and #tail change too. */
+const STROKE = '<path transform="rotate(55)" d="M-39 -412C-92 -253 -180 -143 -180 0A180 180 0 0 0 180 0C180 -100 128 -186 78 -262"/>', MARK = STROKE + STROKE, MARKBOX = '-209 -321 554 554';
 /* In a line of words, with what a screen reader says for it */
-const turning = words => `<svg class="logo in on" viewBox="175 136 700 700" aria-hidden="true">${MARK}</svg><span class="sr">${words}</span>`;
+const turning = words => `<svg class="logo in on" viewBox="${MARKBOX}" aria-hidden="true">${MARK}</svg><span class="sr">${words}</span>`;
 /* It stands still while it is out of sight */
 const inSight = window.IntersectionObserver ? new IntersectionObserver(L => { for (const e of L) e.target.classList.toggle('far', !e.isIntersecting); }) : null;
-for (const x of document.querySelectorAll('.logo')) { x.innerHTML = MARK; if (inSight) inSight.observe(x); }
+for (const x of document.querySelectorAll('.logo')) { x.innerHTML = MARK; x.setAttribute('viewBox', MARKBOX); if (inSight) inSight.observe(x); }
 const turn = (id, on) => $(id).classList.toggle('on', !!on);
 const fr = em => `<em class="fr" style="width:${em}em"></em>`;
 /* In the place of a weather icon */
@@ -1016,13 +1025,17 @@ async function whole(p, ms){
   for (let w; !late && (w = load(p)).length;) await Promise.race([Promise.all(w), end]);
 }
 const PATIENT = 1500;      // ms: a place that was picked is shown after that long at the latest, with frames for what is not here yet
-let next = null;             // the place picked last, while the page waits for it: { c, town, sta, me, mySta }. The menus and the maps mark it at once.
-const aim = () => next || st, marked = () => (next && next.c === st.c ? next : st).town;
+let next = null;             // the place picked last, while the page waits for it: { c, town, sta, me, mySta, by }. The maps mark it at once, and the menus show it when it was picked by hand.
+const aim = () => next || st, inMenus = () => (next && next.by === 'hand' ? next : st), marked = () => (next && next.c === st.c ? next : st).town;
 const MANUAL = () => '手動選定' + (st.view !== 'home' && OV && !OV.saved ? ` · 資料更新於 ${hm(asOf())}` : '');
 const RENEWED = () => (st.view === 'home' ? '資料已更新' : `資料更新於 ${hm(asOf())}`) + (me && !mySta ? ` · ${NOSTA}` : '');
 let pickSeq = 0;
 /* Without a town: the whole county. how: what the status line says, or a function that gives it. station: the one to show on the observation page. loc: { me, sta } when the place comes from locating; any other pick ends that. */
-const choose = (c, town, how, station = null, loc = null) => { if (!loc) sought(); return move({ c, town: town || '', sta: station, me: loc ? loc.me : null, mySta: loc ? loc.sta : null }, how); };
+const choose = (c, town, how, station = null, loc = null) => { if (!loc) sought(); return move({ c, town: town || '', sta: station, me: loc ? loc.me : null, mySta: loc ? loc.sta : null, by: loc ? 'me' : 'hand' }, how); };
+/* How the place shown was picked: 'hand', 'me' for by position, or '' while that is not known. It changes with the place, in the same step, so the top row never says it of a place that is still on its way. */
+const drawBy = () => { const x = document.querySelector('.bar'); if (x.dataset.by !== st.by) x.dataset.by = st.by; };
+let recalled = false;        // the place shown on opening was picked by hand on an earlier visit. It says so only once the position is not looked for any more.
+function settle(){ if (!st.by && recalled) { st.by = 'hand'; drawBy(); } }
 let sought = () => {};       // ends the mark for the position that is being looked up, as it does not matter any more once a place is picked
 /* Goes to another place, or to another station, in one step: the one of before stays whole until everything of the new one is in */
 async function move(to, how){
@@ -1038,10 +1051,10 @@ async function move(to, how){
     if (seq !== pickSeq) return done();
     gather = 0;
   }
-  const t = to.town && TOWN.asked.get(`${to.c}|${to.town}`), put = ({ c, town, sta, sel, hs, part }, [m, s]) => { next = null; Object.assign(st, { c, town, sta, sel, hs, part }); me = m; mySta = s; };
+  const t = to.town && TOWN.asked.get(`${to.c}|${to.town}`), put = ({ c, town, sta, sel, hs, part, by }, [m, s]) => { next = null; Object.assign(st, { c, town, sta, sel, hs, part, by }); me = m; mySta = s; };
   /* A township that cannot be loaded: back to the place of before */
   const back = () => { done(); put(was, by); say(said); showErr(`${to.town}的預報暫時抓不到：${t.err}。先留在原本的地點。`); render(); };
-  const stay = () => { store.set({ c: to.c, town: to.town }); dropOld(); };
+  const stay = () => { store.set({ c: to.c, town: to.town, by: to.by }); dropOld(); };
   if (t && t.err && !t.d) return back();
   put({ ...to, sel: same ? st.sel : null, hs: null, part: (st.part && to.c === st.c && partOf(to.c, to.town)?.n) || '' }, [to.me, to.mySta]);      // the map stays enlarged only for a township in it
   whole(st, 30e3).then(done);
@@ -1053,7 +1066,7 @@ async function move(to, how){
 }
 let townMenu = '';           // what the menu of townships lists; written only when that changes, as it may be open
 function fillSelects(){
-  const names = OV ? ORDER.filter(n => OV.counties[n]) : ORDER, { c, town } = aim();
+  const names = OV ? ORDER.filter(n => OV.counties[n]) : ORDER, { c, town } = inMenus();
   if ($('cty').options.length !== names.length) $('cty').innerHTML = names.map(n=>`<option value="${n}">${n}</option>`).join('');
   $('cty').value = c;
   const t = TOWNS.get(c) || [];
@@ -1063,7 +1076,7 @@ function fillSelects(){
   $('town').value = town || '';
 }
 $('cty').addEventListener('change', e => choose(e.target.value, '', MANUAL));
-$('town').addEventListener('change', e => choose(aim().c, e.target.value, MANUAL));
+$('town').addEventListener('change', e => choose(inMenus().c, e.target.value, MANUAL));
 $('infoBtn').addEventListener('click', () => { const h = $('info').hidden; $('info').hidden = !h; $('infoBtn').setAttribute('aria-expanded', String(h)); });
 
 /* ---------- Geolocation: forecasts for the county and township I am in, current conditions from the station nearest to me ---------- */
@@ -1150,7 +1163,7 @@ const position = () => new Promise((ok, no) => {
 });
 /* A place picked by hand meanwhile stays, also when the position comes late or not at all */
 function locate(){
-  const seq = pickSeq, done = sought = busy('正在取得你的位置');
+  const seq = pickSeq, over = busy('正在取得你的位置'), done = sought = () => { over(); settle(); };
   position().then(at => { if (seq === pickSeq) return goTo(at); }, why => { if (seq === pickSeq) say(`${why}，請用選單選縣市`); }).then(done, done);
 }
 /* Move to the place at a position, with the station nearest to it */
@@ -1234,7 +1247,7 @@ async function checkVersion(){
     const last = ss.get('wxReloadTo');
     if (last && last.v === v && Date.now() - last.at < 10*60e3) return;
     if (!ss.set('wxReloadTo', { v, at: Date.now() })) return;   // if it cannot be stored, skip the reload to avoid an endless loop
-    ss.set('wxResume', { view: st.view, tab: st.tab, y: Math.round(window.scrollY), sta: mySta && { c: mySta.c, id: mySta.id } });
+    ss.set('wxResume', { view: st.view, tab: st.tab, y: Math.round(window.scrollY), sta: mySta && { c: mySta.c, id: mySta.id }, by: st.by });
     const u = new URL(location.href); u.searchParams.set('v', v);
     location.replace(u.toString());
   } catch(e) {
@@ -2333,7 +2346,7 @@ function render(){
   $('labF').textContent = labList.length ? `已選 ${labList.length} 區：${labList.map(x => { const { c, n } = labName(x); return c + n; }).join('、')}` : '';
   fillSelects();
   $('vHome').hidden = st.view !== 'home'; $('seg').hidden = $('vDetail').hidden = st.view === 'home';
-  $('place').textContent = placeName();
+  $('place').textContent = placeName(); drawBy();
   if (says) say(says);
   if (!gather || !OV) load(st);      // also a page that is opened while the overview is on its way
   /* Entry cards: at their full height from the start, with frames while nothing is here yet */
@@ -2360,7 +2373,7 @@ function render(){
     /* What is kept from an earlier visit is dated, and what is missing with it is named: no warning on the page must not pass for no warning in force */
     $('offNote').hidden = !saved && !(t && t.saved);
     $('offNote').textContent = saved ? `連不上網路，這是 ${stamp(asOf())} 載入的預報。警特報和觀測連上網路才會顯示。` : `鄉鎮預報暫時抓不到，這是 ${stamp(asOf())} 載入的。`;
-  }
+  } else $('homeSub').innerHTML = [`${fr(3.9)} 預報 ${fr(2.5)} 起`, `觀測 ${fr(2.5)}`, `更新於 ${fr(2.5)}`].map(x => `<span>${x}</span>`).join(' · ');
   $('goObs').disabled = $('nBox').hidden = saved; $('pObs').classList.toggle('gone', saved);
 
   const wait = !C || (!o && !saved && townWait());      // the station is on its way
@@ -3706,10 +3719,10 @@ window.addEventListener('appinstalled', endInst);
 
 /* ---------- Startup ---------- */
 const saved = store.get();
-if (saved && ORDER.includes(saved.c)) { st.c = saved.c; st.town = saved.town || ''; }
+if (saved && ORDER.includes(saved.c)) { st.c = saved.c; st.town = saved.town || ''; recalled = saved.by === 'hand'; }
 /* After an auto-reload for a new version: restore the previous view and tab, and skip geolocation to keep the chosen county and township */
 const resume = ss.get('wxResume');
-if (resume) { try { sessionStorage.removeItem('wxResume'); } catch(e) {} if (['home','detail'].includes(resume.view)) st.view = resume.view; if (['fc','obs'].includes(resume.tab)) st.tab = resume.tab; }
+if (resume) { try { sessionStorage.removeItem('wxResume'); } catch(e) {} if (['home','detail'].includes(resume.view)) st.view = resume.view; if (['fc','obs'].includes(resume.tab)) st.tab = resume.tab; if (saved) st.by = resume.by || (resume.sta ? 'me' : ''); }
 if (atPage()) { st.view = atPage(); history.replaceState(history.state, '', ROOT + st.view); }      // drops the ?v= of a version reload and a closing slash
 checkVersion();
 dropKept(); if (isApp) instDone.set(); drawInst();      // Android's browser and the installed page share their storage
@@ -3731,8 +3744,8 @@ ovReady.then(async () => {
   showErr(''); shown();
 }).then(() => { if (resume && resume.y) requestAnimationFrame(() => window.scrollTo(0, resume.y)); })
   .catch(e => { showErr(`資料載入失敗：${e.message}。請稍後按右上的 ↻ 再試一次。`); shown(); });
-if (resume && saved) say('已更新到新版 · 沿用你選的地點');
-else if (navigator.onLine === false) say(LAST);
+if (resume && saved) { say('已更新到新版 · 沿用你選的地點'); settle(); }
+else if (navigator.onLine === false) { say(LAST); settle(); }
 else locate();
 }
 if (atPage()) {

@@ -118,7 +118,7 @@ test("another place: a county picked by hand is shown whole at once, and nothing
   await p.until(() => loaded(p));
   const seen = states(p, () => entry(p));
   pickIn(p, "cty", "臺北市");
-  assert.deepEqual([p.$("place").textContent, p.$("cty").value, p.$("town").value, p.$("town").options[0].textContent, storedPick(p)], ["臺北市", "臺北市", "", "全市", { c: "臺北市", town: "" }], "without waiting for anything");
+  assert.deepEqual([p.$("place").textContent, p.$("cty").value, p.$("town").value, p.$("town").options[0].textContent, storedPick(p)], ["臺北市", "臺北市", "", "全市", { c: "臺北市", town: "", by: "hand" }], "without waiting for anything");
   await p.until(() => p.towns().join() === "中正區,士林區"); await p.settle();
   assert.equal(seen().length, 2, "one change, also once the list of townships is in");
   assert.ok(!p.requests.some((r) => /county=臺北市&town=/.test(r)));
@@ -127,7 +127,7 @@ test("another place: a county picked by hand is shown whole at once, and nothing
   await p.until(() => /^臺北市/.test(p.$("oSub").textContent));
   p.w.document.querySelector('.tile[data-c="桃園市"]').click();
   await p.until(() => p.$("oTitle").textContent === "桃園市測站觀測");
-  assert.deepEqual([p.$("town").value, storedPick(p)], ["", { c: "桃園市", town: "" }]);
+  assert.deepEqual([p.$("town").value, storedPick(p)], ["", { c: "桃園市", town: "", by: "hand" }]);
   pickIn(p, "cty", "臺北市");
   await p.until(() => p.$("oTitle").textContent === "臺北市測站觀測");
   assert.equal(p.$("town").value, "");
@@ -366,15 +366,144 @@ test("loading: the mark turns only while something takes long, one at the top or
   assert.deepEqual([p.$("busyTxt").textContent, turns(p, "busy")[0]], ["", Date.now() - at[1] < 850 || at.length === 2]);
   await p.until(() => !turns(p, "busy")[0]);
   assert.ok(at.length === 3 && at[2] - at[1] >= 890, `${at[2] - at[1]} ms`);
-  // It is drawn twice, faint and turning, takes no room, and stands still when it is out of sight or the device asks for less motion
+  // It is drawn twice, faint and as the light that runs along it, takes no room, and stands still when it is out of sight or the device asks for less motion
   assert.equal(p.$("busy").querySelectorAll("path").length, 2);
+  for (const x of p.w.document.querySelectorAll(".logo")) assert.ok(x.hasAttribute("viewBox") && x.getAttribute("aria-hidden") === "true");
   assert.match(html, /\n\.logo\{position:absolute;[^}]*pointer-events:none/);
   assert.match(html, /\n\.logo\.on:not\(\.far\) path\+path\{animation:/);
-  assert.match(html, /@media\(prefers-reduced-motion:reduce\)\{[^}]*\.logo[^{]*\{animation:none\}/);
+  assert.match(html, /@media\(prefers-reduced-motion:reduce\)\{\.logo path\{opacity:1\}[^}]*\.logo[^{]*\{animation:none\}/);
   // No text stands for it on any page
   assert.doesNotMatch(html.replace(/\/\*[^]*?\*\//g, "").replace(/(?:busy|turning)\((?:[^()]|\([^()]*\))*\)/g, ""), /載入中…|正在[^，。'`]*…/);
   assert.deepEqual(p.errors, []);
   p.close();
+});
+
+/** Which buttons of the top row are filled: "hand" for both menus, "me" for the position, "" for neither; with the place that the page shows and the one in the menus */
+const filled = (p) => [p.w.document.querySelector(".bar").dataset.by, p.$("place").textContent, p.$("cty").value + p.$("town").value];
+/** A position that is answered when the test says so */
+const asking = () => { const wait = [], take = () => wait.splice(0); return { geolocation: { getCurrentPosition: (ok, no) => wait.push([ok, no]) }, at: (latitude, longitude) => take().forEach(([ok]) => ok({ coords: { latitude, longitude } })), fail: (code) => take().forEach(([, no]) => no({ code })) }; };
+
+test("top row: how the place shown was picked, by hand or by position, in one step with the place", async () => {
+  const g = gate(), phone = asking(), p = openPage({ local: { wxPick: { c: "桃園市", town: "大溪區", by: "hand" } }, browser: phone, answer: g.answer }), seen = states(p, () => filled(p));
+  await p.until(() => loaded(p)); await p.settle();
+  assert.deepEqual(filled(p), ["", "桃園市大溪區", "桃園市大溪區"], "not known while the position is looked for on opening");
+  phone.at(24.965, 121.225);
+  await p.until(() => filled(p)[0]);
+  assert.deepEqual(filled(p), ["me", "桃園市中壢區", "桃園市中壢區"]);
+  // By hand: the menus show the pick at once, the filling goes with the place
+  const go = g.hold((u) => u.pathname === "/api/town");
+  pickIn(p, "town", "桃園區");
+  await p.settle();
+  assert.deepEqual(filled(p), ["me", "桃園市中壢區", "桃園市桃園區"]);
+  go();
+  await p.until(() => filled(p)[0] === "hand");
+  assert.deepEqual(filled(p), ["hand", "桃園市桃園區", "桃園市桃園區"]);
+  // While the position is looked for again, and when it is not found, the place shown is still the one picked by hand
+  p.$("here").click(); await p.settle();
+  assert.equal(filled(p)[0], "hand");
+  phone.fail(2);
+  await p.until(() => /沒有取得位置/.test(p.$("stat").textContent));
+  assert.equal(filled(p)[0], "hand");
+  // Found in the place shown: only the filling changes
+  p.$("here").click(); phone.at(24.965, 121.225);
+  await p.until(() => filled(p)[0] === "me");
+  // From here on the map and the stations are picks by hand too, also on the other pages
+  p.$("goObs").click();
+  await p.until(() => p.$("omap").querySelector("circle"));
+  assert.equal(filled(p)[0], "me");
+  p.w.document.querySelector('.tile[data-c="臺北市"]').click();
+  await p.until(() => p.$("place").textContent === "臺北市");
+  assert.equal(filled(p)[0], "hand");
+  p.$("toHome").click();
+  assert.equal(filled(p)[0], "hand");
+  assert.ok(seen().every(([by, place], i, L) => !i || by === L[i - 1][0] || !L[i - 1][0] || place !== L[i - 1][1] || by === "me"), "never from one to the other without another place, but for a position in the place shown");
+  assert.deepEqual([...new Set(seen().filter(([, place, menu]) => menu !== place).map((x) => x[2]))], ["桃園市桃園區", "臺北市"], "before the page, the menus only show what was picked in them or by hand, not a place found by position");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("top row: a place from an earlier visit says how it was picked once the position is not looked for any more", async () => {
+  const PICK = { c: "桃園市", town: "大溪區" };
+  for (const [wxPick, end, by] of [[{ ...PICK, by: "hand" }, "hand", "hand"], [{ ...PICK, by: "me" }, "", "me"], [PICK, "", undefined], [undefined, "", undefined]]) {
+    const phone = asking(), p = openPage({ local: wxPick ? { wxPick } : {}, browser: phone }), seen = states(p, () => filled(p)[0]);
+    await p.until(() => loaded(p)); await p.settle();
+    phone.fail(1);
+    await p.until(() => /權限/.test(p.$("stat").textContent)); await p.settle();
+    assert.deepEqual([seen(), storedPick(p)?.by], [end ? ["", end] : [""], by], JSON.stringify(wxPick));
+    assert.deepEqual(p.errors, []);
+    p.close();
+  }
+  // Without a connection the position is not looked for, so it stands there from the start
+  const off = openPage({ local: { wxPick: { ...PICK, by: "hand" } }, browser: { onLine: false } });
+  assert.equal(filled(off)[0], "hand");
+  off.close();
+  // After the page loaded itself anew for a new version it is as before; the version before this one only kept the station found by position
+  for (const [wxResume, by] of [[{ view: "home", tab: "fc", y: 0, sta: null, by: "me" }, "me"], [{ view: "home", tab: "fc", y: 0, sta: null, by: "hand" }, "hand"], [{ view: "home", tab: "fc", y: 0, sta: { c: "桃園市", id: "467050" } }, "me"], [{ view: "home", tab: "fc", y: 0, sta: null }, ""]]) {
+    const p = openPage({ local: { wxPick: PICK }, session: { wxResume } });
+    assert.equal(filled(p)[0], by);
+    await p.until(() => loaded(p)); await p.settle();
+    assert.equal(filled(p)[0], by);
+    p.close();
+  }
+});
+
+test("top row: a pick that fails, and one made while the position is looked for, leave it true to the place shown", async () => {
+  let down = false;
+  const phone = asking(), answer = async (u) => (down && u.pathname === "/api/town" && u.searchParams.get("town") === "大溪區" ? Response.json({ error: "氣象署暫時沒有回應。" }, { status: 502 }) : undefined);
+  const p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區", by: "hand" } }, browser: phone, answer });
+  await p.until(() => loaded(p));
+  phone.at(24.965, 121.225);
+  await p.until(() => filled(p)[0] === "me"); await p.settle();
+  const seen = states(p, () => filled(p)[0]);
+  down = true; pickIn(p, "town", "大溪區");
+  await p.until(() => !p.$("err").hidden); await p.settle();
+  assert.deepEqual([filled(p), seen()], [["me", "桃園市中壢區", "桃園市中壢區"], ["me"]]);
+  // Picked on opening, before the position is there: it stays, and the position that comes late changes nothing
+  const late = asking(), q = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區", by: "me" } }, browser: late });
+  await q.until(() => loaded(q));
+  const states2 = states(q, () => filled(q)[0]);
+  pickIn(q, "cty", "臺北市");
+  await q.until(() => q.$("place").textContent === "臺北市");
+  late.at(24.965, 121.225); await q.settle();
+  assert.deepEqual([filled(q), states2()], [["hand", "臺北市", "臺北市"], ["", "hand"]]);
+  assert.deepEqual([...p.errors, ...q.errors], []);
+  p.close(); q.close();
+});
+
+test("top row: the filling has enough contrast, and bold letters change no width", () => {
+  const light = (h) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4)); return .2126 * r + .7152 * g + .0722 * b; };
+  const fill = /--fill:(#[0-9a-f]{6})/.exec(html)[1];
+  assert.ok(1.05 / (light(fill) + .05) >= 4.5, "white letters on it");
+  assert.match(html, /\n\.bar\[data-by=hand\] select,\.bar\[data-by=me\] #here\{[^}]*background-color:var\(--fill\);color:#fff;font-weight:700\}/);
+  assert.match(html, /\n\.bar select\{font-weight:700\}/);
+  // Room for the longest names in em, so the weight does not matter: every letter of them is 1em wide
+  assert.match(html, /#cty\{flex:1 1 calc\(3em \+ /); assert.match(html, /#town\{flex:1 1 calc\(4em \+ /);
+});
+
+test("entry page: no title any more, but a heading for screen readers, and the line of times has its words from the start", async () => {
+  const g = gate(), go = g.hold((u) => u.pathname.startsWith("/api/")), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: g.answer });
+  const h = p.$("place"), line = () => p.$("homeSub").textContent.replace(/\s+/g, " ").trim();
+  assert.deepEqual([h.tagName, h.className, h.textContent, h.closest("[hidden]")], ["H1", "sr", "桃園市中壢區", null]);
+  assert.deepEqual([line(), p.$("homeSub").querySelectorAll(".fr").length], ["預報 起 · 觀測 · 更新於", 4]);
+  go();
+  await p.until(() => loaded(p));
+  assert.match(line(), /^\d+\/\d+（.）預報 .*\d\d:\d\d 起 · 觀測 .*\d\d:\d\d · 更新於 \d\d:\d\d$/);
+  assert.equal(p.$("homeSub").querySelectorAll(".fr").length, 0);
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("loading: the light on the mark starts and ends out of sight, whatever its shape", () => {
+  const d = /const STROKE = '[^']* d="([^"]+)"/.exec(html)[1], box = /MARKBOX = '([^']+)'/.exec(html)[1].split(" ").map(Number), turn = +/rotate\((\d+)\)/.exec(html.slice(html.indexOf("const STROKE")))[1] * Math.PI / 180;
+  const n = d.match(/-?\d+(?:\.\d+)?/g).map(Number), at = (a, t) => [0, 1].map((k) => (1 - t) ** 3 * a[k] + 3 * (1 - t) ** 2 * t * a[k + 2] + 3 * (1 - t) * t * t * a[k + 4] + t ** 3 * a[k + 6]), steps = Array.from({ length: 401 }, (_, i) => i / 400);
+  assert.match(d, /^M[^A-Z]+C[^A-Z]+A180 180 0 0 0 180 0C[^A-Z]+$/);
+  const line = [...steps.map((t) => at(n.slice(0, 8), t)), ...steps.map((t) => [180 * Math.cos(Math.PI * (1 - t)), 180 * Math.sin(Math.PI * (1 - t))]), ...steps.map((t) => at([180, 0, ...n.slice(-6)], t))];
+  const long = line.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - line[i][0], q[1] - line[i][1]), 0);
+  const [dash, gap, rest] = /\.logo path\+path\{opacity:1;stroke-dasharray:(\d+) (\d+);stroke-dashoffset:(\d+)\}/.exec(html).slice(1).map(Number), [from, to] = /@keyframes stroke\{0%\{stroke-dashoffset:(\d+);[^}]*\}[\d%,]+\{stroke-dashoffset:(\d+)\}/.exec(html).slice(1).map(Number);
+  assert.deepEqual([from - to, to], [dash + gap, rest], "one whole round");
+  assert.ok(rest > dash && dash + gap - rest > long, `${long} long: before its start and past its end`);
+  // All of the stroke is inside the picture, its width included
+  for (const [x, y] of line) { const X = x * Math.cos(turn) - y * Math.sin(turn), Y = x * Math.sin(turn) + y * Math.cos(turn); assert.ok(X - 29 >= box[0] - 1 && X + 29 <= box[0] + box[2] + 1 && Y - 29 >= box[1] - 1 && Y + 29 <= box[1] + box[3] + 1); }
 });
 
 test("refresh: what is on the page stays until the new data are in, on all three pages", async () => {
@@ -453,7 +582,7 @@ test("頁面：第一次開啟允許定位，選到最近的鄉鎮", async () =>
   await p.until(() => p.$("town").value === "中壢區");
   assert.equal(p.$("cty").value, "桃園市");
   assert.deepEqual(p.towns(), TAOYUAN);
-  assert.deepEqual(JSON.parse(p.w.localStorage.getItem("wxPick")), { c: "桃園市", town: "中壢區" });
+  assert.deepEqual(JSON.parse(p.w.localStorage.getItem("wxPick")), { c: "桃園市", town: "中壢區", by: "me" });
   assert.deepEqual(p.errors, []);
   p.close();
 });
@@ -955,7 +1084,7 @@ test("location: the county and township are the ones the position lies in, not t
   await p.until(() => /^定位 · 新北市鶯歌區，/.test(p.$("stat").textContent));
   assert.equal(p.$("stat").textContent, "定位 · 新北市鶯歌區，距最近測站約 1.0 公里");
   assert.deepEqual([p.$("cty").value, p.$("town").value], ["新北市", "鶯歌區"]);
-  assert.deepEqual(JSON.parse(p.w.localStorage.getItem("wxPick")), { c: "新北市", town: "鶯歌區" });
+  assert.deepEqual(JSON.parse(p.w.localStorage.getItem("wxPick")), { c: "新北市", town: "鶯歌區", by: "me" });
   assert.deepEqual(await shownStations(p), { card: "鶯歌", obs: "鶯歌", block: "（鶯歌區）鶯歌測站" });
   assert.deepEqual(p.errors, []);
   p.close();
