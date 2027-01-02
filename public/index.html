@@ -20,7 +20,7 @@
 /* Panes and heading bands let the light behind the page through; --well: tracks of bars; --ctl: buttons and menus; --on: the chosen one; --fill: how the place was picked; --frost: what content scrolls under.
    --card: ground of the lists that menus open. Small letters are at least 4.5:1 where the light is brightest, so accents used as text have a lighter shade (--link). */
 --glass:linear-gradient(180deg,rgba(200,226,255,.15),rgba(180,212,246,.07) 26%,rgba(180,212,246,.06) 78%,rgba(200,226,255,.1));--band:linear-gradient(180deg,rgba(158,200,244,.27),rgba(120,168,220,.13));
---edge:rgba(200,225,250,.13);--shine:rgba(222,238,255,.4);--line:rgba(200,225,250,.2);--grid:rgba(157,192,224,.3);--well:rgba(4,12,23,.4);--ctl:rgba(200,226,255,.08);--ctl-line:rgba(200,225,250,.34);--on:rgba(90,174,232,.32);--fill:#0b72d0;--frost:rgba(13,29,47,.78)}
+--edge:rgba(200,225,250,.13);--shine:rgba(222,238,255,.4);--line:rgba(200,225,250,.2);--grid:rgba(157,192,224,.3);--well:rgba(4,12,23,.4);--ctl:rgba(200,226,255,.08);--ctl-line:rgba(200,225,250,.34);--on:rgba(90,174,232,.32);--fill:#fff;--frost:rgba(13,29,47,.78)}
 *{box-sizing:border-box;min-width:0}
 html{background:var(--bg)}
 body{margin:0;color:var(--ink);font:16px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow-x:clip}
@@ -46,7 +46,8 @@ select option{color:var(--ink);background:var(--card)}
 /* How the place shown was picked: by hand, both menus are filled, by position, its button. Neither while it is not known yet. A menu's letters are bold, which takes no more room as Chinese characters are 1em wide either way. */
 .bar select{font-weight:700}
 .bar select option{font-weight:400}
-.bar[data-by=hand] select,.bar[data-by=me] #here{border-color:var(--fill);background-color:var(--fill);color:#fff;font-weight:700}
+.bar[data-by=hand] select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 14' fill='none' stroke='%230a1522' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.2 4.8 4.5 1.5l3.3 3.3M1.2 9.2l3.3 3.3 3.3-3.3'/%3E%3C/svg%3E")}
+.bar[data-by=hand] select,.bar[data-by=me] #here{border-color:var(--fill);background-color:var(--fill);color:var(--bg);font-weight:700}
 #cty{flex:1 1 calc(3em + var(--pl) + var(--pr) + 2px)}
 #town{flex:1 1 calc(4em + var(--pl) + var(--pr) + 2px)}
 .btn{cursor:pointer}
@@ -278,20 +279,23 @@ h2 small{font-size:13px;color:#d0dde9;font-weight:500}
 .pics.blank svg{opacity:.55}
 .cells.blank .fr{height:.7em}
 .mapbox.wait>:is(#tmap,#omap,#mZoom){visibility:hidden}
-/* One thing at a time moves: the site's own mark, with a shorter tail and closer to level than on the icon, and a light that runs along its stroke. A dark plate keeps it apart from the lines of charts and maps. It lies over what it stands for, so it takes no room, and it comes late and softly, so that a quick answer does not make it blink. */
+/* What moves is the site's own mark, with a shorter tail and closer to level than on the icon, written in one stroke and wiped the same way. A dark plate keeps it apart from the lines of charts and maps. It lies over what it stands for, so it takes no room, and it comes late and softly, so that a quick answer does not make it blink. */
 .logo{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;padding:9px;border-radius:50%;border:1px solid var(--line);background:rgba(9,22,37,.93);fill:none;stroke:url(#tail);stroke-width:58;stroke-linecap:round;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s}
 .logo.on{opacity:1;visibility:visible;transition:opacity .3s .4s,visibility 0s .4s}
-.logo path{opacity:.36}
-.logo path+path{opacity:1;stroke-dasharray:460 1310;stroke-dashoffset:470}      /* the light: 460 of the stroke's 1290, out of sight before its start and past its end */
-.logo.on:not(.far) path+path{animation:stroke 1.6s infinite}
-@keyframes stroke{0%{stroke-dashoffset:2240;animation-timing-function:cubic-bezier(.45,.1,.45,.9)}92%,100%{stroke-dashoffset:470}}
+.logo path{opacity:.22}
+.logo path+path{opacity:1;stroke-dasharray:1397 1429;stroke-dashoffset:2826}      /* the stroke is 1395 long: whole at this offset, out of sight 1413 before and after it */
+.logo.on:not(.far) path+path{animation:stroke 2.2s infinite}
+@keyframes stroke{0%{stroke-dashoffset:4239;animation-timing-function:cubic-bezier(.5,.1,.4,1)}50%{stroke-dashoffset:2826;animation-timing-function:cubic-bezier(.6,0,.5,.9)}100%{stroke-dashoffset:1413}}
 .line{padding-right:32px}
-#busy{left:auto;right:0;top:8px;width:26px;height:26px;margin:0;transition:opacity .3s .4s,visibility 0s .7s}      /* goes as the one in a block comes */
+#busy{left:auto;right:0;top:8px;width:26px;height:26px;margin:0}
 #busy.on{transition:opacity .3s,visibility 0s}
 #seg:not([hidden])+.line #busy{top:-3px}
-#busy,.logo.in{padding:0;border:0;background:none}
+#seg:not([hidden])+.line #busy:not(.on){transition:opacity .3s .4s,visibility 0s .7s}      /* goes as the one in a block comes */
+.hd b{position:relative}
+.hd .logo{left:100%;width:26px;height:26px;margin:-13px 0 0 8px}
+#busy,.logo.in,.hd .logo{padding:0;border:0;background:none}
 /* Beside words: a small one in the line */
-.logo.in{position:static;display:inline-block;width:17px;height:17px;margin:-3px 4px -3px 0;vertical-align:middle;opacity:1;visibility:visible;animation:come .3s .4s backwards}
+.logo.in{position:static;display:inline-block;width:20px;height:20px;margin:-4px 4px -4px 0;vertical-align:middle;opacity:1;visibility:visible;animation:come .3s .4s backwards}
 @keyframes come{from{opacity:0}}
 @media(prefers-reduced-motion:reduce){.logo path{opacity:1}.logo.on:not(.far) path+path,.logo.in{animation:none}}
 .sr{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -567,11 +571,11 @@ body::before{display:none}
     <div id="warnHome"></div>
     <div class="card inst" id="inst" hidden></div>
     <button class="card" id="goFc" type="button">
-      <div class="hd"><b>預報</b><span>›</span></div>
+      <div class="hd"><b>預報<svg class="logo" id="fLogo" aria-hidden="true"></svg></b><span>›</span></div>
       <div class="cells" id="fcF"></div>
     </button>
     <button class="card" id="goObs" type="button">
-      <div class="hd"><b>觀測</b><span>›</span></div>
+      <div class="hd"><b>觀測<svg class="logo" id="bLogo" aria-hidden="true"></svg></b><span>›</span></div>
       <div class="big"><svg id="obIcon" viewBox="0 0 64 64" aria-hidden="true"></svg><div class="t" id="obT">—</div><div class="m" id="obM"></div></div>
       <div class="pics" id="obF" hidden></div>
     </button>
@@ -795,7 +799,7 @@ body::before{display:none}
 
   <footer><a href="sources" data-go="sources">資料來源</a><a href="privacy" data-go="privacy">隱私政策</a><a href="https://github.com/mjay-atm/meteoron/issues" target="_blank" rel="noopener">問題回報</a></footer>
 </div>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="tail" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="-440" y2="-250"><stop offset="0" stop-color="#f4faff" stop-opacity=".1"/><stop offset="1" stop-color="#f4faff"/></linearGradient></defs></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="tail" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="-540" y2="-300"><stop offset="0" stop-color="#f4faff" stop-opacity=".1"/><stop offset="1" stop-color="#f4faff"/></linearGradient></defs></svg>
 <script>
 {
 /* Data API base URL. Empty when the page and Worker share an origin; when the page is hosted elsewhere
@@ -974,8 +978,8 @@ function say(how){
 }
 
 /* ---------- While data are on their way: the mark that turns, and frames for what is not here yet ---------- */
-/* The mark of public/icons/icon.svg, whose tail begins at 0 -650 and which is turned by 40 degrees: its stroke, faint, and over it the light. With another shape, the lengths in the style of .logo and #tail change too. */
-const STROKE = '<path transform="rotate(55)" d="M-39 -412C-92 -253 -180 -143 -180 0A180 180 0 0 0 180 0C180 -100 128 -186 78 -262"/>', MARK = STROKE + STROKE, MARKBOX = '-209 -321 554 554';
+/* The mark of public/icons/icon.svg, whose tail begins at 0 -650 and which is turned by 40 degrees: its stroke, faint, and over it the one that is written. With another shape, the lengths in the style of .logo and #tail change too. */
+const STROKE = '<path transform="rotate(68)" d="M-12 -514C-53 -295 -180 -172 -180 0A180 180 0 0 0 180 0C180 -100 128 -186 78 -262"/>', MARK = STROKE + STROKE, MARKBOX = '-209 -367 710 710';
 /* In a line of words, with what a screen reader says for it */
 const turning = words => `<svg class="logo in on" viewBox="${MARKBOX}" aria-hidden="true">${MARK}</svg><span class="sr">${words}</span>`;
 /* It stands still while it is out of sight */
@@ -989,20 +993,25 @@ const BOX = '<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="7" y="9" width
 function hold(id, on){ const x = $(id), h = on && !x.style.minHeight && x.offsetHeight; if (h) x.style.minHeight = `${h}px`; else if (!on) x.style.minHeight = ''; }
 /* What the three first pages wait for, in words for screen readers, which come when it takes longer than MENTION. -> to be called when it is over */
 const MENTION = 400, LINGER = 900, jobs = new Set();      // ms
-function busy(words){
-  const job = { words: '' }, tell = () => { const x = [...jobs].map(j => j.words).filter(Boolean).pop() || ''; if ($('busyTxt').textContent !== x) $('busyTxt').textContent = x; };
+function busy(words, seeks = false){      // seeks: for the position, not for data of a place
+  const job = { words: '', seeks }, tell = () => { const x = [...jobs].map(j => j.words).filter(Boolean).pop() || ''; if ($('busyTxt').textContent !== x) $('busyTxt').textContent = x; };
   const due = setTimeout(() => { job.words = words; tell(); }, MENTION);
   jobs.add(job); drawBusy();
   return () => { clearTimeout(due); if (jobs.delete(job)) { tell(); drawBusy(); } };
 }
-/* The mark at the top stands for all of it, where no block of the page in view has its own. It comes after MENTION too, and then stays long enough to be seen. */
-let topOn = false, topAt = 0, topFrom = 0, topDue = 0;      // whether it is there, since when, since when it should be, and the timer for the change
+/* The cards of the entry page, [預報, 觀測], that wait for their data: both while the page still shows what was there before, as they change in one step, then each until it has its own */
+const cardWaits = () => (st.view !== 'home' || loadFailed ? [false, false] : gather ? [true, true] : [$('fcF').classList.contains('blank'), $('obIcon').parentElement.classList.contains('wait')]);
+/* The mark at the top stands for all of it. On the entry page it goes together with the last one beside a title; on the other pages it gives way to those in the blocks. It comes after MENTION too, and where nothing else shows why it goes, it stays long enough to be seen. */
+let topOn = false, topAt = 0, topFrom = 0, topDue = 0, waited = false;      // whether it is there, since when, since when it should be, the timer for the change, and whether a card waited
 function drawBusy(){
-  const own = st.view !== 'home' && (st.tab === 'obs' ? ['oLogo', 'hLogo'] : ['cLogo', 'rLogo', 'mLogo']).some(id => $(id).classList.contains('on')), want = jobs.size > 0 && !own;
+  const home = st.view === 'home', [f, b] = cardWaits(), was = waited; waited = f || b;
+  turn('fLogo', f); turn('bLogo', b);
+  const own = !home && (st.tab === 'obs' ? ['oLogo', 'hLogo'] : ['cLogo', 'rLogo', 'mLogo']).some(id => $(id).classList.contains('on'));
+  const want = home ? waited || [...jobs].some(j => j.seeks) : jobs.size > 0 && !own;
   clearTimeout(topDue);
   if (!want) topFrom = 0; else topFrom ||= Date.now();
   if (want === topOn) return;
-  const left = want ? topFrom + MENTION - Date.now() : own ? 0 : topAt + LINGER - Date.now();
+  const left = want ? topFrom + MENTION - Date.now() : own || was ? 0 : topAt + LINGER - Date.now();
   if (left > 0) topDue = setTimeout(drawBusy, left); else { topOn = want; topAt = Date.now(); turn('busy', want); }
 }
 /* Everything that the page in view shows of a place is asked for at once. -> promises of what is not here yet */
@@ -1037,13 +1046,15 @@ const drawBy = () => { const x = document.querySelector('.bar'); if (x.dataset.b
 let recalled = false;        // the place shown on opening was picked by hand on an earlier visit. It says so only once the position is not looked for any more.
 function settle(){ if (!st.by && recalled) { st.by = 'hand'; drawBy(); } }
 let sought = () => {};       // ends the mark for the position that is being looked up, as it does not matter any more once a place is picked
+let moving = () => {};       // ends the words and the mark for the pick before, which another one takes the place of
 /* Goes to another place, or to another station, in one step: the one of before stays whole until everything of the new one is in */
 async function move(to, how){
   const seq = ++pickSeq, same = to.c === st.c && to.town === st.town, was = { ...st }, by = [me, mySta], said = says;
   dropFailed(); showErr('');
   if (!same && isOld()) renew().catch(() => {});      // the forecast, the observations and the warnings belong together
   next = to;
-  const late = load(to).length > 0, done = late ? busy(`正在載入${to.c}${to.town}`) : () => {};
+  const late = load(to).length > 0, before = moving, done = moving = late ? busy(`正在載入${to.c}${to.town}`) : () => {};
+  before();
   if (late) {
     gather = ++gathers;
     render();
@@ -1163,11 +1174,11 @@ const position = () => new Promise((ok, no) => {
 });
 /* A place picked by hand meanwhile stays, also when the position comes late or not at all */
 function locate(){
-  const seq = pickSeq, over = busy('正在取得你的位置'), done = sought = () => { over(); settle(); };
-  position().then(at => { if (seq === pickSeq) return goTo(at); }, why => { if (seq === pickSeq) say(`${why}，請用選單選縣市`); }).then(done, done);
+  const seq = pickSeq, over = busy('正在取得你的位置', true), done = sought = () => { over(); settle(); };
+  position().then(at => { if (seq === pickSeq) return goTo(at, over); }, why => { if (seq === pickSeq) say(`${why}，請用選單選縣市`); }).then(done, done);
 }
 /* Move to the place at a position, with the station nearest to it */
-async function goTo(at){
+async function goTo(at, over){      // over: ends the mark for looking, once the place has its own
   if (isOld()) renew().catch(() => {});
   const seq = pickSeq, here = townAt(at).catch(() => null), station = stationFor({ at });   // both can start before the overview is in
   await ovReady.catch(() => {});
@@ -1180,7 +1191,9 @@ async function goTo(at){
   if (seq !== pickSeq) return;             // another place was picked meanwhile
   if (!place) return say('你的位置不在台灣附近，請用選單選縣市');
   const name = place.c + (place.n || ''), where = place.km < 1 ? name : `最近的是${name}（約 ${kmTxt(place.km)} 公里）`;
-  await choose(place.c, place.n, `定位 · ${where}，` + (sta ? `距最近測站約 ${kmTxt(sta.km)} 公里` : NOSTA), null, { me: { at }, sta });
+  const put = choose(place.c, place.n, `定位 · ${where}，` + (sta ? `距最近測站約 ${kmTxt(sta.km)} 公里` : NOSTA), null, { me: { at }, sta });
+  over();
+  await put;
 }
 const LAST = '先顯示上次選的地點';
 const NOSTA = '最近的測站暫時抓不到，現況先用這一區的代表測站';

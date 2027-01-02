@@ -343,7 +343,8 @@ test("loading: the research page has its days, rows, scales and maps before any 
 });
 
 test("loading: the mark turns only while something takes long, one at the top or one in the block, with words for screen readers only", async () => {
-  const g = gate(), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: g.answer });
+  const g = gate(), phone = asking(), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, browser: phone, answer: g.answer });
+  phone.fail(1);
   await p.until(() => loaded(p) && !turns(p, "busy")[0] && !p.$("busyTxt").textContent);
   // A quick answer does not make it blink
   const seen = states(p, () => [turns(p, "busy")[0], p.$("busyTxt").textContent]), from = Date.now();
@@ -353,20 +354,27 @@ test("loading: the mark turns only while something takes long, one at the top or
   await p.settle();
   if (quick) assert.deepEqual(seen(), [[false, ""]]);
   await p.until(() => !turns(p, "busy")[0]);
-  // A slow one: it comes after 0.4 seconds and stays for 0.9 at least
-  const go = g.hold((u) => u.pathname === "/api/town"), at = [Date.now()];
+  // A slow one: it comes after 0.4 seconds, with those beside the titles, whose 0.4 seconds are in the style, and goes with them
+  const marks = () => turns(p, "busy", "fLogo", "bLogo"), go = g.hold((u) => u.pathname === "/api/town"), at = [Date.now()], three = states(p, marks);
   new p.w.MutationObserver(() => at.push(Date.now())).observe(p.$("busy"), { attributeFilter: ["class"] });
   pickIn(p, "town", "桃園區");
+  assert.deepEqual(marks(), [false, true, true], "both cards change in one step");
   await p.until(() => turns(p, "busy")[0]);
   assert.ok(at[1] - at[0] >= 390, `${at[1] - at[0]} ms`);
   await p.until(() => p.$("busyTxt").textContent === "正在載入桃園市桃園區");
   assert.match(p.$("busyTxt").outerHTML, /class="sr"[^>]*role="status"/);
   go();
-  await p.until(() => p.$("place").textContent === "桃園市桃園區");
-  assert.deepEqual([p.$("busyTxt").textContent, turns(p, "busy")[0]], ["", Date.now() - at[1] < 850 || at.length === 2]);
+  await p.until(() => p.$("place").textContent === "桃園市桃園區"); await p.settle();
+  assert.deepEqual([three(), p.$("busyTxt").textContent], [[[false, false, false], [false, true, true], [true, true, true], [false, false, false]], ""]);
+  // While the position is looked for no card waits: only the one at the top, for 0.9 seconds at least
+  const alone = states(p, marks); at.splice(0, at.length, Date.now());
+  p.$("here").click();
+  await p.until(() => turns(p, "busy")[0]);
+  phone.fail(1);
   await p.until(() => !turns(p, "busy")[0]);
   assert.ok(at.length === 3 && at[2] - at[1] >= 890, `${at[2] - at[1]} ms`);
-  // It is drawn twice, faint and as the light that runs along it, takes no room, and stands still when it is out of sight or the device asks for less motion
+  assert.deepEqual(alone(), [[false, false, false], [true, false, false], [false, false, false]]);
+  // It is drawn twice, faint and as the stroke that is written over it, takes no room, and stands still when it is out of sight or the device asks for less motion
   assert.equal(p.$("busy").querySelectorAll("path").length, 2);
   for (const x of p.w.document.querySelectorAll(".logo")) assert.ok(x.hasAttribute("viewBox") && x.getAttribute("aria-hidden") === "true");
   assert.match(html, /\n\.logo\{position:absolute;[^}]*pointer-events:none/);
@@ -472,9 +480,12 @@ test("top row: a pick that fails, and one made while the position is looked for,
 
 test("top row: the filling has enough contrast, and bold letters change no width", () => {
   const light = (h) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4)); return .2126 * r + .7152 * g + .0722 * b; };
-  const fill = /--fill:(#[0-9a-f]{6})/.exec(html)[1];
-  assert.ok(1.05 / (light(fill) + .05) >= 4.5, "white letters on it");
-  assert.match(html, /\n\.bar\[data-by=hand\] select,\.bar\[data-by=me\] #here\{[^}]*background-color:var\(--fill\);color:#fff;font-weight:700\}/);
+  const fill = /--fill:(#[0-9a-f]{3,6})/.exec(html)[1].replace(/^#(.)(.)(.)$/, "#$1$1$2$2$3$3");
+  assert.ok((light(fill) + .05) / (light(/--bg:(#[0-9a-f]{6})/.exec(html)[1]) + .05) >= 7, "dark letters on it");
+  assert.match(html, /\n\.bar\[data-by=hand\] select,\.bar\[data-by=me\] #here\{[^}]*background-color:var\(--fill\);color:var\(--bg\);font-weight:700\}/);
+  // The small arrow of a filled menu is dark too, and the list that it opens keeps its own colours
+  assert.match(html, /\n\.bar\[data-by=hand\] select\{background-image:url\("[^"]*stroke='%230a1522'/);
+  assert.match(html, /\nselect option\{color:var\(--ink\);background:var\(--card\)\}/);
   assert.match(html, /\n\.bar select\{font-weight:700\}/);
   // Room for the longest names in em, so the weight does not matter: every letter of them is 1em wide
   assert.match(html, /#cty\{flex:1 1 calc\(3em \+ /); assert.match(html, /#town\{flex:1 1 calc\(4em \+ /);
@@ -493,15 +504,67 @@ test("entry page: no title any more, but a heading for screen readers, and the l
   p.close();
 });
 
-test("loading: the light on the mark starts and ends out of sight, whatever its shape", () => {
+test("loading: a pick that another one takes the place of is not spoken of any more, however late its answer", async () => {
+  const g = gate(), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: g.answer });
+  await p.until(() => loaded(p));
+  const late = g.hold((u) => u.searchParams.get("town") === "大溪區");
+  pickIn(p, "town", "大溪區");
+  await p.until(() => p.$("busyTxt").textContent === "正在載入桃園市大溪區");
+  pickIn(p, "town", "桃園區");
+  await p.until(() => p.$("place").textContent === "桃園市桃園區"); await p.settle();
+  assert.deepEqual([p.$("busyTxt").textContent, ...turns(p, "busy", "fLogo", "bLogo")], ["", false, false, false]);
+  late(); await p.settle();
+  assert.equal(p.$("place").textContent, "桃園市桃園區");
+  assert.deepEqual(p.errors, []);
+  p.close();
+});
+
+test("loading: a mark beside each title of the entry page, until that card has its data, and the one at the top until the last has", async () => {
+  // The township's own forecast comes first, its station later
+  const g = gate(), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: g.answer }), marks = () => [...turns(p, "busy", "fLogo", "bLogo"), p.$("fcF").className, p.$("obIcon").parentElement.classList.contains("wait")];
+  assert.deepEqual(marks().slice(1, 3), [true, true], "from the start");
+  for (const [id, title, card] of [["fLogo", "預報", "goFc"], ["bLogo", "觀測", "goObs"]]) assert.deepEqual([p.$(id).parentElement.tagName, p.$(id).parentElement.textContent, p.$(id).closest("button").id], ["B", title, card]);
+  await p.until(() => loaded(p) && !turns(p, "busy", "fLogo", "bLogo").includes(true));
+  let go = g.hold((u) => u.pathname === "/api/town"), seen = states(p, marks);
+  pickIn(p, "town", "大溪區");
+  await p.until(() => p.$("place").textContent === "桃園市大溪區"); await p.settle();
+  assert.deepEqual(marks(), [true, false, true, "cells", true]);
+  go();
+  await p.until(() => loaded(p)); await p.settle();
+  assert.deepEqual(marks(), [false, false, false, "cells", false]);
+  assert.ok(seen().every(([top, f, b], i, L) => !i || !L[i - 1][0] || top === (f || b)), "the one at the top goes together with the last");
+  // The other way round, in a county whose townships were not loaded yet
+  go = g.hold((u) => u.pathname === "/api/towns"); seen = states(p, marks);
+  p.$("again").click();
+  await p.until(() => turns(p, "busy")[0]);
+  assert.deepEqual(marks(), [true, true, true, "cells", false], "a refresh: both, and what is there stays");
+  go();
+  await p.until(() => !turns(p, "busy")[0]); await p.settle();
+  assert.deepEqual([marks(), seen().map((x) => x.slice(0, 3).map(Number).join("")).join()], [[false, false, false, "cells", false], "000,011,111,000"]);
+  // None on the other pages, and none when it cannot be loaded
+  const back = g.hold((u) => u.pathname === "/api/town");
+  p.$("goFc").click(); pickIn(p, "town", "桃園區"); await p.settle();
+  assert.deepEqual(turns(p, "fLogo", "bLogo"), [false, false]);
+  back();
+  const q = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: (u) => (u.pathname.startsWith("/api/") ? Response.json({ error: "x" }, { status: 502 }) : undefined) });
+  await q.until(() => !q.$("err").hidden); await q.settle();
+  assert.deepEqual([...turns(q, "fLogo", "bLogo"), frames(q, "#fcF") > 0], [false, false, true]);
+  assert.match(html, /\n\.hd b\{position:relative\}\n\.hd \.logo\{left:100%;/);
+  assert.deepEqual([...p.errors, ...q.errors], []);
+  p.close(); q.close();
+});
+
+test("loading: the stroke of the mark is written from out of sight, whole in the middle and wiped out of sight, whatever its shape", () => {
   const d = /const STROKE = '[^']* d="([^"]+)"/.exec(html)[1], box = /MARKBOX = '([^']+)'/.exec(html)[1].split(" ").map(Number), turn = +/rotate\((\d+)\)/.exec(html.slice(html.indexOf("const STROKE")))[1] * Math.PI / 180;
   const n = d.match(/-?\d+(?:\.\d+)?/g).map(Number), at = (a, t) => [0, 1].map((k) => (1 - t) ** 3 * a[k] + 3 * (1 - t) ** 2 * t * a[k + 2] + 3 * (1 - t) * t * t * a[k + 4] + t ** 3 * a[k + 6]), steps = Array.from({ length: 401 }, (_, i) => i / 400);
   assert.match(d, /^M[^A-Z]+C[^A-Z]+A180 180 0 0 0 180 0C[^A-Z]+$/);
   const line = [...steps.map((t) => at(n.slice(0, 8), t)), ...steps.map((t) => [180 * Math.cos(Math.PI * (1 - t)), 180 * Math.sin(Math.PI * (1 - t))]), ...steps.map((t) => at([180, 0, ...n.slice(-6)], t))];
   const long = line.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - line[i][0], q[1] - line[i][1]), 0);
-  const [dash, gap, rest] = /\.logo path\+path\{opacity:1;stroke-dasharray:(\d+) (\d+);stroke-dashoffset:(\d+)\}/.exec(html).slice(1).map(Number), [from, to] = /@keyframes stroke\{0%\{stroke-dashoffset:(\d+);[^}]*\}[\d%,]+\{stroke-dashoffset:(\d+)\}/.exec(html).slice(1).map(Number);
-  assert.deepEqual([from - to, to], [dash + gap, rest], "one whole round");
-  assert.ok(rest > dash && dash + gap - rest > long, `${long} long: before its start and past its end`);
+  const [dash, gap, whole] = /\.logo path\+path\{opacity:1;stroke-dasharray:(\d+) (\d+);stroke-dashoffset:(\d+)\}/.exec(html).slice(1).map(Number), [from, mid, to] = [...html.slice(html.indexOf("@keyframes stroke{")).split("\n")[0].matchAll(/stroke-dashoffset:(\d+)/g)].map((m) => +m[1]);
+  /* The part of the stroke that an offset shows, as [from, to]; round caps need the dash to end before the stroke begins, and the other way round */
+  const shown = (o) => [-1, 0, 1].map((k) => [k * (dash + gap) - (o % (dash + gap)), k * (dash + gap) - (o % (dash + gap)) + dash]).filter(([a, b]) => b >= 0 && a <= long);
+  assert.deepEqual([shown(from), shown(to), mid, from - mid, mid - to], [[], [], whole, (dash + gap) / 2, (dash + gap) / 2], `${long} long`);
+  assert.ok(shown(mid).length === 1 && shown(mid)[0][0] <= 0 && shown(mid)[0][1] >= long);
   // All of the stroke is inside the picture, its width included
   for (const [x, y] of line) { const X = x * Math.cos(turn) - y * Math.sin(turn), Y = x * Math.sin(turn) + y * Math.cos(turn); assert.ok(X - 29 >= box[0] - 1 && X + 29 <= box[0] + box[2] + 1 && Y - 29 >= box[1] - 1 && Y + 29 <= box[1] + box[3] + 1); }
 });
@@ -1675,12 +1738,14 @@ test("weather word: an answer that came later brings every copy of a station up 
 });
 
 test("weather word: looked at again after 5 minutes, the page asks for new observations", async () => {
+  // Ten minutes earlier when it is almost midnight, as another day is a reason of its own to ask
+  const early = (Date.now() + 8 * 3600e3) % 864e5 > 864e5 - 7 * 60e3 ? 10 * 60e3 : 0;
   let late = 0;
   await openGauge("陰", "0.0", async (p) => {
     const asked = () => p.requests.filter((u) => u.endsWith("/api/overview")).length, look = async (ms) => { late = ms; p.w.document.dispatchEvent(new p.w.Event("visibilitychange")); await p.settle(); };
     await look(4 * 60e3); assert.equal(asked(), 1);
     await look(6 * 60e3); assert.equal(asked(), 2);
-  }, { now: () => Date.now() + late });
+  }, { now: () => Date.now() - early + late });
 });
 
 test("observation history: the line breaks at missing hours and nothing is filled in", async () => {
