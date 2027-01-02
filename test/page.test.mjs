@@ -148,7 +148,7 @@ test("another place: a township's page comes in one step, and until then the pla
   pickIn(p, "town", "大溪區");
   await p.settle();
   assert.deepEqual([p.$("place").textContent, p.$("town").value, storedPick(p).town], ["桃園市中壢區", "大溪區", "中壢區"], "only the menu shows what was picked");
-  await p.until(() => p.$("busyTxt").textContent === "正在載入桃園市大溪區" && turns(p, "busy")[0]);
+  await p.until(() => p.$("busyTxt").textContent === "正在載入桃園市大溪區" && turns(p, "fLogo", "bLogo").join() === "true,true");
   go();
   await p.until(() => p.$("place").textContent === "桃園市大溪區"); await p.settle();
   assert.equal(seen().length, 2);
@@ -342,7 +342,7 @@ test("loading: the research page has its days, rows, scales and maps before any 
   p.close();
 });
 
-test("loading: the mark turns only while something takes long, one at the top or one in the block, with words for screen readers only", async () => {
+test("loading: the mark turns only while something takes long, one at the top or those of the blocks, with words for screen readers only", async () => {
   const g = gate(), phone = asking(), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, browser: phone, answer: g.answer });
   phone.fail(1);
   await p.until(() => loaded(p) && !turns(p, "busy")[0] && !p.$("busyTxt").textContent);
@@ -354,26 +354,35 @@ test("loading: the mark turns only while something takes long, one at the top or
   await p.settle();
   if (quick) assert.deepEqual(seen(), [[false, ""]]);
   await p.until(() => !turns(p, "busy")[0]);
-  // A slow one: it comes after 0.4 seconds, with those beside the titles, whose 0.4 seconds are in the style, and goes with them
-  const marks = () => turns(p, "busy", "fLogo", "bLogo"), go = g.hold((u) => u.pathname === "/api/town"), at = [Date.now()], three = states(p, marks);
-  new p.w.MutationObserver(() => at.push(Date.now())).observe(p.$("busy"), { attributeFilter: ["class"] });
+  // A slow one: those beside the titles, whose 0.4 seconds are in the style, and the words; never the one at the top with them
+  const marks = () => turns(p, "busy", "fLogo", "bLogo"), go = g.hold((u) => u.pathname === "/api/town"), three = states(p, marks);
   pickIn(p, "town", "桃園區");
   assert.deepEqual(marks(), [false, true, true], "both cards change in one step");
-  await p.until(() => turns(p, "busy")[0]);
-  assert.ok(at[1] - at[0] >= 390, `${at[1] - at[0]} ms`);
   await p.until(() => p.$("busyTxt").textContent === "正在載入桃園市桃園區");
   assert.match(p.$("busyTxt").outerHTML, /class="sr"[^>]*role="status"/);
   go();
   await p.until(() => p.$("place").textContent === "桃園市桃園區"); await p.settle();
-  assert.deepEqual([three(), p.$("busyTxt").textContent], [[[false, false, false], [false, true, true], [true, true, true], [false, false, false]], ""]);
-  // While the position is looked for no card waits: only the one at the top, for 0.9 seconds at least
-  const alone = states(p, marks); at.splice(0, at.length, Date.now());
+  assert.deepEqual([three(), p.$("busyTxt").textContent], [[[false, false, false], [false, true, true], [false, false, false]], ""]);
+  // While the position is looked for no card waits: only the one at the top, after 0.4 seconds and for 0.9 at least
+  const alone = states(p, marks), at = [Date.now()];
+  new p.w.MutationObserver(() => at.push(Date.now())).observe(p.$("busy"), { attributeFilter: ["class"] });
   p.$("here").click();
   await p.until(() => turns(p, "busy")[0]);
+  assert.ok(at[1] - at[0] >= 390, `${at[1] - at[0]} ms`);
   phone.fail(1);
   await p.until(() => !turns(p, "busy")[0]);
   assert.ok(at.length === 3 && at[2] - at[1] >= 890, `${at[2] - at[1]} ms`);
   assert.deepEqual(alone(), [[false, false, false], [true, false, false], [false, false, false]]);
+  // Once the position is there its place is loaded: the one at the top gives way to those beside the titles
+  const found = states(p, marks), on = g.hold((u) => u.pathname === "/api/town" && u.searchParams.get("town") === "中壢區");
+  p.$("here").click();
+  await p.until(() => turns(p, "busy")[0]);
+  p.$("again").click(); phone.at(24.965, 121.225);
+  await p.until(() => turns(p, "fLogo")[0]);
+  assert.deepEqual(marks(), [false, true, true]);
+  on();
+  await p.until(() => p.$("place").textContent === "桃園市中壢區" && !marks().includes(true)); await p.settle();
+  assert.ok(found().every(([top, f, b]) => !(top && (f || b))), JSON.stringify(found()));
   // It is drawn twice, faint and as the stroke that is written over it, takes no room, and stands still when it is out of sight or the device asks for less motion
   assert.equal(p.$("busy").querySelectorAll("path").length, 2);
   for (const x of p.w.document.querySelectorAll(".logo")) assert.ok(x.hasAttribute("viewBox") && x.getAttribute("aria-hidden") === "true");
@@ -519,7 +528,7 @@ test("loading: a pick that another one takes the place of is not spoken of any m
   p.close();
 });
 
-test("loading: a mark beside each title of the entry page, until that card has its data, and the one at the top until the last has", async () => {
+test("loading: a mark beside each title of the entry page, until that card has its data, and the one at the top only for the position", async () => {
   // The township's own forecast comes first, its station later
   const g = gate(), p = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, answer: g.answer }), marks = () => [...turns(p, "busy", "fLogo", "bLogo"), p.$("fcF").className, p.$("obIcon").parentElement.classList.contains("wait")];
   assert.deepEqual(marks().slice(1, 3), [true, true], "from the start");
@@ -528,19 +537,26 @@ test("loading: a mark beside each title of the entry page, until that card has i
   let go = g.hold((u) => u.pathname === "/api/town"), seen = states(p, marks);
   pickIn(p, "town", "大溪區");
   await p.until(() => p.$("place").textContent === "桃園市大溪區"); await p.settle();
-  assert.deepEqual(marks(), [true, false, true, "cells", true]);
+  assert.deepEqual(marks(), [false, false, true, "cells", true]);
   go();
   await p.until(() => loaded(p)); await p.settle();
   assert.deepEqual(marks(), [false, false, false, "cells", false]);
-  assert.ok(seen().every(([top, f, b], i, L) => !i || !L[i - 1][0] || top === (f || b)), "the one at the top goes together with the last");
+  assert.ok(!seen().some(([top]) => top));
   // The other way round, in a county whose townships were not loaded yet
   go = g.hold((u) => u.pathname === "/api/towns"); seen = states(p, marks);
   p.$("again").click();
-  await p.until(() => turns(p, "busy")[0]);
-  assert.deepEqual(marks(), [true, true, true, "cells", false], "a refresh: both, and what is there stays");
+  await p.until(() => p.$("busyTxt").textContent === "正在更新資料");
+  assert.deepEqual(marks(), [false, true, true, "cells", false], "a refresh: both, and what is there stays");
   go();
-  await p.until(() => !turns(p, "busy")[0]); await p.settle();
-  assert.deepEqual([marks(), seen().map((x) => x.slice(0, 3).map(Number).join("")).join()], [[false, false, false, "cells", false], "000,011,111,000"]);
+  await p.until(() => !turns(p, "fLogo", "bLogo").includes(true)); await p.settle();
+  assert.deepEqual([marks(), seen().map((x) => x.slice(0, 3).map(Number).join("")).join()], [[false, false, false, "cells", false], "000,011,000"]);
+  // Opened while the phone looks for the position: first the two, then the one at the top
+  const phone = asking(), o = openPage({ local: { wxPick: { c: "桃園市", town: "中壢區" } }, browser: phone }), opened = states(o, () => turns(o, "busy", "fLogo", "bLogo").map(Number).join(""));
+  await o.until(() => turns(o, "busy")[0]);
+  phone.fail(1);
+  await o.until(() => !turns(o, "busy")[0]);
+  assert.deepEqual(opened(), ["011", "000", "100", "000"]);
+  o.close();
   // None on the other pages, and none when it cannot be loaded
   const back = g.hold((u) => u.pathname === "/api/town");
   p.$("goFc").click(); pickIn(p, "town", "桃園區"); await p.settle();
@@ -575,10 +591,10 @@ test("refresh: what is on the page stays until the new data are in, on all three
   const again = async (read) => {
     const go = g.hold((u) => u.pathname.startsWith("/api/")), seen = states(p, read), line = p.$("stat").textContent;
     p.$("again").click();
-    await p.until(() => p.$("busyTxt").textContent === "正在更新資料" && turns(p, "busy")[0]);
+    await p.until(() => p.$("busyTxt").textContent === "正在更新資料" && turns(p, "busy", "fLogo").includes(true));
     assert.equal(p.$("stat").textContent, line, "the line above the place stays too");
     go();
-    await p.until(() => /更新/.test(p.$("stat").textContent) && !turns(p, "busy")[0]); await p.settle();
+    await p.until(() => /更新/.test(p.$("stat").textContent) && !turns(p, "busy", "fLogo", "bLogo").includes(true)); await p.settle();
     assert.equal(seen().length, 1, JSON.stringify(seen()));
   };
   const blank = () => frames(p);

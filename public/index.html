@@ -287,10 +287,9 @@ h2 small{font-size:13px;color:#d0dde9;font-weight:500}
 .logo.on:not(.far) path+path{animation:stroke 2.2s infinite}
 @keyframes stroke{0%{stroke-dashoffset:4239;animation-timing-function:cubic-bezier(.5,.1,.4,1)}50%{stroke-dashoffset:2826;animation-timing-function:cubic-bezier(.6,0,.5,.9)}100%{stroke-dashoffset:1413}}
 .line{padding-right:32px}
-#busy{left:auto;right:0;top:8px;width:26px;height:26px;margin:0}
+#busy{left:auto;right:0;top:8px;width:26px;height:26px;margin:0;transition:opacity .3s .4s,visibility 0s .7s}      /* goes as the one of a block or a title comes */
 #busy.on{transition:opacity .3s,visibility 0s}
 #seg:not([hidden])+.line #busy{top:-3px}
-#seg:not([hidden])+.line #busy:not(.on){transition:opacity .3s .4s,visibility 0s .7s}      /* goes as the one in a block comes */
 .hd b{position:relative}
 .hd .logo{left:100%;width:26px;height:26px;margin:-13px 0 0 8px}
 #busy,.logo.in,.hd .logo{padding:0;border:0;background:none}
@@ -1001,17 +1000,17 @@ function busy(words, seeks = false){      // seeks: for the position, not for da
 }
 /* The cards of the entry page, [預報, 觀測], that wait for their data: both while the page still shows what was there before, as they change in one step, then each until it has its own */
 const cardWaits = () => (st.view !== 'home' || loadFailed ? [false, false] : gather ? [true, true] : [$('fcF').classList.contains('blank'), $('obIcon').parentElement.classList.contains('wait')]);
-/* The mark at the top stands for all of it. On the entry page it goes together with the last one beside a title; on the other pages it gives way to those in the blocks. It comes after MENTION too, and where nothing else shows why it goes, it stays long enough to be seen. */
-let topOn = false, topAt = 0, topFrom = 0, topDue = 0, waited = false;      // whether it is there, since when, since when it should be, the timer for the change, and whether a card waited
+/* The mark at the top stands for what has none of its own: it gives way to those beside the titles and in the blocks. So on the entry page it is there only while the position is looked for and both cards are complete. It comes after MENTION too, and then stays long enough to be seen. */
+let topOn = false, topAt = 0, topFrom = 0, topDue = 0;      // whether it is there, since when, since when it should be, and the timer for the change
 function drawBusy(){
-  const home = st.view === 'home', [f, b] = cardWaits(), was = waited; waited = f || b;
+  const home = st.view === 'home', [f, b] = cardWaits();
   turn('fLogo', f); turn('bLogo', b);
-  const own = !home && (st.tab === 'obs' ? ['oLogo', 'hLogo'] : ['cLogo', 'rLogo', 'mLogo']).some(id => $(id).classList.contains('on'));
-  const want = home ? waited || [...jobs].some(j => j.seeks) : jobs.size > 0 && !own;
+  const own = (home ? ['fLogo', 'bLogo'] : st.tab === 'obs' ? ['oLogo', 'hLogo'] : ['cLogo', 'rLogo', 'mLogo']).some(id => $(id).classList.contains('on'));
+  const want = !own && [...jobs].some(j => !home || j.seeks);
   clearTimeout(topDue);
   if (!want) topFrom = 0; else topFrom ||= Date.now();
   if (want === topOn) return;
-  const left = want ? topFrom + MENTION - Date.now() : own || was ? 0 : topAt + LINGER - Date.now();
+  const left = want ? topFrom + MENTION - Date.now() : own ? 0 : topAt + LINGER - Date.now();
   if (left > 0) topDue = setTimeout(drawBusy, left); else { topOn = want; topAt = Date.now(); turn('busy', want); }
 }
 /* Everything that the page in view shows of a place is asked for at once. -> promises of what is not here yet */
