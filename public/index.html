@@ -1437,12 +1437,14 @@ const rainTxt = v => !v ? '—' : v[0] === 0 && v[1] > 0 ? '<0.5' : span(v[0], v
 const avgTxt = v => span(v[2], v[3]);
 const isWet = v => v[1] == null || v[1] > (v[0] ? 0 : .5);
 const rainName = p => p.k === 'radar' ? '未來 1 小時' : periodName(p);
-let rainPeriods = [];        // of the list drawn last. They are the same in every county, so they stand there again while another one's amounts are on their way.
+/* The periods of the list drawn last. They are the same in every county, so they stand there again while another one's amounts are on their way, unless newer maps may be in by now. */
+let rainPeriods = [], rainAt = 0;      // rainAt: when they were read
+const lastRain = () => (Date.now() - rainAt > 6e5 ? [] : rainPeriods.filter(p => Date.parse(p.e) > Date.now()));
 function drawRain(){
-  const r = RAIN.get(st.c), wait = !r || (!r.d && !r.err), P = wait ? rainPeriods.filter(p => Date.parse(p.e) > Date.now()) : rainList();
+  const r = RAIN.get(st.c), wait = !r || (!r.d && !r.err), P = wait ? lastRain() : rainList();
   $('rPlace').textContent = st.town || `全${st.c.slice(-1)}最大`;
   turn('rLogo', wait && !loadFailed);
-  if (!wait) rainPeriods = P.map(({ k, s, e, issued }) => ({ k, s, e, issued, v: {} }));
+  if (!wait) { rainPeriods = P.map(({ k, s, e, issued }) => ({ k, s, e, issued, v: {} })); rainAt = Date.parse(r.d && r.d.fetched); }
   /* Without a township: the wettest one of the county */
   const own = p => st.town ? [st.town, p.v[st.town]] : Object.entries(p.v).reduce((a, x) => (x[1] && (!a[1] || x[1][0] > a[1][0] || (x[1][0] === a[1][0] && x[1][2] > a[1][2])) ? x : a), ['', null]);
   /* The most rain of the list stands on a light plate, by class and from 10 mm on */
@@ -1454,7 +1456,7 @@ function drawRain(){
     const more = !v ? '沒有資料' : st.town ? (isWet(v) ? `平均 ${avgTxt(v)}` : '') : (v[0] > 0 ? n : '');
     /* With 6-hour and 12-hour periods in one list, each group gets a heading */
     const head = p.k !== 'radar' && P.some(x => x.k === 'typhoon') && P.find(x => x.k === p.k) === p ? `<p class="rh">${p.k === 'typhoon' ? '每 6 小時（颱風警報期間）' : '每 12 小時'}</p>` : '';
-    return head + row(rainName(p), periodTime(p), k ? `<b style="width:${(k / RSTEPS.length * 100).toFixed(1)}%;background:${RSTEPS[k-1][1]}"></b>` : '',
+    return head + row(rainName(p), wait && p.k === 'radar' ? fr(6) : periodTime(p), k ? `<b style="width:${(k / RSTEPS.length * 100).toFixed(1)}%;background:${RSTEPS[k-1][1]}"></b>` : '',
       wait ? soon : `<b${k && k === most ? ' class="key"' : ''}>${esc(rainTxt(v))}</b>${v ? ' mm' : ''}<span>${esc(more)}</span>`);
   });
   $('rList').innerHTML = rows.join('') || `<p class="cap" style="margin:0">${esc(r.err || '目前沒有讀得到的雨量預報。')}</p>`;
@@ -2247,10 +2249,19 @@ function nextCells(P){
     return { name, wx: f.wx, night: isNight(f.s), lo: most(Math.min, t), hi: most(Math.max, t), pop: most(Math.max, all('pop')) };
   });
 }
-/* Half-days of the coming week, which name the cells before any forecast is here */
-function halfDays(){
-  const first = Math.floor((Date.now() + 2*36e5) / 432e5) * 432e5 - 2*36e5, at = i => new Date(first + i * 432e5).toISOString();      // from 06:00 or 18:00
-  return Array.from({ length: 15 }, (_, i) => ({ s: at(i), e: at(i + 1) }));
+/* The periods of CWA's newest forecast of the week, which name cells, rows and columns before any is here. It starts at 00:00, 06:00, 12:00 or 18:00, has a new period from every 06:00 and 18:00, and ends after seven nights at 06:00.
+   It comes in about an hour before it starts (on 2027-01-02 48 to 75 minutes), so the clock alone would name a period that it no longer has. lead: how many minutes before */
+const LEADS = [45, 75];
+function halfDays(lead = 60){
+  const H = 36e5, cut = (t, h) => Math.floor((t + 2*H) / (h*H)) * h*H - 2*H, L = [];      // the last moment that lies a multiple of h hours from 06:00
+  for (let s = cut(Date.now() + lead*6e4, 6), end = cut(s + 12*H, 24) + 168*H; s < end;) { const e = cut(s, 12) + 12*H; L.push({ s: new Date(s).toISOString(), e: new Date(e).toISOString() }); s = e; }
+  return L;
+}
+const newStart = () => LEADS.map(m => Date.parse(halfDays(m)[0].s));      // that of the newest forecast: two different ones while it may or may not be in yet
+/* What the function of makes of these periods. A name (under one of the keys) that depends on whether the newest forecast is in yet stays a frame. */
+function fromClock(of, ...keys){
+  const M = LEADS.map(m => of(halfDays(m)));
+  return of(halfDays()).map((x, i) => ({ ...x, ...Object.fromEntries(keys.filter(k => M.some(L => !L[i] || L[i][k] !== x[k])).map(k => [k, fr(2.6)])) }));
 }
 /* The cells of the township, or of the county when none is chosen. The township's come with the forecasts for the map of the county; until then there are the names, the scales and frames. */
 function drawCells(){
@@ -2259,7 +2270,7 @@ function drawCells(){
   const failed = C && st.town && !own && m && m.done;
   box.className = failed ? 'ft' : own ? 'cells' : 'cells blank';
   if (failed) box.textContent = '這一區未來幾天的預報暫時抓不到';
-  else box.innerHTML = cellPics(nextCells(own || C?.periods || halfDays()), !own);
+  else box.innerHTML = cellPics(C ? nextCells(own || C.periods) : fromClock(nextCells, 'name'), !own);
 }
 function cellPics(D, wait){
   const t = D.filter(d => d.lo != null), lo = Math.min(...t.map(d => d.lo)), hi = Math.max(...t.map(d => d.hi)), span = Math.max(hi - lo, 6), top = (lo + hi + span) / 2, y = v => 6 + (top - v) / span * 44;      // one scale for all, at least 6 degrees
@@ -2373,7 +2384,7 @@ function render(){
   };
   const C = OV && OV.counties[st.c], saved = !!OV && !!OV.saved; if (OV && !C) return;
   if (OV) alignStations();
-  const today = new Date(dkey(nowIso()) + 'T00:00:00+08:00').toISOString(), P = C ? C.periods : halfDays().slice(0, 14).map(p => (p.s < today ? { ...p, s: today } : p)), t = C ? TD() : null, o = C ? mainObs() : null, p36 = C && C.p36 || [];      // without an overview the periods only give their names
+  const P = C ? C.periods : halfDays(), t = C ? TD() : null, o = C ? mainObs() : null, p36 = C && C.p36 || [];      // without an overview the periods only give their names
 
   if (C) {
     /* One date leads the line, that of the loading. A time on another day (around midnight, or a forecast kept from before) has its own date. */
@@ -2420,14 +2431,7 @@ function render(){
 
   /* Summary */
   $('ovTitle').textContent = `${st.c}天氣概況`;
-  const rows = P.slice(0,4).map(p => ({ a: periodName(p), b: periodTime(p), wx: p.wx, lo: p.lo, hi: p.hi, night: isNight(p.s), pop: p.pop ?? p36.find(x => x.s === p.s)?.pop }));
-  const rest = P.slice(4), byDay = new Map();
-  rest.forEach(p => { const k = isNight(p.s) && hr(p.s) < 6 ? dkey(new Date(Date.parse(p.s) - 864e5).toISOString()) : dkey(p.s); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(p); });
-  byDay.forEach(list => {
-    const d = list.find(p => !isNight(p.s)), n = list.find(p => isNight(p.s)), f = d || n;
-    const los = list.map(p => p.lo).filter(v => v != null), his = list.map(p => p.hi).filter(v => v != null);
-    rows.push({ a: `週${wk(f.s)} ${md(f.s)}`, b: d && n ? '白天／晚上' : d ? '白天' : '晚上', wx: f.wx, lo: los.length ? Math.min(...los) : null, hi: his.length ? Math.max(...his) : null, night: !d, pop: null, nwx: d && n ? n.wx : '' });
-  });
+  const rows = C ? weekRows(P, p36) : fromClock(weekRows, 'a', 'b');
   const temps = rows.flatMap(r => [r.lo, r.hi]).filter(v => v != null), tMin = Math.min(...temps), tMax = Math.max(...temps), pMax = Math.max(50, ...rows.map(r => r.pop ?? 0));      // pMax: the highest chance of rain, on a light plate from 50% on
   $('ovList').innerHTML = !C ? rows.map(r => `<div class="ov"><div class="w"><b>${r.a}</b><span>${r.b}</span></div>${BOX}<div><div class="desc">${fr(5)}</div><div class="rng"><span>${fr(1.7)}</span><i></i><span>${fr(1.7)}</span></div></div><div class="p"></div></div>`).join('') : rows.map(r=>`<div class="ov"><div class="w"><b>${r.a}</b><span>${r.b}</span></div><svg viewBox="0 0 64 64" aria-hidden="true">${icon(r.wx,r.night)}</svg><div><div class="desc">${esc(r.wx || '—')}${r.nwx ? ' · 晚上' + esc(r.nwx) : ''}</div><div class="rng"><span>${nv(r.lo)}°</span>${tempBar(r.lo, r.hi, tMin, tMax)}<span>${nv(r.hi)}°</span></div></div><div class="p">${r.pop != null ? `<b${r.pop === pMax ? ' class="key"' : ''}>${r.pop}%</b><span>降雨</span>` : ''}</div></div>`).join('') || '<p class="cap">目前沒有預報資料。</p>';
 
@@ -2435,7 +2439,7 @@ function render(){
   if (st.tab === 'fc' && st.view !== 'home') {
     const m = MAP.get(st.c);
     const rain = isRain(), one = st.mvar === 'rain1', soon = rain ? !rainList().length && !RAIN.get(st.c)?.done : !C;      // soon: the periods are on their way; those known already give their names
-    const L = !soon ? mapList() : !rain ? P.slice(0, 1) : rainPeriods.filter(p => !one || p.k === 'radar');
+    const L = !soon ? mapList() : rain ? (one ? [] : lastRain()) : P.slice(0, +(new Set(newStart()).size < 2));
     if (!soon && !L.some(p => pid(p) === mapPid())) { const p = L.find(p => p.k !== 'radar') || L[0]; setPid(p ? pid(p) : null); }   // rain: the first long period, as the next hour is often dry
     const k = soon && !L.some(p => pid(p) === mapPid()) ? 0 : L.findIndex(p => pid(p) === mapPid()), named = L[k], cur = soon ? null : named;
     $('mTime').innerHTML = !named ? `<option>${soon ? '時段' : '—'}</option>` : L.map(p => `<option value="${esc(pid(p))}">${one ? periodTime(p) : rain ? `${rainName(p)} ${periodTime(p)}` : `${periodName(p)} ${md(p.s)}`}</option>`).join('');
@@ -2468,6 +2472,19 @@ function render(){
     (!C ? ORDER.map(n => `<button class="tile${n === aim().c ? ' on' : ''}" type="button" disabled><b>${n}</b>${BOX}<span>${fr(3)}</span></button>`) : ORDER.filter(n => OV.counties[n]).map(n => { const x = OV.counties[n].obs; return `<button class="tile${n===aim().c?' on':''}" type="button" data-c="${n}"><b>${n}</b>${x ? `<svg viewBox="0 0 64 64" aria-hidden="true">${icon(x.wx,isNight(x.time||nowIso()))}</svg><span>${fx(x.t)}°</span>` : '<span>—</span>'}</button>`; })).join('') + `</div>`;
   $('obsBody').innerHTML = ob;
   drawBusy();
+}
+
+/* The rows of the week: four periods, then whole days. p36: CWA's chances of rain for the next 36 hours */
+function weekRows(P, p36 = []){
+  const rows = P.slice(0,4).map(p => ({ a: periodName(p), b: periodTime(p), wx: p.wx, lo: p.lo, hi: p.hi, night: isNight(p.s), pop: p.pop ?? p36.find(x => x.s === p.s)?.pop }));
+  const rest = P.slice(4), byDay = new Map();
+  rest.forEach(p => { const k = isNight(p.s) && hr(p.s) < 6 ? dkey(new Date(Date.parse(p.s) - 864e5).toISOString()) : dkey(p.s); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(p); });
+  byDay.forEach(list => {
+    const d = list.find(p => !isNight(p.s)), n = list.find(p => isNight(p.s)), f = d || n;
+    const los = list.map(p => p.lo).filter(v => v != null), his = list.map(p => p.hi).filter(v => v != null);
+    rows.push({ a: `週${wk(f.s)} ${md(f.s)}`, b: d && n ? '白天／晚上' : d ? '白天' : '晚上', wx: f.wx, lo: los.length ? Math.min(...los) : null, hi: his.length ? Math.max(...his) : null, night: !d, pop: null, nwx: d && n ? n.wx : '' });
+  });
+  return rows;
 }
 
 function summary(t){
@@ -2577,14 +2594,15 @@ const chartFrame = W => { const { L, R, bTop, bBot, wMid } = CHART; return [[100
 const chartDays = (T, x) => T.map((s, i) => (i && hr(s) ? '' : (i ? `<line x1="${x(i)}" x2="${x(i)}" y1="18" y2="${CHART.bBot}" class="day" stroke-dasharray="3 3"/>` : '') + `<text x="${x(i)}" y="12" text-anchor="middle">${dayName(s)}</text>`)).join('');
 const chartTrack = (x, step) => { const { bTop, bBot } = CHART, w = Math.max(4, Math.min(14, step*.5)); return `<rect x="${x - w/2}" y="${bTop}" width="${w}" height="${bBot - bTop}" fill="#040c17" fill-opacity=".34" rx="2"/>`; };
 const chartHour = (x, s, style = '') => `<text x="${x}" y="${CHART.aBase}" text-anchor="middle" style="${style}">${String(hr(s)).padStart(2,'0')}時</text>`;
-/* While the forecast is on its way: that, the foot of the temperatures and, from the forecast drawn last, the days and hours, which are the same in every township */
-let chartTimes = [], chartShort = 0;      // how many of them stand there while the block is collapsed
+/* While the forecast is on its way: that, the foot of the temperatures and, from the forecast drawn last, the days and hours, which are the same in every township. They are left out while a newer one may be in, and when they do not reach as far as it does. */
+let chartTimes = [];
 function blankChart(){
   const W = svg.clientWidth, { H, L, R, tBot } = CHART; chartGeom = null;
   svg.setAttribute('aria-label', '未來三天的溫度曲線、每三小時降雨機率與風勢');
   if (!W) { svg.innerHTML = ''; return; }
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  const T = chartTimes.filter((s, i) => (st.gOpen || i < chartShort) && Date.parse(s) + 3*36e5 > Date.now()), step = (W - L - R) / (T.length - 1), x = i => L + i*step, every = Math.max(1, Math.ceil(36 / step));
+  const [from, newer] = newStart(), F = chartTimes.filter(s => Date.parse(s) >= from && Date.parse(s) + 3*36e5 > Date.now()), days = [...new Set(F.map(dkey))];
+  const T = !F.length || Date.parse(F[0]) < newer || (st.gOpen && dayIndex(F.at(-1)) < 3) ? [] : F.filter(s => st.gOpen || days.indexOf(dkey(s)) < 2), step = (W - L - R) / (T.length - 1), x = i => L + i*step, every = Math.max(1, Math.ceil(36 / step));
   svg.innerHTML = `<line x1="${L}" x2="${W - R}" y1="${tBot + 14}" y2="${tBot + 14}" class="gr"/>` + (T.length < 2 ? '' : chartDays(T, x)) + chartFrame(W) + (T.length < 2 ? '' : T.map((s, i) => chartTrack(x(i), step) + (i % every ? '' : chartHour(x(i), s))).join(''));
   $('wLeg').innerHTML = wLegend = '<span>平均風</span>';
 }
@@ -2605,7 +2623,7 @@ function drawChart(t, prog = 0, picked = false){
   const y = v => tBot - (v-lo)/((hi-lo)||1)*(tBot-tTop);
   const si = st.sel ? P.findIndex(p => p.ms === st.sel) : -1, sel = si >= 0 && vis(si) ? si : -1;
   let g = `<defs><clipPath id="cv"><rect x="0" y="0" width="${right + 4}" height="${H}"/></clipPath></defs>`;
-  chartTimes = P.map(p => p.iso); chartShort = nC;
+  chartTimes = P.map(p => p.iso);
   g += chartDays(P.filter((p, i) => vis(i)).map(p => p.iso), x) + chartFrame(Wd);
   /* Selected slot: vertical line */
   if (sel >= 0) g += `<line x1="${x(sel)}" x2="${x(sel)}" y1="${y(P[sel].v)+8}" y2="${bBot}" stroke="#5aaee8" stroke-opacity=".55" stroke-width="1.5"/>`;
@@ -2993,7 +3011,7 @@ function drawLab(){
   $('labErr').hidden = !errs.size; $('labErr').textContent = [...errs].map(([k, C]) => `${C.size > 1 && C.size === counties.size ? '所選縣市' : [...C].join('、')}的${k}`).join('');
   $('labCharts').hidden = !T.length && !soon; turn('labLogo', rows.some(r => r.soon));
   if (!T.length && !soon) { labGeo = null; return; }
-  const week = halfDays().slice(0, 14).map(ms); if (soon) T.push(...week);
+  const week = halfDays().map(ms); if (soon) T.push(...week);
 
   /* One time axis for all charts, in columns of half a day, and one scale per chart for all townships, so rows can be compared. A period fills its column, whatever its own hours are. */
   const W = labWidth(), L = 50, R = 4, days = dayScale(soon ? [{ P: week }] : rows, L, W - R), { cols, half } = days, noon0 = Date.parse(noon(cols[0].k)), i0 = halfDay({ s: noon0, e: noon0 }) + (cols[0].early ? 1 : 0);
